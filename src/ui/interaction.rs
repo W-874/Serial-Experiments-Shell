@@ -4,7 +4,7 @@ use crate::{
     config::{Config, Module, Module::*},
 };
 use chrono::{Datelike, Months, NaiveDateTime};
-use ses_components::{Item, Session};
+use ses_components::{Item, Session, Snapshot};
 use std::time::{Duration, Instant};
 
 const FIXTURE: &[u8] = include_bytes!("../../fixtures/nearby.json");
@@ -22,6 +22,7 @@ pub struct Shell {
     pub now: NaiveDateTime,
     pub panel: Option<Panel>,
     pub nearby: Option<Session>,
+    visibility_until: Option<Instant>,
     devices: Box<dyn Backend>,
 }
 
@@ -34,6 +35,7 @@ impl Shell {
             now,
             panel: None,
             nearby,
+            visibility_until: None,
         }
     }
     pub fn state(&self) -> &State {
@@ -43,6 +45,7 @@ impl Shell {
         self.close();
         if cfg.enabled(Nearby) != self.cfg.enabled(Nearby) {
             self.nearby = cfg.enabled(Nearby).then(extension);
+            self.visibility_until = None;
         }
         self.cfg = cfg;
     }
@@ -74,6 +77,7 @@ impl Shell {
             Keyboard => Page::Message("键盘布局 · 由合成器管理".into()),
             Display => Page::Message("显示器排列 · 由合成器管理".into()),
             Lock => Page::Message("模拟锁定 · 会话未锁定".into()),
+            _ if !module.panel() => return false,
             _ => Page::Main(module),
         };
         self.panel = Some(Panel {
@@ -226,7 +230,11 @@ impl Shell {
                 rev,
                 id,
             } => {
-                if let Some(ext) = &mut self.nearby
+                if self
+                    .panel
+                    .as_ref()
+                    .is_some_and(|p| p.output == output && p.location.page == Page::Main(Nearby))
+                    && let Some(ext) = &mut self.nearby
                     && let Ok(req) = ext.select(generation, rev, &id, now)
                     && let Some(it) = ext
                         .snapshot()
@@ -238,9 +246,16 @@ impl Shell {
                     }
                 }
             }
-            Action::ShareConfirm => self.confirm_share(now),
+            Action::ShareConfirm
+                if self.panel.as_ref().is_some_and(|p| {
+                    p.output == output && matches!(p.location.page, Page::Share(_))
+                }) =>
+            {
+                self.confirm_share(now)
+            }
             Action::Retry => {
                 if let Some(ext) = &mut self.nearby {
+                    self.visibility_until = None;
                     let generation = ext.reconnect();
                     let _ = ext.receive(generation, FIXTURE);
                     if let Some(p) = &mut self.panel {
@@ -272,26 +287,44 @@ impl Shell {
                 && *id == action.action
             {
                 *value = !*value;
+                if id == "visibility" {
+                    self.visibility_until = value.then(|| now + Duration::from_secs(600));
+                }
             }
         }
-        snapshot.rev += 1;
-        let _ = ext.receive(
-            ext.generation(),
-            &serde_json::to_vec(&snapshot).expect("valid JSON"),
-        );
-        if let Some(panel) = &mut self.panel {
-            if matches!(panel.location.page, Page::Share(_)) {
-                panel.pop();
-            }
-            if let Some(Action::Extension { rev, .. }) = &mut panel.location.focus {
-                *rev = snapshot.rev;
-            }
-            panel.error = Some(if action.action == "visibility" {
-                "已更新模拟状态"
-            } else {
-                "模拟选择完成 · 未发送文件"
-            });
+        let status = if action.action == "visibility" {
+            "已更新模拟状态"
+        } else {
+            "模拟选择完成 · 未发送文件"
+        };
+        self.update_nearby(snapshot, status);
+    }
+    fn update_nearby(&mut self, mut snapshot: Snapshot, status: &'static str) -> bool {
+        let Some(ext) = &mut self.nearby else {
+            return false;
+        };
+        let Some(next) = snapshot.rev.checked_add(1) else {
+            return false;
+        };
+        snapshot.rev = next;
+        let bytes = serde_json::to_vec(&snapshot).expect("valid JSON");
+        if ext.receive(ext.generation(), &bytes).is_err() {
+            return false;
         }
+        let Some(panel) = &mut self.panel else {
+            return false;
+        };
+        if matches!(panel.location.page, Page::Share(_)) {
+            panel.pop();
+        }
+        if panel.location.page != Page::Main(Nearby) {
+            return false;
+        }
+        if let Some(Action::Extension { rev, .. }) = &mut panel.location.focus {
+            *rev = next;
+        }
+        panel.error = Some(status);
+        true
     }
     pub fn playing(&self) -> bool {
         self.panel
@@ -311,6 +344,7 @@ impl Shell {
             .and_then(|p| p.scan)
             .into_iter()
             .chain(self.nearby.as_ref().and_then(Session::deadline))
+            .chain(self.visibility_until)
             .min()
     }
     fn expired(&mut self) {
@@ -332,6 +366,22 @@ impl Shell {
         if self.nearby.as_mut().is_some_and(|s| s.expire(now)) {
             self.expired();
             changed = true;
+        }
+        if self.visibility_until.is_some_and(|t| now >= t) {
+            self.visibility_until = None;
+            if let Some(session) = &mut self.nearby
+                && session.live()
+                && let Some(mut snapshot) = session.snapshot().cloned()
+            {
+                for item in &mut snapshot.items {
+                    if let Item::Toggle { value, action, .. } = item
+                        && action == "visibility"
+                    {
+                        *value = false;
+                    }
+                }
+                changed |= self.update_nearby(snapshot, "模拟可见时间已结束");
+            }
         }
         changed
     }
@@ -405,7 +455,8 @@ impl Shell {
                 if let Some(&Action::Adjust(slider)) = p.focused() {
                     self.adjust(slider, direction * 2);
                 } else if let Some(t) = &self.state().track {
-                    let pct = (t.position * 100 / t.duration.max(1)) as i32;
+                    let pct = (u64::from(t.position) * 100 / u64::from(t.duration.max(1))).min(100)
+                        as i32;
                     self.command(Command::Seek((pct + direction * 5).clamp(0, 100) as u8));
                 }
                 return;

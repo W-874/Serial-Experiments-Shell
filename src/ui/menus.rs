@@ -21,6 +21,8 @@ impl Shell {
     ) -> Option<Frame> {
         let p = self.panel.as_ref()?;
         let mut v = View::new(&self.cfg.theme, width.min(360), 1, p.focused(), hover);
+        v.back_to_controls =
+            p.root == Controls && matches!(p.location.page, Page::Main(m) if m != Controls);
         let s = self.state();
         let h = match &p.location.page {
             Page::Main(Clock) => v.hub(self, p, width),
@@ -107,6 +109,17 @@ impl Shell {
             _ => return None,
         };
         v.frame.scene.h = h;
+        if v.back_to_controls
+            && let Page::Main(m) = p.location.page
+            && !matches!(m, Bluetooth | Network | Nearby)
+        {
+            // Direct Bar panels have no redundant title. A nested panel must
+            // still offer a pointer path back to the collection.
+            v.frame.translate(46);
+            v.frame.scene.h += 46;
+            v.back_heading(m.label());
+            v.frame.targets.rotate_right(1);
+        }
         v.frame.viewport(height - layout.height, p.location.scroll);
         Some(v.frame)
     }

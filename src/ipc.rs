@@ -168,11 +168,12 @@ impl Drop for Server {
 pub fn send(req: Request) -> Result<Value, String> {
     req.validate()?;
     fn exchange(req: &Request) -> io::Result<Value> {
+        let path = directory()?.join("v1.sock");
         let name = format!("ses-{}-{}", std::process::id(), req.request_id);
         let client = UnixDatagram::bind_addr(&SocketAddr::from_abstract_name(name)?)?;
         client.set_read_timeout(Some(Duration::from_secs(2)))?;
         client.set_write_timeout(Some(Duration::from_secs(2)))?;
-        client.connect(directory()?.join("v1.sock"))?;
+        client.connect(path)?;
         client.send(&serde_json::to_vec(req)?)?;
         let mut data = [0u8; 65536];
         let n = client.recv(&mut data)?;

@@ -212,6 +212,36 @@ def radios_and_levels(s):
     print("Mock radio, discarded credentials, pairing, wheel, middle click and slider path OK")
 
 
+def reconnect(s):
+    # Interrupt the compositor feed without closing the Wayland connection.
+    path = s.root / "isolated-ipc.sock"
+    s.env["NIRI_SOCKET"] = str(path)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        listener.bind(str(path))
+        listener.listen(1)
+        listener.settimeout(6)
+        s.start("--fixed-time")
+        for workspace in (91, 92):
+            connection, _ = listener.accept()
+            with connection:
+                connection.settimeout(2)
+                assert connection.makefile("rb").readline() == b'"EventStream"\n'
+                event = {"WorkspacesChanged": {"workspaces": [dict(
+                    id=workspace, idx=1, name=None, output="HEADLESS-1", is_active=True,
+                    is_focused=True, is_urgent=False, active_window_id=None,
+                )]}}
+                connection.sendall(b'{"Ok":"Handled"}\n' + json.dumps(event).encode() + b"\n")
+                s.wait(lambda st: st["niri"] and st["outputs"][0]["activeWorkspace"] == workspace,
+                       "replacement niri snapshot")
+            s.wait(lambda st: not st["niri"] and not st["niriListening"] and
+                   st["outputs"][0]["workspaces"] == 0, "disconnected niri")
+        s.change("[bar]\nleft=[]")
+        s.wait(lambda st: not st["timers"]["reconnect"], "backoff cancellation")
+        s.ses("open", "network")
+        s.wait(lambda st: st["outputs"][0]["panel"], "local controls after niri disconnect")
+    print("Interrupted niri stream, fresh snapshot and reconnect cancellation OK")
+
+
 def nested(s):
     s.seat()
     s.nest_niri()
@@ -252,6 +282,8 @@ if __name__ == "__main__":
             config(s)
             hotplug(s)
             focus(s)
+        with Session(args.binary) as s:
+            reconnect(s)
     if args.suite in ("niri", "both"):
         with Session(args.binary) as s:
             nested(s)

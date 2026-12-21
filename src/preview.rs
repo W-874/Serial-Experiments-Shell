@@ -150,13 +150,15 @@ pub fn scene(name: &str, cfg: Config, w: i32, h: i32, output: &str) -> Result<Sc
         }
         scenario(&mut shell, &layout, output, w, h, name);
     }
-    let bar = shell.bar(output, w, &desktop, &layout, None);
-    if layout.height > 0 {
-        result.append(&bar.scene, 0, 0);
-    }
     if let Some(frame) = shell.panel_frame(&layout, w, h, None) {
         let r = layout.panel_rect(panel.unwrap(), w, (frame.scene.w, frame.scene.h));
         result.append(&frame.scene, r.x, r.y);
+    }
+    // Clip scrolled content at the panel's top edge just like the two
+    // independent Wayland surfaces. The Bar is opaque across the whole width.
+    if layout.height > 0 {
+        let bar = shell.bar(output, w, &desktop, &layout, None);
+        result.append(&bar.scene, 0, 0);
     }
     Ok(result)
 }

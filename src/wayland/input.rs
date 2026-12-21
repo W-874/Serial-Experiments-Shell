@@ -232,6 +232,33 @@ impl App {
                         eprintln!("ses: niri focus: {e}");
                     }
                 }
+                Action::Adjust(slider) if target.track.is_some_and(|r| x < r.x as f64) => {
+                    // The leading icon isn't the start of the level track.
+                    let module = match slider {
+                        Slider::Volume => Module::Audio,
+                        Slider::Brightness => Module::Brightness,
+                        Slider::App(_) => return,
+                    };
+                    if self
+                        .shell
+                        .panel
+                        .as_ref()
+                        .is_some_and(|p| p.location.page == Page::Main(Module::Controls))
+                    {
+                        self.shell.activate(
+                            output,
+                            Action::Page(Page::Main(module)),
+                            None,
+                            Instant::now(),
+                        );
+                    } else if slider == Slider::Volume {
+                        self.shell.command(Command::Mute);
+                    }
+                }
+                Action::Adjust(_) if target.track.is_some_and(|r| x > (r.x + r.w) as f64) => {
+                    return;
+                }
+                Action::Hint => self.shell.close(),
                 _ => {
                     let value = target.value(x);
                     if value.is_some() {

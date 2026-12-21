@@ -108,7 +108,9 @@ impl Frame {
         let limit = max_h.max(1);
         self.max_scroll = (self.scene.h - limit).max(0);
         self.scene.h = self.scene.h.min(limit);
-        let shift = -offset.clamp(0, self.max_scroll);
+        self.translate(-offset.clamp(0, self.max_scroll));
+    }
+    fn translate(&mut self, shift: i32) {
         if shift != 0 {
             self.scene.translate(0, shift);
             for target in &mut self.targets {
@@ -182,6 +184,7 @@ struct View<'a> {
     theme: &'a Theme,
     focus: Option<&'a Action>,
     hover: Option<&'a Action>,
+    back_to_controls: bool,
 }
 
 impl<'a> View<'a> {
@@ -196,6 +199,7 @@ impl<'a> View<'a> {
             theme,
             focus,
             hover,
+            back_to_controls: false,
             frame: Frame {
                 scene: Scene::new(w, h, theme.background),
                 targets: vec![],

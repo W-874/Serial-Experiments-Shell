@@ -148,15 +148,32 @@ impl View<'_> {
     ) {
         let w = self.w();
         let t = self.theme;
+        let left = if self.back_to_controls {
+            let focused = self.target(Rect::new(0, 0, 42, 46), Action::Back, "返回控制中心");
+            let color = self.color(focused, t.accent);
+            self.frame.scene.icon(22, 24, Icon::Left, 13, color);
+            42
+        } else {
+            0
+        };
         let focused = if let Some(action) = action {
-            self.target(Rect::new(0, 0, w - 52, 46), action, text)
+            self.target(
+                Rect::new(left, 0, w - 52 - left, 46),
+                action,
+                format!("切换 {text}"),
+            )
         } else {
             false
         };
         let color = self.color(focused, t.foreground);
-        self.frame
-            .scene
-            .text(Rect::new(PAD, 9, w - 68, 30), text, 16, color, Align::Left);
+        let start = if left > 0 { left + 6 } else { PAD };
+        self.frame.scene.text(
+            Rect::new(start, 9, w - 52 - start, 30),
+            text,
+            16,
+            color,
+            Align::Left,
+        );
         if let Some((icon, action, hint)) = end {
             let focused = self.target(Rect::new(w - 52, 0, 52, 46), action, hint);
             let accent = self.color(focused, t.accent);
