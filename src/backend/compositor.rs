@@ -1,7 +1,8 @@
 //! The UI sees a per-output desktop. Only the niri adapter knows event schemas,
 //! socket framing or the difference between active and focused workspaces.
-use niri_ipc::{Action, Event, Reply, Request, Response, WorkspaceReferenceArg};
 use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
+use serde::Deserialize;
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -58,16 +59,67 @@ impl Compositor for MockDesktop {
     }
 }
 
+// Only the public JSON fields used in the Bar are decoded. Other fields
+// (including geometry, window layout and backend additions) are skipped by
+// serde. See docs/SOURCES.md for the tested protocol and licensing decision.
+#[derive(Deserialize)]
+struct WorkspaceState {
+    id: u64,
+    output: Option<String>,
+    idx: u32,
+    name: Option<String>,
+    is_active: bool,
+    is_focused: bool,
+    #[serde(default)]
+    is_urgent: bool,
+    active_window_id: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct WindowLabel {
+    id: u64,
+    title: Option<String>,
+    app_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+enum Event {
+    WorkspacesChanged {
+        workspaces: Vec<WorkspaceState>,
+    },
+    WorkspaceActivated {
+        id: u64,
+        focused: bool,
+    },
+    WorkspaceActiveWindowChanged {
+        workspace_id: u64,
+        active_window_id: Option<u64>,
+    },
+    WorkspaceUrgencyChanged {
+        id: u64,
+        urgent: bool,
+    },
+    WindowsChanged {
+        windows: Vec<WindowLabel>,
+    },
+    WindowOpenedOrChanged {
+        window: WindowLabel,
+    },
+    WindowClosed {
+        id: u64,
+    },
+}
+
 #[derive(Default)]
 pub struct Niri {
     path: PathBuf,
-    workspaces: Vec<niri_ipc::Workspace>,
+    workspaces: Vec<WorkspaceState>,
     titles: HashMap<u64, String>,
     handshake: bool,
     partial: Vec<u8>,
 }
 
-fn request(path: &Path, request: Request) -> io::Result<UnixStream> {
+fn request(path: &Path, request: Value) -> io::Result<UnixStream> {
     // Nonblocking even when the compositor is restarting with a full accept queue.
     let fd = net::socket_with(
         AddressFamily::UNIX,
@@ -83,7 +135,7 @@ fn request(path: &Path, request: Request) -> io::Result<UnixStream> {
     Ok(stream)
 }
 
-fn title(window: niri_ipc::Window) -> (u64, String) {
+fn title(window: WindowLabel) -> (u64, String) {
     let raw = window
         .title
         .filter(|s| !s.is_empty())
@@ -110,7 +162,7 @@ impl Niri {
     }
     pub fn connect(&mut self) -> io::Result<UnixStream> {
         self.disconnect();
-        request(&self.path, Request::EventStream)
+        request(&self.path, json!("EventStream"))
     }
     pub fn disconnect(&mut self) {
         self.workspaces.clear();
@@ -148,8 +200,8 @@ impl Niri {
                         changed |= self.apply(event);
                     }
                 } else {
-                    let reply = serde_json::from_slice::<Reply>(&self.partial)?;
-                    if !matches!(reply, Ok(Response::Handled)) {
+                    let reply = serde_json::from_slice::<Value>(&self.partial)?;
+                    if reply.get("Ok").and_then(Value::as_str) != Some("Handled") {
                         return Err(io::Error::other("niri declined the event stream"));
                     }
                     self.handshake = true;
@@ -213,7 +265,6 @@ impl Niri {
                 self.titles.remove(&id);
                 return self.showing(id);
             }
-            _ => return false,
         }
         true
     }
@@ -270,9 +321,7 @@ impl Compositor for Niri {
         // Use another connection. State changes only when the event stream confirms them.
         request(
             &self.path,
-            Request::Action(Action::FocusWorkspace {
-                reference: WorkspaceReferenceArg::Id(id),
-            }),
+            json!({"Action":{"FocusWorkspace":{"reference":{"Id":id}}}}),
         )?;
         Ok(())
     }
@@ -295,23 +344,23 @@ mod tests {
             ("eDP-1", 9, 2, false),
             ("eDP-1", 30, 1, true),
         ]
-        .into_iter()
-        .map(|(output, id, idx, active)| niri_ipc::Workspace {
-            output: Some(output.into()),
-            id,
-            idx,
-            is_active: active,
-            is_focused: id == 30,
-            name: None,
-            is_urgent: false,
-            active_window_id: Some(id + 1),
-        })
-        .collect();
-        serde_json::to_writer(&mut writer, &Event::WorkspacesChanged { workspaces }).unwrap();
+        .map(|(output, id, idx, active)| {
+            json!({
+                "output":output, "id":id, "idx":idx, "is_active":active,
+                "is_focused":id==30, "active_window_id":id+1, "future_field":42
+            })
+        });
+        serde_json::to_writer(
+            &mut writer,
+            &json!({"WorkspacesChanged":{"workspaces":workspaces}}),
+        )
+        .unwrap();
         writer.write_all(b"\n").unwrap();
         assert!(n.feed(&writer).unwrap());
-        n.titles.insert(31, "编辑器".into());
-        n.titles.insert(13, "Terminal".into());
+        let labels = json!({"WindowsChanged":{"windows":[
+            {"id":31,"title":"编辑器","layout":{"ignored":true}}, {"id":13,"app_id":"Terminal"}
+        ]}});
+        assert!(n.feed(format!("{labels}\n").as_bytes()).unwrap());
         assert_eq!(n.desktop("eDP-1").title.as_deref(), Some("编辑器"));
         assert_eq!(n.desktop("DP-1").title.as_deref(), Some("Terminal"));
         assert_eq!(n.desktop("eDP-1").workspaces[0].id, 30);

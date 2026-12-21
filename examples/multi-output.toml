@@ -1,0 +1,11 @@
+# Other outputs inherit the built-in full Bar. Choose real output names here.
+[outputs.eDP-1]
+right = ["network", "audio", "battery", "control-center", "power"]
+
+[outputs.DP-1]
+height = 30
+left = ["workspaces", "window-title"]
+right = ["audio", "control-center", "power"]
+
+[outputs.HDMI-A-1]
+enable = false

@@ -21,6 +21,9 @@ fn examples_and_invalid_commands() {
         "example.toml",
         "examples/compact.toml",
         "examples/full.toml",
+        "examples/standalone.toml",
+        "examples/nearby.toml",
+        "examples/multi-output.toml",
     ] {
         let out = ses()
             .args(["check-config", "--config", file])

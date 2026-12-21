@@ -1,0 +1,7 @@
+# Use existing desktop components. Invoke SES panels with "ses toggle audio" etc.
+[bar]
+enable = false
+
+[modules]
+notifications = false
+launcher = false

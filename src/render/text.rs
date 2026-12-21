@@ -290,3 +290,97 @@ impl Fonts {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_symbol_uses_the_pinned_patched_jetbrains_face() {
+        if std::env::var_os("SES_ICON_FONT").is_none() {
+            assert!(std::env::var_os("SES_VERIFY_GOLDENS").is_none());
+            return;
+        }
+        let mut fonts = Fonts::new(&Theme::default(), true).unwrap();
+        assert_eq!(fonts.symbols.as_deref(), Some("JetBrainsMono Nerd Font"));
+        for icon in [
+            Icon::Launcher,
+            Icon::Bluetooth,
+            Icon::BluetoothOff,
+            Icon::Wifi,
+            Icon::WifiOff,
+            Icon::Volume,
+            Icon::Mute,
+            Icon::Sun,
+            Icon::Battery,
+            Icon::Controls,
+            Icon::Power,
+            Icon::Left,
+            Icon::Right,
+            Icon::Check,
+            Icon::Refresh,
+            Icon::Lock,
+            Icon::Headphones,
+            Icon::Phone,
+            Icon::Keyboard,
+            Icon::Monitor,
+            Icon::Mic,
+            Icon::MicOff,
+            Icon::Moon,
+            Icon::Logout,
+            Icon::Restart,
+            Icon::Bolt,
+            Icon::Prev,
+            Icon::Next,
+            Icon::Play,
+            Icon::Pause,
+            Icon::Bell,
+            Icon::BellOff,
+            Icon::Delete,
+            Icon::Terminal,
+            Icon::Share,
+            Icon::Close,
+            Icon::Info,
+            Icon::On,
+            Icon::Off,
+            Icon::Workspace,
+            Icon::Active,
+        ] {
+            for size in [16., 20., 32., 40.] {
+                let line = fonts.icon_line(icon, size);
+                assert_eq!(line.glyphs.len(), 1, "{icon:?}");
+                let key = line.glyphs[0].cache_key;
+                assert_ne!(key.glyph_id, 0, "{icon:?}");
+                let family = &fonts.system.db().face(key.font_id).unwrap().families[0].0;
+                assert_eq!(family, "JetBrainsMono Nerd Font", "{icon:?}");
+                let mask = fonts
+                    .masks
+                    .get_image(&mut fonts.system, key)
+                    .as_ref()
+                    .unwrap();
+                let d = mask.placement.width.max(mask.placement.height) as f32;
+                assert!((d - size).abs() <= 2., "{icon:?} {d} vs {size}");
+            }
+        }
+    }
+
+    #[test]
+    fn ellipsis_stops_at_a_grapheme_and_cjk_falls_back() {
+        if std::env::var_os("SES_CJK_FONT").is_none() {
+            assert!(std::env::var_os("SES_VERIFY_GOLDENS").is_none());
+            return;
+        }
+        let mut f = Fonts::new(&Theme::default(), false).unwrap();
+        let mixed = f.shape("a中b", 14., false);
+        assert_eq!(mixed.glyphs.len(), 3);
+        assert_ne!(mixed.glyphs[1].cache_key.glyph_id, 0);
+        assert_ne!(
+            mixed.glyphs[0].cache_key.font_id,
+            mixed.glyphs[1].cache_key.font_id
+        );
+        let target = f.shape("Ae\u{301}…", 14., false);
+        let clipped = f.fit("Ae\u{301}家庭网络", 14., target.width);
+        let glyphs = |s: &Line| s.glyphs.iter().map(|g| g.cache_key).collect::<Vec<_>>();
+        assert_eq!(glyphs(&target), glyphs(&clipped));
+    }
+}

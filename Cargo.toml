@@ -1,5 +1,6 @@
 [workspace]
 members = ["crates/components"]
+default-members = [".", "crates/components"]
 resolver = "3"
 
 [workspace.package]
@@ -28,7 +29,6 @@ toml = { version = "1", default-features = false, features = ["std", "parse", "s
 smithay-client-toolkit = "0.21.1"
 wayland-client = "0.31.14"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
-niri-ipc = "=26.4.0"
 tiny-skia = "0.12"
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
 unicode-segmentation = "1"

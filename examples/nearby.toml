@@ -1,0 +1,6 @@
+# In-process fixture only. Does not start a discovery or transfer service.
+[extensions.nearby]
+enable = true
+
+[bar]
+right = ["nearby", "bluetooth", "network", "audio", "brightness", "battery", "control-center", "power"]

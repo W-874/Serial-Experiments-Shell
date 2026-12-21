@@ -40,6 +40,16 @@ impl Rect {
         let h = (self.y + self.h).min(other.y + other.h) - y;
         (w > 0 && h > 0).then_some(Self::new(x, y, w, h))
     }
+    pub fn union(self, other: Self) -> Self {
+        let x = self.x.min(other.x);
+        let y = self.y.min(other.y);
+        Self::new(
+            x,
+            y,
+            (self.x + self.w).max(other.x + other.w) - x,
+            (self.y + self.h).max(other.y + other.h) - y,
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

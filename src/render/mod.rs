@@ -28,6 +28,17 @@ struct Primitive {
     shape: Shape,
 }
 
+impl Primitive {
+    fn ink_bounds(&self) -> Rect {
+        let r = self.rect;
+        match self.shape {
+            // A fractional edge can contribute coverage in an adjacent pixel.
+            Shape::Circle => Rect::new(r.x - 1, r.y - 1, r.w + 2, r.h + 2),
+            _ => r,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Scene {
     pub w: i32,
@@ -107,21 +118,19 @@ impl Scene {
             .zip(old.iter().rev())
             .take_while(|(a, b)| a == b)
             .count();
-        new[..new.len() - suffix]
+        let mut damage = new[..new.len() - suffix]
             .iter()
             .chain(&old[..old.len() - suffix])
-            .map(|op| op.rect)
-            .reduce(|a, b| {
-                let x = a.x.min(b.x);
-                let y = a.y.min(b.y);
-                Rect::new(
-                    x,
-                    y,
-                    (a.x + a.w).max(b.x + b.w) - x,
-                    (a.y + a.h).max(b.y + b.h) - y,
-                )
-            })
-            .and_then(|r| r.intersect(self.bounds()))
+            .map(Primitive::ink_bounds)
+            .reduce(Rect::union)?;
+        // tiny-skia clips paths before antialiasing them. Keep a curved
+        // path intact when an unrelated update crosses the cover artwork.
+        for op in &self.ops {
+            if op.shape == Shape::Circle && damage.intersect(op.ink_bounds()).is_some() {
+                damage = damage.union(op.ink_bounds());
+            }
+        }
+        damage.intersect(self.bounds())
     }
 
     pub fn append(&mut self, other: &Self, x: i32, y: i32) {

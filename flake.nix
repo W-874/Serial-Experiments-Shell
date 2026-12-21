@@ -23,7 +23,7 @@
         in {
           default = shell [ ];
           test = shell (with pkgs; [
-            python3 sway-unwrapped swaybg wtype foot grim niri
+            (python3.withPackages (p: [ p.pillow ])) sway-unwrapped swaybg wtype foot grim niri
           ]);
         });
       packages = perSystem (system:
@@ -38,12 +38,14 @@
               root = ./.;
               fileset = lib.fileset.unions [
                 ./Cargo.toml ./Cargo.lock ./src ./crates ./fixtures ./example.toml ./examples ./tests
+                ./docs/screenshots/panels ./docs/screenshots/variants
               ];
             };
             cargoLock.lockFile = ./Cargo.lock;
             nativeBuildInputs = with pkgs; [ pkg-config makeWrapper ];
             buildInputs = [ pkgs.libxkbcommon ];
-            env = fonts pkgs;
+            cargoTestFlags = [ "--workspace" ];
+            env = fonts pkgs // { SES_VERIFY_GOLDENS = "1"; };
             postInstall = ''
               wrapProgram "$out/bin/ses" \
                 --prefix PATH : ${lib.makeBinPath [ pkgs.fontconfig ]} \
