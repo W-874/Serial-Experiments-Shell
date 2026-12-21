@@ -1,0 +1,257 @@
+"""Native black-box tests in a throwaway wlroots session and nested niri."""
+import argparse
+import json
+from pathlib import Path
+import socket
+import time
+
+from headless import Session, until
+
+
+def panel(s, name, height=None, index=0):
+    def match(st):
+        area = st["outputs"][index]["panel"]
+        if name is None:
+            return st["panel"] is None and area is None and not st["keyboardFocus"]
+        return (st["panel"] == name and st["keyboardFocus"] and area
+                and (height is None or area["height"] == height))
+    result = s.wait(match, f"panel {name}, h={height}")
+    time.sleep(0.06)  # let the compositor map the last buffer before sending input
+    return result
+
+
+def grab(s, name):
+    if args.shots:
+        args.shots.mkdir(exist_ok=True, parents=True)
+        s.shot(args.shots / f"{name}.png")
+
+
+def navigate(s, label):
+    s.click(683, 12)
+    info = panel(s, "clock", 300)
+    assert info["outputs"][0]["panel"] == dict(x=323, y=26, width=720, height=300, scale120=120)
+    grab(s, label + "-hub")
+    s.click(1085, 12)
+    panel(s, "network", 224)
+    grab(s, label + "-network")
+    s.key("Tab", "Down", "Down", "Down")
+    grab(s, label + "-keyboard")
+    s.click(1038, 12)
+    panel(s, "bluetooth", 224)
+    s.key("Escape")
+    panel(s, None)
+    s.click(683, 12)
+    panel(s, "clock")
+    s.click(683, 12)
+    panel(s, None)
+    s.click(1038, 12)
+    panel(s, "bluetooth")
+    s.click(400, 500)
+    panel(s, None)
+    print(label, "single-click switching, repeated click, outside click and Escape OK")
+
+
+def focus(s):
+    output = s.root / "received.txt"
+    foot = s.spawn(
+        "foot", "--config=/dev/null", "--title=SES-Native-Input",
+        "sh", "-c", 'read -r word && printf %s "$word" > received.txt && sleep 600',
+    )
+    if "NIRI_SOCKET" in s.env:
+        s.wait(lambda st: st["outputs"][0]["hasTitle"] and
+               st["outputs"][0]["workspaces"] >= 2, "real focused title and workspace")
+    else:
+        until(lambda: "SES-Native-Input" in json.dumps(s.query("get_tree")), message="terminal")
+    s.ses("open", "network")
+    panel(s, "network")
+    s.key("Tab", "Escape")
+    panel(s, None)
+    s.key("o", "k", "Return")
+    until(lambda: output.is_file() and output.read_text() == "ok", message="restored keyboard focus")
+    assert foot.poll() is None
+    print("Terminal received keys after the panel closed")
+
+
+def hotplug(s):
+    for scale, expected in [(1.25, 150), (2, 240), (1, 120)]:
+        s.swaymsg(f"output HEADLESS-1 scale {scale}")
+        s.wait(lambda st: (st["outputs"][0]["bar"] or {}).get("scale120") == expected, f"scale {scale}")
+        s.ses("open", "hub")
+        data = panel(s, "clock")["outputs"][0]
+        assert data["panel"]["scale120"] == expected
+        assert data["panel"]["y"] == data["bar"]["height"] == 26
+        assert data["panel"]["x"] + data["panel"]["width"] <= data["width"]
+        grab(s, f"sway-{expected}")
+        s.ses("close")
+        panel(s, None)
+    s.add_monitor()
+    s.change("[outputs.HEADLESS-2]\nright=['network','audio','battery','control-center','power']")
+    s.ses("open", "control-center", "--output", "HEADLESS-2")
+    info = panel(s, "control-center", 156, 1)
+    assert info["panelOutput"] == "HEADLESS-2" and info["outputs"][0]["panel"] is None
+    assert info["outputs"][1]["panel"]["scale120"] == 150
+    grab(s, "sway-two-outputs")
+    s.ses("open", "control-center", "--output", "HEADLESS-1")
+    panel(s, "control-center", 72, 0)
+    s.click(1500, 360)
+    panel(s, None)
+    s.ses("open", "bluetooth", "--output", "HEADLESS-2")
+    panel(s, "bluetooth", 224, 1)
+    s.unplug()
+    panel(s, None)
+    assert "output-unavailable" in s.run(s.binary, "open", "network", "--output", "HEADLESS-2", success=False)
+    print("1x, 1.25x, 2x, per-output collection, cross-output close and hot-unplug OK")
+
+
+def config(s):
+    compact = Path("examples/compact.toml").read_text()
+    s.change(compact)
+    s.ses("toggle", "control-center")
+    panel(s, "control-center", 156)
+    grab(s, "sway-collected")
+    s.click(1080, 48)
+    panel(s, "control-center", 224)
+    s.key("Escape")
+    panel(s, "control-center", 156)
+    s.ses("toggle", "control-center")
+    panel(s, None)
+    s.change(compact.replace("bluetooth = true", "bluetooth = false"))
+    assert "disabled" in s.run(s.binary, "open", "bluetooth", success=False)
+    s.ses("open", "control-center")
+    panel(s, "control-center", 115)
+    old = s.ses("stats")
+    s.config.write_text("[bar]\nheight=1")
+    s.wait(lambda st: st["rejected"] > old["rejected"], "rejected invalid config")
+    assert panel(s, "control-center", 115)["reloads"] == old["reloads"]
+    s.change("[bar]\nenable=false")
+    s.wait(lambda st: st["outputs"][0]["bar"] is None, "Bar removal")
+    s.ses("open", "audio")
+    assert panel(s, "audio")["outputs"][0]["panel"]["y"] == 0
+    s.key("Escape")
+    panel(s, None)
+    s.change("[extensions.nearby]\nenable=true")
+    s.ses("open", "nearby")
+    panel(s, "nearby", 182)
+    s.key("Down", "Down", "Return")
+    s.wait(lambda st: st["timers"]["operation"], "pending device selection")
+    s.key("Escape")
+    assert not panel(s, "nearby", 182)["timers"]["operation"]
+    s.key("Return")
+    s.wait(lambda st: st["timers"]["operation"], "restored device focus")
+    s.key("End", "Return")
+    panel(s, "nearby", 218)
+    s.key("Escape")
+    panel(s, None)
+    s.change("")
+    print("Reload, rollback, hidden vs disabled, Bar off, Nearby Share keyboard focus OK")
+
+
+def socket_tests(s):
+    err = s.run(s.binary, "daemon", "--mock", success=False)
+    assert "already running" in err, err
+    path = next(s.root.glob("ses-*/v1.sock"))
+    assert path.parent.stat().st_mode & 0o077 == 0
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as client:
+        client.settimeout(2)
+        client.bind(str(s.root / "test.sock"))
+        client.connect(str(path))
+        for msg, error in [
+            (b"?" * 4096, "invalid-frame"),
+            (b'{"v":4,"requestId":1,"op":"stats"}', "unsupported-version"),
+            (b'{"v":1,"requestId":2,"op":"open","panel":"invalid"}', "invalid-panel"),
+        ]:
+            client.send(msg)
+            response = json.loads(client.recv(65536))
+            assert not response["ok"] and response["error"] == error
+    print("Private socket, duplicate-daemon exclusion and invalid requests OK")
+
+
+def radios_and_levels(s):
+    s.click(1085, 12, 3)
+    s.click(1085, 12)
+    panel(s, "network", 98)
+    s.key("Tab", "Return")
+    panel(s, "network", 224)
+    s.click(1100, 136)
+    panel(s, "network", 198)
+    s.key("a", "Return")
+    panel(s, "network", 198)
+    s.key("Escape")
+    panel(s, "network", 224)
+    s.click(1100, 136)
+    s.key("Return")
+    panel(s, "network", 198)
+    s.run("wtype", "-s", "60", "testonly", "-k", "Return")
+    panel(s, "network", 224)
+    s.click(1100, 136)
+    panel(s, "network", 275)
+    s.key("Escape", "Escape")
+    panel(s, None)
+    s.click(1038, 12)
+    panel(s, "bluetooth")
+    s.click(1100, 136)
+    panel(s, "bluetooth", 168)
+    s.key("End", "Return")
+    panel(s, "bluetooth", 224)
+    s.click(1100, 136)
+    panel(s, "bluetooth", 181)
+    s.key("Escape", "Escape")
+    panel(s, None)
+    before = s.ses("stats")
+    s.click(1140, 12, 4)
+    after = s.wait(lambda st: st["frames"] > before["frames"], "wheel event")
+    assert after["damagePixels"] - before["damagePixels"] < 1366 * 26
+    s.click(1140, 12, 2)
+    s.click(1140, 12)
+    panel(s, "audio")
+    s.click(1200, 55)
+    s.key("Tab", "Left", "Right")
+    grab(s, "sway-audio-focus")
+    s.ses("close")
+    panel(s, None)
+    print("Mock radio, discarded credentials, pairing, wheel, middle click and slider path OK")
+
+
+def nested(s):
+    s.seat()
+    s.nest_niri()
+    s.start("--fixed-time")
+    s.wait(lambda st: st["niri"], "niri EventStream")
+    focus(s)
+    grab(s, "niri-title")
+    before = s.niri_msg("workspaces")
+    second = next(w["id"] for w in before if w["idx"] == 2)
+    s.click(85, 12)
+    s.wait(lambda st: st["outputs"][0]["activeWorkspace"] == second and
+           not st["outputs"][0]["hasTitle"], "niri workspace switch")
+    assert next(w["id"] for w in s.niri_msg("workspaces") if w["is_focused"]) == second
+    navigate(s, "niri")
+    s.click(53, 12)
+    s.wait(lambda st: st["outputs"][0]["hasTitle"], "window title restoration")
+    s.change("[bar]\nleft=[]")
+    s.wait(lambda st: not st["niriListening"], "EventStream teardown")
+    s.change("")
+    s.wait(lambda st: st["niri"] and st["outputs"][0]["hasTitle"], "niri resubscription")
+    print("Actual niri EventStream, workspace action, title and resubscription OK")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--binary", default="target/debug/ses")
+    parser.add_argument("--shots", type=Path)
+    parser.add_argument("--suite", choices=["sway", "niri", "both"], default="both")
+    args = parser.parse_args()
+    if args.suite in ("sway", "both"):
+        with Session(args.binary) as s:
+            s.seat()
+            s.start("--mock", "--fixed-time")
+            until(lambda: s.query("get_workspaces")[0]["rect"]["y"] == 26, message="exclusive zone")
+            socket_tests(s)
+            navigate(s, "sway")
+            radios_and_levels(s)
+            config(s)
+            hotplug(s)
+            focus(s)
+    if args.suite in ("niri", "both"):
+        with Session(args.binary) as s:
+            nested(s)

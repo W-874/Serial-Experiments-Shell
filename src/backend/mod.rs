@@ -1,0 +1,159 @@
+pub mod compositor;
+mod mock;
+pub use mock::Mock;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Network {
+    pub name: String,
+    pub signal: u8,
+    pub secured: bool,
+    pub saved: bool,
+    pub auto_connect: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceKind {
+    Headphones,
+    Phone,
+    Keyboard,
+    Other,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Device {
+    pub name: String,
+    pub kind: DeviceKind,
+    pub battery: Option<u8>,
+    pub paired: bool,
+    pub trusted: bool,
+    pub connected: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slider {
+    Volume,
+    Brightness,
+    App(usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PowerMode {
+    Saver,
+    Balanced,
+    Performance,
+}
+impl PowerMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Saver => "节能",
+            Self::Balanced => "平衡",
+            Self::Performance => "性能",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionAction {
+    Lock,
+    Sleep,
+    Logout,
+    Reboot,
+    Shutdown,
+}
+impl SessionAction {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Lock => "锁定",
+            Self::Sleep => "睡眠",
+            Self::Logout => "注销",
+            Self::Reboot => "重启",
+            Self::Shutdown => "关机",
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Notification {
+    pub app: String,
+    pub message: String,
+    pub time: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Track {
+    pub name: String,
+    pub artist: String,
+    pub position: u32,
+    pub duration: u32,
+    pub playing: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct State {
+    pub wifi_on: bool,
+    pub networks: Vec<Network>,
+    pub connected: Option<usize>,
+    pub bluetooth_on: bool,
+    pub devices: Vec<Device>,
+    pub volume: u8,
+    pub muted: bool,
+    pub mic_on: bool,
+    pub outputs: Vec<String>,
+    pub output: usize,
+    pub apps: Vec<(String, u8)>,
+    pub brightness: u8,
+    pub night: bool,
+    pub battery: Option<u8>,
+    pub charging: bool,
+    pub mode: PowerMode,
+    pub notifications: Vec<Notification>,
+    pub quiet: bool,
+    pub track: Option<Track>,
+}
+impl State {
+    pub fn network(&self) -> Option<&Network> {
+        self.connected
+            .and_then(|i| self.networks.get(i))
+            .filter(|_| self.wifi_on)
+    }
+    pub fn level(&self, slider: Slider) -> Option<u8> {
+        match slider {
+            Slider::Volume => Some(self.volume),
+            Slider::Brightness => Some(self.brightness),
+            Slider::App(i) => self.apps.get(i).map(|a| a.1),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Command {
+    Wifi,
+    Connect(usize),
+    Disconnect,
+    AutoConnect(usize),
+    Forget(usize),
+    Bluetooth,
+    Pair(usize),
+    Trust(usize),
+    ToggleDevice(usize),
+    Remove(usize),
+    Set(Slider, u8),
+    Mute,
+    Mic,
+    SelectOutput(usize),
+    Night,
+    Profile(PowerMode),
+    Quiet,
+    Clear,
+    Dismiss(usize),
+    PlayPause,
+    Skip(i32),
+    Seek(u8),
+    Session(SessionAction),
+}
+
+pub trait Backend {
+    fn state(&self) -> &State;
+    fn send(&mut self, command: Command) -> Result<(), &'static str>;
+    /// Advance a simulated clock only while a subscriber needs playback progress.
+    fn advance(&mut self, seconds: u32);
+}

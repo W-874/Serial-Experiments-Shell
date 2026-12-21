@@ -9,15 +9,22 @@
       fonts = pkgs: {
         SES_FONT = "${pkgs.jetbrains-mono}/share/fonts/truetype/JetBrainsMono-Regular.ttf";
         SES_CJK_FONT = "${pkgs.noto-fonts-cjk-sans}/share/fonts/opentype/noto-cjk/NotoSansCJK-VF.otf.ttc";
-        SES_ICON_FONT = "${pkgs.nerd-fonts.symbols-only}/share/fonts/truetype/NerdFonts/Symbols/SymbolsNerdFont-Regular.ttf";
+        SES_ICON_FONT = "${pkgs.nerd-fonts.jetbrains-mono}/share/fonts/truetype/NerdFonts/JetBrainsMono/JetBrainsMonoNerdFont-Regular.ttf";
       };
     in {
       devShells = perSystem (system:
-        let pkgs = packagesFor system; in {
-          default = pkgs.mkShell (fonts pkgs // {
-            packages = with pkgs; [ rustc cargo rustfmt clippy pkg-config fontconfig ];
+        let
+          pkgs = packagesFor system;
+          base = with pkgs; [ rustc cargo rustfmt clippy pkg-config fontconfig ];
+          shell = packages: pkgs.mkShell (fonts pkgs // {
+            packages = base ++ packages;
             buildInputs = [ pkgs.libxkbcommon ];
           });
+        in {
+          default = shell [ ];
+          test = shell (with pkgs; [
+            python3 sway-unwrapped swaybg wtype foot grim niri
+          ]);
         });
       packages = perSystem (system:
         let
@@ -30,7 +37,7 @@
             src = lib.fileset.toSource {
               root = ./.;
               fileset = lib.fileset.unions [
-                ./Cargo.toml ./Cargo.lock ./src ./crates ./fixtures ./example.toml ./tests
+                ./Cargo.toml ./Cargo.lock ./src ./crates ./fixtures ./example.toml ./examples ./tests
               ];
             };
             cargoLock.lockFile = ./Cargo.lock;

@@ -1,0 +1,470 @@
+use super::{Action, Frame, Key, Location, Page, Panel};
+use crate::{
+    backend::{Backend, Command, SessionAction, Slider, State},
+    config::{Config, Module, Module::*},
+};
+use chrono::{Datelike, Months, NaiveDateTime};
+use ses_components::{Item, Session};
+use std::time::{Duration, Instant};
+
+const FIXTURE: &[u8] = include_bytes!("../../fixtures/nearby.json");
+
+fn extension() -> Session {
+    let mut session = Session::new("nearby");
+    session
+        .receive(session.generation(), FIXTURE)
+        .expect("validated embedded fixture");
+    session
+}
+
+pub struct Shell {
+    pub cfg: Config,
+    pub now: NaiveDateTime,
+    pub panel: Option<Panel>,
+    pub nearby: Option<Session>,
+    devices: Box<dyn Backend>,
+}
+
+impl Shell {
+    pub fn new(cfg: Config, devices: impl Backend + 'static, now: NaiveDateTime) -> Self {
+        let nearby = cfg.enabled(Nearby).then(extension);
+        Self {
+            cfg,
+            devices: Box::new(devices),
+            now,
+            panel: None,
+            nearby,
+        }
+    }
+    pub fn state(&self) -> &State {
+        self.devices.state()
+    }
+    pub fn reload(&mut self, cfg: Config) {
+        self.close();
+        if cfg.enabled(Nearby) != self.cfg.enabled(Nearby) {
+            self.nearby = cfg.enabled(Nearby).then(extension);
+        }
+        self.cfg = cfg;
+    }
+    pub fn available(&self, m: Module) -> bool {
+        self.cfg.enabled(m)
+            && (m != Battery || self.state().battery.is_some())
+            && (m != Clock
+                || [Calendar, Media, Notifications]
+                    .into_iter()
+                    .any(|x| self.cfg.enabled(x)))
+    }
+    pub fn open(&mut self, output: &str, module: Module, toggle: bool) -> bool {
+        if !self.available(module) {
+            return false;
+        }
+        let same = self
+            .panel
+            .as_ref()
+            .is_some_and(|p| p.output == output && p.root == module);
+        if same && !toggle {
+            return true;
+        }
+        self.close();
+        if same {
+            return true;
+        }
+        let page = match module {
+            Launcher => Page::Message("启动器 · 未配置".into()),
+            Keyboard => Page::Message("键盘布局 · 由合成器管理".into()),
+            Display => Page::Message("显示器排列 · 由合成器管理".into()),
+            Lock => Page::Message("模拟锁定 · 会话未锁定".into()),
+            _ => Page::Main(module),
+        };
+        self.panel = Some(Panel {
+            output: output.into(),
+            root: module,
+            location: Location::new(page),
+            month: self.now.date().with_day(1).unwrap(),
+            notification_offset: 0,
+            history: vec![],
+            typed: 0,
+            error: None,
+            scan: None,
+        });
+        true
+    }
+    pub fn close(&mut self) {
+        if let Some(ext) = &mut self.nearby {
+            ext.cancel();
+        }
+        self.panel = None;
+    }
+    fn back(&mut self) {
+        if let Some(ext) = &mut self.nearby {
+            ext.cancel();
+        }
+        if self.panel.as_mut().is_some_and(|p| !p.pop()) {
+            self.close();
+        }
+    }
+    fn push(&mut self, page: Page) {
+        if let Some(p) = &mut self.panel {
+            p.push(page);
+        }
+    }
+    pub fn command(&mut self, cmd: Command) {
+        if let Err(error) = self.devices.send(cmd) {
+            self.push(Page::Message(error.into()));
+            return;
+        }
+        if let Some(p) = &mut self.panel {
+            match cmd {
+                Command::Connect(_)
+                | Command::Disconnect
+                | Command::Forget(_)
+                | Command::Remove(_)
+                | Command::Pair(_)
+                | Command::Dismiss(_) => {
+                    p.pop();
+                }
+                Command::Clear => {
+                    p.notification_offset = 0;
+                    p.location.focus = None;
+                }
+                Command::Session(a) => {
+                    let msg = if a == SessionAction::Lock {
+                        "模拟锁定 · 会话未锁定".into()
+                    } else {
+                        format!("模拟{} · 未执行", a.label())
+                    };
+                    p.location = Location::new(Page::Message(msg));
+                    p.history.clear();
+                }
+                _ => {}
+            }
+        }
+    }
+    pub fn adjust(&mut self, slider: Slider, delta: i32) {
+        if let Some(value) = self.state().level(slider) {
+            self.command(Command::Set(
+                slider,
+                (value as i32 + delta).clamp(0, 100) as u8,
+            ));
+        }
+    }
+    pub fn activate(&mut self, output: &str, action: Action, value: Option<u8>, now: Instant) {
+        match action {
+            Action::Entry(module) if self.available(module) => match module {
+                Mic => self.command(Command::Mic),
+                Night => self.command(Command::Night),
+                _ => {
+                    self.open(output, module, true);
+                }
+            },
+            Action::Page(page) => self.push(page),
+            Action::Back => self.back(),
+            Action::Close => self.close(),
+            Action::Device(cmd) => self.command(cmd),
+            Action::Wifi(i) => {
+                let s = self.state();
+                if s.connected == Some(i) {
+                    self.push(Page::Network(i));
+                } else if let Some(n) = s.networks.get(i) {
+                    if n.secured && !n.saved {
+                        self.push(Page::Credentials(i));
+                    } else {
+                        self.command(Command::Connect(i));
+                    }
+                }
+            }
+            Action::Submit(i) => {
+                if let Some(p) = &mut self.panel
+                    && p.location.page == Page::Credentials(i)
+                {
+                    if p.typed >= 8 {
+                        self.command(Command::Connect(i));
+                    } else {
+                        p.error = Some("模拟口令至少 8 位");
+                    }
+                }
+            }
+            Action::Scan(m) => {
+                if let Some(p) = &mut self.panel
+                    && p.location.page == Page::Main(m)
+                {
+                    p.scan = if p.scan.is_some() {
+                        None
+                    } else {
+                        Some(now + Duration::from_millis(850))
+                    };
+                }
+            }
+            Action::Adjust(slider) => {
+                if let Some(v) = value {
+                    self.command(Command::Set(slider, v));
+                } else if slider == Slider::Volume {
+                    self.command(Command::Mute);
+                }
+            }
+            Action::Seek => self.command(value.map_or(Command::PlayPause, Command::Seek)),
+            Action::Today => {
+                if let Some(p) = &mut self.panel {
+                    p.month = self.now.date().with_day(1).unwrap();
+                }
+            }
+            Action::Month(delta) => {
+                if let Some(p) = &mut self.panel {
+                    let offset = Months::new(delta.unsigned_abs());
+                    let next = if delta < 0 {
+                        p.month.checked_sub_months(offset)
+                    } else {
+                        p.month.checked_add_months(offset)
+                    };
+                    if let Some(date) = next.filter(|d| (1..=9999).contains(&d.year())) {
+                        p.month = date;
+                    }
+                }
+            }
+            Action::Extension {
+                generation,
+                rev,
+                id,
+            } => {
+                if let Some(ext) = &mut self.nearby
+                    && let Ok(req) = ext.select(generation, rev, &id, now)
+                    && let Some(it) = ext
+                        .snapshot()
+                        .and_then(|s| s.items.iter().find(|it| it.action() == req.action))
+                {
+                    match it.clone() {
+                        Item::Device { label, .. } => self.push(Page::Share(label)),
+                        Item::Toggle { .. } => self.confirm_share(now),
+                    }
+                }
+            }
+            Action::ShareConfirm => self.confirm_share(now),
+            Action::Retry => {
+                if let Some(ext) = &mut self.nearby {
+                    let generation = ext.reconnect();
+                    let _ = ext.receive(generation, FIXTURE);
+                    if let Some(p) = &mut self.panel {
+                        p.location.focus = None;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    fn confirm_share(&mut self, now: Instant) {
+        let Some(ext) = &mut self.nearby else {
+            return;
+        };
+        let Some(id) = ext.pending().map(|a| a.request_id.clone()) else {
+            return;
+        };
+        let Ok(action) = ext.acknowledge(ext.generation(), &id, now) else {
+            self.expired();
+            return;
+        };
+        let Some(mut snapshot) = ext.snapshot().cloned() else {
+            return;
+        };
+        for item in &mut snapshot.items {
+            if let Item::Toggle {
+                value, action: id, ..
+            } = item
+                && *id == action.action
+            {
+                *value = !*value;
+            }
+        }
+        snapshot.rev += 1;
+        let _ = ext.receive(
+            ext.generation(),
+            &serde_json::to_vec(&snapshot).expect("valid JSON"),
+        );
+        if let Some(panel) = &mut self.panel {
+            if matches!(panel.location.page, Page::Share(_)) {
+                panel.pop();
+            }
+            if let Some(Action::Extension { rev, .. }) = &mut panel.location.focus {
+                *rev = snapshot.rev;
+            }
+            panel.error = Some(if action.action == "visibility" {
+                "已更新模拟状态"
+            } else {
+                "模拟选择完成 · 未发送文件"
+            });
+        }
+    }
+    pub fn playing(&self) -> bool {
+        self.panel
+            .as_ref()
+            .is_some_and(|p| p.location.page == Page::Main(Clock))
+            && self.cfg.enabled(Media)
+            && self.state().track.as_ref().is_some_and(|t| t.playing)
+    }
+    pub fn progress(&mut self, elapsed: u32) {
+        if self.playing() {
+            self.devices.advance(elapsed);
+        }
+    }
+    pub fn deadline(&self) -> Option<Instant> {
+        self.panel
+            .as_ref()
+            .and_then(|p| p.scan)
+            .into_iter()
+            .chain(self.nearby.as_ref().and_then(Session::deadline))
+            .min()
+    }
+    fn expired(&mut self) {
+        if let Some(p) = &mut self.panel
+            && matches!(p.location.page, Page::Share(_))
+        {
+            p.pop();
+            p.error = Some("选择超时 · 请重试");
+        }
+    }
+    pub fn expire(&mut self, now: Instant) -> bool {
+        let mut changed = false;
+        if let Some(p) = &mut self.panel
+            && p.scan.is_some_and(|end| now >= end)
+        {
+            p.scan = None;
+            changed = true;
+        }
+        if self.nearby.as_mut().is_some_and(|s| s.expire(now)) {
+            self.expired();
+            changed = true;
+        }
+        changed
+    }
+    pub fn scroll(&mut self, frame: &Frame, delta: i32, position: Option<(f64, f64)>) {
+        let Some(p) = &mut self.panel else {
+            return;
+        };
+        if let Some((x, y)) = position {
+            if let Some(target) = frame.hit(x, y)
+                && let Action::Adjust(slider) = target.action
+            {
+                self.adjust(slider, -delta * 2);
+                return;
+            }
+            if frame.notification_area.is_some_and(|r| r.contains(x, y))
+                && frame.notification_limit > 0
+            {
+                p.notification_offset = (p.notification_offset as i32 + delta)
+                    .clamp(0, frame.notification_limit as i32)
+                    as usize;
+                p.location.focus = None;
+                return;
+            }
+        }
+        p.location.scroll = (p.location.scroll + delta * 42).clamp(0, frame.max_scroll);
+        p.location.focus = None;
+    }
+
+    pub fn key(&mut self, frame: &Frame, key: Key, now: Instant) {
+        let Some(p) = &mut self.panel else {
+            return;
+        };
+        if key == Key::Escape {
+            self.back();
+            return;
+        }
+        if let Page::Credentials(i) = p.location.page {
+            match key {
+                Key::Character(count) => {
+                    p.typed = p.typed.saturating_add(count).min(64);
+                    p.error = None;
+                    return;
+                }
+                Key::Backspace => {
+                    p.typed = p.typed.saturating_sub(1);
+                    p.error = None;
+                    return;
+                }
+                Key::Enter if p.focused().is_none() => {
+                    let output = p.output.clone();
+                    self.activate(&output, Action::Submit(i), None, now);
+                    return;
+                }
+                _ => {}
+            }
+        }
+        let current = p
+            .focused()
+            .and_then(|a| frame.targets.iter().position(|t| &t.action == a));
+        let len = frame.targets.len();
+        if len == 0 {
+            return;
+        }
+        let index = match key {
+            Key::Home => 0,
+            Key::End => len - 1,
+            Key::Left | Key::Right
+                if matches!(p.focused(), Some(Action::Adjust(_) | Action::Seek)) =>
+            {
+                let direction = if key == Key::Left { -1 } else { 1 };
+                if let Some(&Action::Adjust(slider)) = p.focused() {
+                    self.adjust(slider, direction * 2);
+                } else if let Some(t) = &self.state().track {
+                    let pct = (t.position * 100 / t.duration.max(1)) as i32;
+                    self.command(Command::Seek((pct + direction * 5).clamp(0, 100) as u8));
+                }
+                return;
+            }
+            Key::Left | Key::Right
+                if p.location.page == Page::Main(Clock) && self.cfg.enabled(Calendar) =>
+            {
+                let output = p.output.clone();
+                self.activate(
+                    &output,
+                    Action::Month(if key == Key::Left { -1 } else { 1 }),
+                    None,
+                    now,
+                );
+                return;
+            }
+            Key::PageUp | Key::PageDown => {
+                let delta = if key == Key::PageUp { -1 } else { 1 };
+                let pos = frame
+                    .notification_area
+                    .filter(|_| frame.notification_limit > 0)
+                    .map(|r| (r.cx() as f64, r.cy() as f64));
+                self.scroll(frame, delta, pos);
+                return;
+            }
+            Key::Next | Key::Down | Key::Right => current.map_or(0, |i| (i + 1) % len),
+            Key::Previous | Key::Up | Key::Left => current.map_or(len - 1, |i| (i + len - 1) % len),
+            Key::Enter => {
+                if let Some(i) = current {
+                    let output = p.output.clone();
+                    self.activate(&output, frame.targets[i].action.clone(), None, now);
+                } else {
+                    p.location.focus = Some(frame.targets[0].action.clone());
+                }
+                return;
+            }
+            Key::Delete => {
+                if let Some(Action::Page(Page::Notice(i))) = p.focused() {
+                    let i = *i;
+                    p.location.focus = None;
+                    self.command(Command::Dismiss(i));
+                }
+                return;
+            }
+            Key::Backspace => {
+                self.back();
+                return;
+            }
+            _ => return,
+        };
+        let target = &frame.targets[index];
+        p.location.focus = Some(target.action.clone());
+        let y = target.rect.y;
+        let bottom = y + target.rect.h;
+        let delta = if y < 0 {
+            y
+        } else {
+            (bottom - frame.scene.h).max(0)
+        };
+        p.location.scroll = (p.location.scroll + delta).clamp(0, frame.max_scroll);
+    }
+}

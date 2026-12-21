@@ -1,0 +1,188 @@
+use super::{Action, Frame, Shell, View};
+use crate::{
+    backend::{State, compositor::Desktop},
+    config::{Module, Module::*},
+    layout::{Capabilities, Layout, Rect},
+    render::{Align, Icon},
+};
+
+pub(super) fn icon(module: Module, s: &State) -> Icon {
+    match module {
+        Launcher => Icon::Launcher,
+        Bluetooth if !s.bluetooth_on => Icon::BluetoothOff,
+        Bluetooth => Icon::Bluetooth,
+        Network if !s.wifi_on => Icon::WifiOff,
+        Network => Icon::Wifi,
+        Audio if s.muted => Icon::Mute,
+        Audio => Icon::Volume,
+        Brightness => Icon::Sun,
+        Battery => Icon::Battery,
+        Controls => Icon::Controls,
+        Power => Icon::Power,
+        Mic if !s.mic_on => Icon::MicOff,
+        Mic => Icon::Mic,
+        Night => Icon::Moon,
+        Display => Icon::Monitor,
+        Keyboard => Icon::Keyboard,
+        Lock => Icon::Lock,
+        Nearby => Icon::Share,
+        _ => Icon::Info,
+    }
+}
+
+impl Shell {
+    pub fn layout(&self, output: &str, width: i32, desktop: &Desktop) -> Layout {
+        let mut caps = Capabilities {
+            workspaces: desktop.workspaces.len(),
+            ..Default::default()
+        };
+        if self.state().battery.is_none() {
+            caps.unavailable.insert(Battery);
+        }
+        if desktop.title.is_none() {
+            caps.unavailable.insert(Title);
+        }
+        Layout::measure(&self.cfg, &caps, output, width)
+    }
+    pub fn bar(
+        &self,
+        output: &str,
+        width: i32,
+        desktop: &Desktop,
+        layout: &Layout,
+        hover: Option<&Action>,
+    ) -> Frame {
+        let t = &self.cfg.theme;
+        let s = self.state();
+        let active = self
+            .panel
+            .as_ref()
+            .filter(|p| p.output == output)
+            .map(|p| p.root);
+        let mut v = View::new(t, width, layout.height, None, hover);
+        for slot in &layout.slots {
+            let m = slot.module;
+            let r = slot.rect;
+            if m == Workspaces {
+                let limit = r.w as usize / 32;
+                let pos = desktop
+                    .workspaces
+                    .iter()
+                    .position(|ws| ws.active)
+                    .unwrap_or(0);
+                let start = (pos + 1).saturating_sub(limit);
+                for (i, ws) in desktop
+                    .workspaces
+                    .iter()
+                    .skip(start)
+                    .take(limit)
+                    .enumerate()
+                {
+                    let cell = Rect::new(r.x + i as i32 * 32, 0, 32, r.h);
+                    v.target(
+                        cell,
+                        Action::Workspace(ws.id),
+                        format!("工作区 {}", ws.name),
+                    );
+                    if ws.active {
+                        v.frame.scene.fill(cell, t.accent);
+                    }
+                    let color = if ws.active {
+                        t.on_accent
+                    } else if ws.urgent {
+                        t.danger
+                    } else {
+                        t.secondary
+                    };
+                    v.frame.scene.icon(
+                        cell.cx(),
+                        cell.cy(),
+                        if ws.active {
+                            Icon::Active
+                        } else {
+                            Icon::Workspace
+                        },
+                        12,
+                        color,
+                    );
+                }
+                continue;
+            }
+            if m == Title {
+                if let Some(title) = &desktop.title {
+                    v.target(r, Action::Hint, title);
+                    v.frame.scene.text(
+                        Rect::new(r.x + 11, 0, r.w - 16, r.h),
+                        title,
+                        13,
+                        t.foreground,
+                        Align::Left,
+                    );
+                }
+                continue;
+            }
+            let value = match m {
+                Network => s.network().map(|n| n.signal),
+                Battery => s.battery,
+                Audio => Some(s.volume),
+                Brightness => Some(s.brightness),
+                _ => None,
+            };
+            let hint = match m {
+                Network if s.network().is_some() => s.network().unwrap().name.clone(),
+                Audio if s.muted => format!("静音 · {}%", s.volume),
+                _ => value.map_or_else(|| m.label().into(), |n| format!("{} {n}%", m.label())),
+            };
+            v.target(r, Action::Entry(m), hint);
+            let selected = active == Some(m);
+            if selected {
+                v.frame.scene.fill(r, t.accent);
+            }
+            let fg = if selected {
+                t.on_accent
+            } else {
+                match m {
+                    Launcher | Battery => t.accent,
+                    Bluetooth if s.bluetooth_on => t.accent,
+                    Bluetooth | Network
+                        if (m == Bluetooth && !s.bluetooth_on) || (m == Network && !s.wifi_on) =>
+                    {
+                        t.disabled
+                    }
+                    Audio if s.muted => t.secondary,
+                    Night if s.night => t.accent,
+                    Mic if s.mic_on => t.accent,
+                    _ => t.foreground,
+                }
+            };
+            if m == Clock {
+                v.frame.scene.text(
+                    r,
+                    self.now.format("%H:%M").to_string(),
+                    14,
+                    fg,
+                    Align::Center,
+                );
+            } else if slot.value
+                && let Some(n) = value
+            {
+                v.frame.scene.icon(r.x + 17, r.cy(), icon(m, s), 15, fg);
+                v.frame.scene.text(
+                    Rect::new(r.x + 29, 0, r.w - 31, r.h),
+                    format!("{n}%"),
+                    12,
+                    fg,
+                    Align::Left,
+                );
+            } else {
+                let size = match m {
+                    Controls => 14,
+                    Power => 15,
+                    _ => 16,
+                };
+                v.frame.scene.icon(r.cx(), r.cy(), icon(m, s), size, fg);
+            }
+        }
+        v.frame
+    }
+}

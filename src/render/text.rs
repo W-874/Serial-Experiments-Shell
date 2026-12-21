@@ -1,0 +1,292 @@
+//! One font database, one glyph mask cache and a bounded set of shaped labels
+//! for the entire process. Colors are deliberately absent from all cache keys.
+use super::{Align, Icon};
+use crate::config::{Color, Theme};
+use crate::layout::Rect;
+use cosmic_text::{
+    Attrs, Buffer, CacheKeyFlags, Family, FontSystem, Metrics, PhysicalGlyph, Shaping, SwashCache,
+    SwashContent, Wrap, fontdb,
+};
+use std::{collections::HashMap, path::PathBuf, process::Command};
+use tiny_skia::Pixmap;
+use unicode_segmentation::UnicodeSegmentation;
+
+pub enum Label<'a> {
+    Text(&'a str, Align),
+    Icon(Icon),
+}
+
+#[derive(Hash, Eq, PartialEq)]
+enum Key {
+    Text(String, u32, i32),
+    Icon(Icon, u32),
+}
+
+struct Line {
+    glyphs: Vec<PhysicalGlyph>,
+    width: i32,
+    baseline: i32,
+}
+pub struct Fonts {
+    system: FontSystem,
+    masks: SwashCache,
+    lines: HashMap<Key, Line>,
+    family: String,
+    symbols: Option<String>,
+}
+
+fn resolve(family: &str, default: &str, env: &str) -> Option<PathBuf> {
+    if family == default
+        && let Some(path) = std::env::var_os(env)
+    {
+        let path = PathBuf::from(path);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    // Standalone Cargo builds may use Fontconfig. The packaged default path
+    // always uses the three files supplied by the flake, even on a bare system.
+    let output = Command::new("fc-match")
+        .args(["--format=%{file}", "--", family])
+        .output()
+        .ok()?;
+    let path = PathBuf::from(String::from_utf8(output.stdout).ok()?);
+    path.is_file().then_some(path)
+}
+
+fn load(
+    db: &mut fontdb::Database,
+    family: &str,
+    default: &str,
+    env: &str,
+    exact: bool,
+) -> Option<String> {
+    let path = resolve(family, default, env)?;
+    let ids = db.load_font_source(fontdb::Source::File(path));
+    let matched = ids.iter().copied().find(|&id| {
+        db.face(id).is_some_and(|f| {
+            f.families
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case(family))
+        })
+    });
+    let selected = matched.or_else(|| (!exact).then(|| ids.first().copied()).flatten());
+    // TTC collections can contain many region variants. Keep only the selected face.
+    for id in ids {
+        if Some(id) != selected {
+            db.remove_face(id);
+        }
+    }
+    Some(db.face(selected?)?.families.first()?.0.clone())
+}
+
+impl Fonts {
+    pub fn new(theme: &Theme, icons: bool) -> Result<Self, String> {
+        let mut db = fontdb::Database::new();
+        let family = load(&mut db, &theme.font, "JetBrains Mono", "SES_FONT", false)
+            .ok_or("missing text font; install JetBrains Mono and fontconfig or use nix develop")?;
+        db.set_monospace_family(&family);
+        if load(
+            &mut db,
+            "Noto Sans CJK SC",
+            "Noto Sans CJK SC",
+            "SES_CJK_FONT",
+            true,
+        )
+        .is_none()
+        {
+            let _ = load(&mut db, "Source Han Sans SC", "", "", true);
+        }
+        let symbols = if icons {
+            load(
+                &mut db,
+                &theme.icon_font,
+                "JetBrainsMono Nerd Font",
+                "SES_ICON_FONT",
+                true,
+            )
+        } else {
+            None
+        };
+        let system = FontSystem::new_with_locale_and_db("zh-CN".into(), db);
+        Ok(Self {
+            system,
+            masks: SwashCache::new(),
+            lines: HashMap::new(),
+            family,
+            symbols,
+        })
+    }
+    pub fn glyphs(&self) -> usize {
+        self.masks.image_cache.len()
+    }
+
+    fn shape(&mut self, s: &str, px: f32, icon: bool) -> Line {
+        let family = if icon {
+            self.symbols.as_ref().unwrap_or(&self.family)
+        } else {
+            &self.family
+        };
+        let mut buf = Buffer::new_empty(Metrics::new(px, px * 1.5));
+        let attrs = Attrs::new()
+            .family(Family::Name(family))
+            .cache_key_flags(CacheKeyFlags::DISABLE_HINTING);
+        buf.set_wrap(Wrap::None);
+        buf.set_text(s, &attrs, Shaping::Advanced, None);
+        buf.shape_until_scroll(&mut self.system, false);
+        let mut out = Line {
+            glyphs: Vec::new(),
+            width: 0,
+            baseline: (px * 0.36).round() as i32,
+        };
+        if let Some(run) = buf.layout_runs().next() {
+            out.width = run.line_w.round() as i32;
+            out.glyphs = run
+                .glyphs
+                .iter()
+                .map(|g| g.physical((0., 0.), 1.))
+                .collect();
+        }
+        out
+    }
+
+    fn fit(&mut self, s: &str, px: f32, limit: i32) -> Line {
+        let full = self.shape(s, px, false);
+        if full.width <= limit {
+            return full;
+        }
+        let mut best = self.shape("…", px, false);
+        let stops = s.grapheme_indices(true).map(|(i, _)| i).collect::<Vec<_>>();
+        let (mut lo, mut hi) = (0, stops.len());
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            let part = self.shape(&format!("{}…", &s[..stops[mid]]), px, false);
+            if part.width <= limit {
+                best = part;
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        best
+    }
+
+    fn icon_line(&mut self, icon: Icon, px: f32) -> Line {
+        let (ch, short) = icon.symbol();
+        if self.symbols.is_some() {
+            let s = ch.to_string();
+            let mut line = self.shape(&s, px, true);
+            // Infer the physical em from the ink extent, then align to the
+            // resulting mask. A proportional glyph never moves the hit target.
+            for pass in 0..2 {
+                let Some(g) = line.glyphs.first_mut() else {
+                    break;
+                };
+                if g.cache_key.glyph_id == 0 {
+                    break;
+                }
+                let Some(mask) = self.masks.get_image(&mut self.system, g.cache_key) else {
+                    break;
+                };
+                let p = mask.placement;
+                let dim = p.width.max(p.height) as f32;
+                if dim <= 0. {
+                    break;
+                }
+                if pass == 0 && (dim - px).abs() >= 1. {
+                    line = self.shape(&s, px * (px / dim).clamp(0.45, 2.4), true);
+                    continue;
+                }
+                g.x = -p.left;
+                g.y = 0;
+                line.width = p.width as i32;
+                line.baseline = p.top - p.height as i32 / 2;
+                return line;
+            }
+        }
+        self.shape(short, (px * 0.68).clamp(7., 32.), false)
+    }
+
+    pub fn draw(
+        &mut self,
+        image: &mut Pixmap,
+        rect: Rect,
+        label: Label<'_>,
+        px: f32,
+        color: Color,
+    ) {
+        if self.lines.len() >= 512 {
+            self.lines.clear();
+        }
+        if self.masks.image_cache.len() >= 2048 {
+            self.masks = SwashCache::new();
+        }
+        let (key, align) = match label {
+            Label::Text(s, a) => (Key::Text(s.to_owned(), px.to_bits(), rect.w), a),
+            Label::Icon(i) => (Key::Icon(i, px.to_bits()), Align::Center),
+        };
+        let line = if self.lines.contains_key(&key) {
+            &self.lines[&key]
+        } else {
+            let line = match label {
+                Label::Text(s, _) => self.fit(s, px, rect.w),
+                Label::Icon(icon) => self.icon_line(icon, px),
+            };
+            self.lines.entry(key).or_insert(line)
+        };
+        let x = match align {
+            Align::Left => rect.x,
+            Align::Right => rect.x + rect.w - line.width,
+            Align::Center => rect.cx() - line.width / 2,
+        };
+        let y = rect.cy() + line.baseline;
+        let stride = image.width() as usize * 4;
+        let Some(clip) =
+            rect.intersect(Rect::new(0, 0, image.width() as i32, image.height() as i32))
+        else {
+            return;
+        };
+        let pixels = image.data_mut();
+        let rgb = color.rgb();
+        for g in &line.glyphs {
+            let Some(mask) = self.masks.get_image(&mut self.system, g.cache_key) else {
+                continue;
+            };
+            let p = mask.placement;
+            let r = Rect::new(
+                x + g.x + p.left,
+                y + g.y - p.top,
+                p.width as i32,
+                p.height as i32,
+            );
+            let Some(area) = r.intersect(clip) else {
+                continue;
+            };
+            for row in area.y..area.y + area.h {
+                let offset = row as usize * stride + area.x as usize * 4;
+                let first = ((row - r.y) * r.w + area.x - r.x) as usize;
+                for (i, dst) in pixels[offset..offset + area.w as usize * 4]
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .enumerate()
+                {
+                    let idx = first + i;
+                    let alpha = match mask.content {
+                        SwashContent::Mask => mask.data[idx],
+                        SwashContent::Color => mask.data[idx * 4 + 3],
+                        SwashContent::SubpixelMask => continue,
+                    } as u32;
+                    if alpha == 0 {
+                        continue;
+                    }
+                    for j in 0..3 {
+                        dst[j] =
+                            ((u32::from(rgb[j]) * alpha + u32::from(dst[j]) * (255 - alpha) + 127)
+                                / 255) as u8;
+                    }
+                }
+            }
+        }
+    }
+}

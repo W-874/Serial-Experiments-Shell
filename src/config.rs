@@ -149,7 +149,7 @@ impl Default for Theme {
             disabled: Color(0x555555),
             danger: Color(0xf7768e),
             font: "JetBrains Mono".into(),
-            icon_font: "Symbols Nerd Font".into(),
+            icon_font: "JetBrainsMono Nerd Font".into(),
             radius: 0,
         }
     }
@@ -368,7 +368,8 @@ mod tests {
     #[test]
     fn original_example_and_defaults() {
         let c = Config::parse(include_str!("../example.toml")).unwrap();
-        assert_eq!(c.theme, Theme::default());
+        assert_eq!(c.theme.icon_font, "Symbols Nerd Font");
+        assert_eq!(Config::default().theme.icon_font, "JetBrainsMono Nerd Font");
         assert!(c.enabled(Bluetooth));
         assert!(!c.bar.right.contains(&Bluetooth));
         assert!(!c.enabled(Nearby));

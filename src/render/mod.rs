@@ -1,0 +1,243 @@
+//! A small display list shared by offline rendering and Wayland. All dimensions
+//! are logical pixels until rasterization. No dimensions depend on icon advance.
+mod icon;
+mod text;
+use crate::config::{Color, Theme};
+use crate::layout::Rect;
+pub use icon::Icon;
+use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Align {
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Shape {
+    Fill,
+    Circle,
+    Text(String, u8, Align),
+    Icon(Icon, u8),
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Primitive {
+    rect: Rect,
+    color: Color,
+    shape: Shape,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Scene {
+    pub w: i32,
+    pub h: i32,
+    pub background: Color,
+    ops: Vec<Primitive>,
+}
+
+impl Scene {
+    pub fn new(w: i32, h: i32, background: Color) -> Self {
+        Self {
+            w,
+            h,
+            background,
+            ops: vec![],
+        }
+    }
+    pub fn fill(&mut self, rect: Rect, color: Color) {
+        if rect.w > 0 && rect.h > 0 {
+            self.ops.push(Primitive {
+                rect,
+                color,
+                shape: Shape::Fill,
+            });
+        }
+    }
+    pub fn circle(&mut self, cx: i32, cy: i32, diameter: i32, color: Color) {
+        self.ops.push(Primitive {
+            rect: Rect::new(cx - diameter / 2, cy - diameter / 2, diameter, diameter),
+            color,
+            shape: Shape::Circle,
+        });
+    }
+    pub fn text(
+        &mut self,
+        rect: Rect,
+        label: impl Into<String>,
+        size: u8,
+        color: Color,
+        align: Align,
+    ) {
+        if rect.w > 0 && rect.h > 0 {
+            self.ops.push(Primitive {
+                rect,
+                color,
+                shape: Shape::Text(label.into(), size, align),
+            });
+        }
+    }
+    pub fn icon(&mut self, cx: i32, cy: i32, icon: Icon, size: u8, color: Color) {
+        let d = i32::from(size) + 4;
+        self.ops.push(Primitive {
+            rect: Rect::new(cx - d / 2, cy - d / 2, d, d),
+            color,
+            shape: Shape::Icon(icon, size),
+        });
+    }
+    pub fn bounds(&self) -> Rect {
+        Rect::new(0, 0, self.w, self.h)
+    }
+    /// Include erased ink as well as new ink. Match the two unchanged ends
+    /// so inserting a hover rectangle doesn't damage all subsequent rows.
+    pub fn damage(&self, previous: &Self) -> Option<Rect> {
+        if (self.w, self.h, self.background) != (previous.w, previous.h, previous.background) {
+            return Some(self.bounds());
+        }
+        let prefix = self
+            .ops
+            .iter()
+            .zip(&previous.ops)
+            .take_while(|(a, b)| a == b)
+            .count();
+        let (new, old) = (&self.ops[prefix..], &previous.ops[prefix..]);
+        let suffix = new
+            .iter()
+            .rev()
+            .zip(old.iter().rev())
+            .take_while(|(a, b)| a == b)
+            .count();
+        new[..new.len() - suffix]
+            .iter()
+            .chain(&old[..old.len() - suffix])
+            .map(|op| op.rect)
+            .reduce(|a, b| {
+                let x = a.x.min(b.x);
+                let y = a.y.min(b.y);
+                Rect::new(
+                    x,
+                    y,
+                    (a.x + a.w).max(b.x + b.w) - x,
+                    (a.y + a.h).max(b.y + b.h) - y,
+                )
+            })
+            .and_then(|r| r.intersect(self.bounds()))
+    }
+
+    pub fn append(&mut self, other: &Self, x: i32, y: i32) {
+        self.fill(Rect::new(x, y, other.w, other.h), other.background);
+        self.ops.extend(other.ops.iter().cloned().map(|mut op| {
+            op.rect = op.rect.translate(x, y);
+            op
+        }));
+    }
+    pub fn translate(&mut self, dx: i32, dy: i32) {
+        for op in &mut self.ops {
+            op.rect = op.rect.translate(dx, dy);
+        }
+    }
+}
+
+fn sk(c: Color) -> tiny_skia::Color {
+    let [r, g, b] = c.rgb();
+    tiny_skia::Color::from_rgba8(r, g, b, 255)
+}
+
+pub fn scale_rect(rect: Rect, scale: f32) -> Rect {
+    let px = |v: i32| (v as f32 * scale).round() as i32;
+    Rect::new(
+        px(rect.x),
+        px(rect.y),
+        px(rect.x + rect.w) - px(rect.x),
+        px(rect.y + rect.h) - px(rect.y),
+    )
+}
+
+pub struct Renderer {
+    text: text::Fonts,
+}
+
+impl Renderer {
+    pub fn new(theme: &Theme, icons: bool) -> Result<Self, String> {
+        Ok(Self {
+            text: text::Fonts::new(theme, icons)?,
+        })
+    }
+    pub fn glyphs(&self) -> usize {
+        self.text.glyphs()
+    }
+    pub fn draw(&mut self, scene: &Scene, scale: f32) -> Result<Pixmap, String> {
+        self.draw_region(scene, scale, scale_rect(scene.bounds(), scale))
+    }
+
+    /// Region is in physical buffer coordinates, including at fractional scale.
+    pub fn draw_region(
+        &mut self,
+        scene: &Scene,
+        scale: f32,
+        region: Rect,
+    ) -> Result<Pixmap, String> {
+        if !scale.is_finite() || !(0.5..=8.).contains(&scale) {
+            return Err("invalid scale".into());
+        }
+        let frame = Rect::new(0, 0, region.w, region.h);
+        if frame.w <= 0
+            || frame.h <= 0
+            || i64::from(frame.w) * i64::from(frame.h) > 32 * 1024 * 1024
+        {
+            return Err(format!("invalid buffer {}×{}", frame.w, frame.h));
+        }
+        let mut image =
+            Pixmap::new(frame.w as u32, frame.h as u32).ok_or("cannot allocate pixmap")?;
+        image.fill(sk(scene.background));
+        for op in &scene.ops {
+            let r = scale_rect(op.rect, scale).translate(-region.x, -region.y);
+            if r.intersect(frame).is_none() {
+                continue;
+            }
+            let mut paint = Paint::default();
+            paint.set_color(sk(op.color));
+            match &op.shape {
+                Shape::Fill => {
+                    paint.anti_alias = false;
+                    if let Some(rect) =
+                        tiny_skia::Rect::from_xywh(r.x as f32, r.y as f32, r.w as f32, r.h as f32)
+                    {
+                        image.fill_rect(rect, &paint, Transform::identity(), None);
+                    }
+                }
+                Shape::Circle => {
+                    let rad = op.rect.w as f32 * scale / 2.;
+                    if let Some(path) = PathBuilder::from_circle(
+                        op.rect.x as f32 * scale + rad - region.x as f32,
+                        op.rect.y as f32 * scale + rad - region.y as f32,
+                        rad,
+                    ) {
+                        image.fill_path(
+                            &path,
+                            &paint,
+                            FillRule::Winding,
+                            Transform::identity(),
+                            None,
+                        );
+                    }
+                }
+                Shape::Text(label, size, align) => self.text.draw(
+                    &mut image,
+                    r,
+                    text::Label::Text(label, *align),
+                    *size as f32 * scale,
+                    op.color,
+                ),
+                Shape::Icon(icon, size) => self.text.draw(
+                    &mut image,
+                    r,
+                    text::Label::Icon(*icon),
+                    *size as f32 * scale,
+                    op.color,
+                ),
+            }
+        }
+        Ok(image)
+    }
+}

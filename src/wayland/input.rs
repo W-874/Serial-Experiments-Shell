@@ -1,0 +1,371 @@
+use super::{App, Hover, Role, overflows};
+use crate::{
+    backend::{Command, Slider, compositor::Compositor},
+    config::Module,
+    ui::{Action, Key, Page, Target},
+};
+use smithay_client_toolkit::seat::{
+    Capability, SeatHandler, SeatState,
+    keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
+    pointer::{CursorIcon, PointerEvent, PointerEventKind, PointerHandler, ThemeSpec},
+};
+use std::time::{Duration, Instant};
+use wayland_client::{
+    Connection, Proxy, QueueHandle,
+    protocol::{
+        wl_keyboard::WlKeyboard, wl_pointer::WlPointer, wl_seat::WlSeat, wl_surface::WlSurface,
+    },
+};
+
+impl SeatHandler for App {
+    fn seat_state(&mut self) -> &mut SeatState {
+        &mut self.seats
+    }
+    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlSeat) {}
+    fn new_capability(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        seat: WlSeat,
+        capability: Capability,
+    ) {
+        match capability {
+            Capability::Keyboard if self.keyboard.is_none() => {
+                match self.seats.get_keyboard(qh, &seat, None) {
+                    Ok(keyboard) => self.keyboard = Some((seat, keyboard)),
+                    Err(e) => eprintln!("ses: keyboard: {e}"),
+                }
+            }
+            Capability::Pointer if self.pointer.is_none() => {
+                let surface = self.wl.compositor.create_surface(qh);
+                match self.seats.get_pointer_with_theme::<_, ()>(
+                    qh,
+                    &seat,
+                    self.wl.shm.wl_shm(),
+                    surface,
+                    ThemeSpec::default(),
+                ) {
+                    Ok(pointer) => self.pointer = Some((seat, pointer)),
+                    Err(e) => eprintln!("ses: pointer: {e}"),
+                }
+            }
+            _ => {}
+        }
+    }
+    fn remove_capability(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        seat: WlSeat,
+        capability: Capability,
+    ) {
+        if capability == Capability::Keyboard
+            && self.keyboard.as_ref().is_some_and(|(s, _)| *s == seat)
+        {
+            if let Some((_, kb)) = self.keyboard.take()
+                && kb.version() >= 3
+            {
+                kb.release();
+            }
+            self.keyboard_focus = false;
+        }
+        if capability == Capability::Pointer
+            && self.pointer.as_ref().is_some_and(|(s, _)| *s == seat)
+        {
+            self.pointer = None;
+            self.clear_input();
+        }
+    }
+    fn remove_seat(&mut self, c: &Connection, qh: &QueueHandle<Self>, seat: WlSeat) {
+        self.remove_capability(c, qh, seat.clone(), Capability::Keyboard);
+        self.remove_capability(c, qh, seat, Capability::Pointer);
+    }
+}
+
+impl KeyboardHandler for App {
+    fn enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        s: &WlSurface,
+        _: u32,
+        _: &[u32],
+        _: &[Keysym],
+    ) {
+        self.keyboard_focus = self
+            .surface_mut(s)
+            .is_some_and(|surface| surface.role == Role::Panel);
+    }
+    fn leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        surface: &WlSurface,
+        _: u32,
+    ) {
+        if self
+            .surface_mut(surface)
+            .is_some_and(|s| s.role == Role::Panel)
+        {
+            self.keyboard_focus = false;
+        }
+    }
+    fn press_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        _: u32,
+        event: KeyEvent,
+    ) {
+        if !self.keyboard_focus {
+            return;
+        }
+        let Some(panel) = &self.shell.panel else {
+            return;
+        };
+        let Some(index) = self.screens.iter().position(|s| s.name == panel.output) else {
+            return;
+        };
+        let key = match event.keysym {
+            Keysym::Escape => Key::Escape,
+            Keysym::Tab => Key::Next,
+            Keysym::ISO_Left_Tab => Key::Previous,
+            Keysym::Up => Key::Up,
+            Keysym::Down => Key::Down,
+            Keysym::Left => Key::Left,
+            Keysym::Right => Key::Right,
+            Keysym::Home => Key::Home,
+            Keysym::End => Key::End,
+            Keysym::Return | Keysym::KP_Enter => Key::Enter,
+            Keysym::space if !matches!(panel.location.page, Page::Credentials(_)) => Key::Enter,
+            Keysym::BackSpace => Key::Backspace,
+            Keysym::Delete => Key::Delete,
+            Keysym::Page_Up => Key::PageUp,
+            Keysym::Page_Down => Key::PageDown,
+            _ => match event.utf8 {
+                Some(text) if matches!(panel.location.page, Page::Credentials(_)) => {
+                    Key::Character(text.chars().filter(|c| !c.is_control()).count())
+                }
+                _ => return,
+            },
+        };
+        if let Some(frame) = self.view(index, Role::Panel) {
+            self.clear_input();
+            self.shell.key(&frame, key, Instant::now());
+            self.dirty = true;
+        }
+    }
+    fn repeat_key(
+        &mut self,
+        conn: &Connection,
+        qh: &QueueHandle<Self>,
+        kb: &WlKeyboard,
+        serial: u32,
+        event: KeyEvent,
+    ) {
+        if matches!(
+            event.keysym,
+            Keysym::Left | Keysym::Right | Keysym::Down | Keysym::Up | Keysym::BackSpace
+        ) {
+            self.press_key(conn, qh, kb, serial, event);
+        }
+    }
+    fn release_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        _: u32,
+        _: KeyEvent,
+    ) {
+    }
+    fn update_modifiers(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        _: u32,
+        _: Modifiers,
+        _: RawModifiers,
+        _: u32,
+    ) {
+    }
+}
+
+impl App {
+    fn clicked(&mut self, output: &str, target: &Target, x: f64, button: u32) {
+        let action = &target.action;
+        self.clear_input();
+        match button {
+            0x112
+                if matches!(
+                    action,
+                    Action::Entry(Module::Audio) | Action::Adjust(Slider::Volume)
+                ) =>
+            {
+                self.shell.command(Command::Mute)
+            }
+            0x111 => match action {
+                Action::Entry(Module::Network) => self.shell.command(Command::Wifi),
+                Action::Entry(Module::Bluetooth) => self.shell.command(Command::Bluetooth),
+                Action::Wifi(i) if self.shell.state().networks.get(*i).is_some_and(|n| n.saved) => {
+                    self.shell.activate(
+                        output,
+                        Action::Page(Page::Network(*i)),
+                        None,
+                        Instant::now(),
+                    )
+                }
+                _ => return,
+            },
+            0x110 => match *action {
+                Action::Workspace(id) => {
+                    self.shell.close();
+                    if let Some(mock) = &mut self.mock {
+                        let _ = mock.focus(output, id);
+                    } else if let Some(niri) = &mut self.niri
+                        && let Err(e) = niri.focus(output, id)
+                    {
+                        eprintln!("ses: niri focus: {e}");
+                    }
+                }
+                _ => {
+                    let value = target.value(x);
+                    if value.is_some() {
+                        self.drag = Some(target.clone());
+                    }
+                    self.shell
+                        .activate(output, action.clone(), value, Instant::now());
+                }
+            },
+            _ => return,
+        }
+        self.dirty = true;
+    }
+    fn motion(&mut self, output: &str, role: Role, target: Option<&Target>) {
+        if let Some(target) = target {
+            if self.hover.as_ref().is_some_and(|h| {
+                h.output == output && h.role == role && h.target.action == target.action
+            }) {
+                return;
+            }
+            let tip = role == Role::Bar || target.rect.w <= 90 || overflows(target);
+            self.hover = Some(Hover {
+                output: output.into(),
+                role,
+                target: target.clone(),
+                deadline: tip.then(|| Instant::now() + Duration::from_millis(550)),
+                shown: false,
+            });
+
+            if let Some(p) = &mut self.shell.panel {
+                p.location.focus = None;
+            }
+            self.dirty = true;
+        } else if self.hover.take().is_some() {
+            self.dirty = true;
+        }
+    }
+}
+
+impl PointerHandler for App {
+    fn pointer_frame(
+        &mut self,
+        conn: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlPointer,
+        events: &[PointerEvent],
+    ) {
+        use PointerEventKind::*;
+        for ev in events {
+            if matches!(ev.kind, Release { .. }) {
+                self.drag = None;
+                continue;
+            }
+            if matches!(ev.kind, Leave { .. }) {
+                if self.hover.take().is_some() {
+                    self.dirty = true;
+                }
+                continue;
+            }
+            if matches!(ev.kind, Enter { .. })
+                && let Some((_, pointer)) = &self.pointer
+            {
+                let _ = pointer.set_cursor(conn, CursorIcon::Default);
+            }
+            let Some((index, role)) = self.screens.iter_mut().enumerate().find_map(|(i, s)| {
+                s.layers_mut()
+                    .find(|l| l.surface() == &ev.surface)
+                    .map(|l| (i, l.role))
+            }) else {
+                continue;
+            };
+            let name = self.screens[index].name.clone();
+            let (x, y) = ev.position;
+            if let Some(target) = &self.drag
+                && matches!(ev.kind, Motion { .. })
+            {
+                self.shell.activate(
+                    &name,
+                    target.action.clone(),
+                    target.value(x),
+                    Instant::now(),
+                );
+                self.dirty = true;
+                continue;
+            }
+            if role == Role::Outside && matches!(ev.kind, Press { .. }) {
+                self.shell.close();
+                self.clear_input();
+                self.dirty = true;
+                continue;
+            }
+            let Some(frame) = self.view(index, role) else {
+                continue;
+            };
+            let target = frame.hit(x, y);
+            match ev.kind {
+                Enter { .. } | Motion { .. } => self.motion(&name, role, target),
+                Press { button, .. } => {
+                    if let Some(t) = target {
+                        self.clicked(&name, t, x, button);
+                    } else if role == Role::Bar {
+                        self.shell.close();
+                        self.clear_input();
+                        self.dirty = true;
+                    }
+                }
+                Axis { vertical, .. } => {
+                    let delta = if vertical.value120 != 0 {
+                        vertical.value120.signum()
+                    } else if vertical.discrete != 0 {
+                        vertical.discrete.signum()
+                    } else if vertical.absolute != 0. {
+                        vertical.absolute.signum() as i32
+                    } else {
+                        continue;
+                    };
+                    if role == Role::Bar {
+                        match target.map(|t| &t.action) {
+                            Some(Action::Entry(Module::Audio)) => {
+                                self.shell.adjust(Slider::Volume, -delta * 2)
+                            }
+                            Some(Action::Entry(Module::Brightness)) => {
+                                self.shell.adjust(Slider::Brightness, -delta * 2)
+                            }
+                            _ => continue,
+                        }
+                    } else {
+                        self.shell.scroll(&frame, delta, Some((x, y)));
+                    }
+                    self.hover = None;
+                    self.dirty = true;
+                }
+                _ => {}
+            }
+        }
+    }
+}
