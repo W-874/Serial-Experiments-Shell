@@ -17,7 +17,33 @@
 
 ## 当前进展
 
-已完成环境审计、基线交接、原版功能复验和分支创建。长测已按要求暂停。M2 开发顺序为只读、媒体、音量与亮度、网络与蓝牙。
+M2 已接通全部六组硬件和媒体服务、两个按次授权的可选代理。M3 正在开发。长测仍按要求暂停，DMS 保持运行。
+
+| 提交 | 移交状态 |
+|---|---|
+| `e50e0e8` | 原生后端、只读、独立 Mock、故障 / 权限 / 热插拔和动态启停。格式、clippy、单元 / 集成、隔离协议和 100 次开关释放检查通过。M2 Nix 包构建及闭包检查通过。授权流程只在隔离服务测试 |
+| `c15a1af` | M3 会话菜单经 logind 校验，六项操作均二次确认。临时会话上的私有总线测试通过，真实会话未执行 |
+| `89c252e`、`8f7b010` | 可选通知服务与信息中心、弹窗、历史、操作、勿扰。私有总线所有权冲突、原服务退出、切换与双屏测试通过 |
+| `f688104` | XDG 索引、检索、执行、历史和通用图片解码。启动器界面及中文输入待接入 |
+
+在 `nix develop .#test` 内可复制以下指令。所有交互写入只发往脚本新建的总线、音频服务器或嵌套显示。末条需本机已登录，访问系统和音频只读状态，图像来自隔离桌面。
+
+```sh
+cargo fmt --all --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo build --locked --example test-seat --bin ses
+bash scripts/with-test-fonts.sh cargo test --workspace --locked
+cargo test --locked --lib backend::native::audio::tests::private_pulse_server -- --exact --ignored --nocapture
+for test in power audio media radios agents lifecycle; do
+  python3 scripts/phase2/test_$test.py --binary target/debug/ses || exit 1
+done
+for test in session notifications tray; do
+  python3 scripts/phase3/test_$test.py --binary target/debug/ses || exit 1
+done
+python3 scripts/phase2/live.py --host-read-only --binary target/debug/ses --shots renders/m2/live --out renders/m2/hardware.json
+```
+
+以下保留最初工作树的复现记录。
 
 原版可在独立工作树复现。已存在相应目录时直接进入，不重复创建。采样输出留在忽略目录，校验后只提交脱敏数据。
 
