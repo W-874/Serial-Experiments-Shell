@@ -89,7 +89,25 @@ def install_apps(s):
         symbol(i, color).save(icons / f"daily{i}.png")
 
 
-async def compose(s, shots, config, nested):
+def start_desktop(s, generated):
+    s.check_seat()
+    if generated is None:
+        s.start(config=DAILY)
+        return
+    # Home Manager installs an immutable file through an XDG symlink. Make
+    # only the link in the private HOME. Never write through to the store.
+    s.env["XDG_CONFIG_DIRS"] = str(s.root / "empty")
+    s.config = Path(s.env["XDG_CONFIG_HOME"]) / "ses/config.toml"
+    if s.config.parent.parent != s.root / "config":
+        raise RuntimeError("private XDG configuration required")
+    s.config.parent.mkdir(parents=True)
+    s.config.symlink_to(generated)
+    s.daemon = s.spawn(s.binary, "daemon")
+    s.socket("ses-*/v1.sock", s.daemon)
+    s.wait(lambda st: st["firstFrameUs"], "first Bar frame from XDG configuration")
+
+
+async def compose(s, shots, generated, nested):
     private_system_bus(s)
     media.private_session_bus(s)
     pulse.start(s)
@@ -131,7 +149,7 @@ async def compose(s, shots, config, nested):
                           f"active {panel} on {output}")
 
     try:
-        await asyncio.to_thread(s.start, "--fixed-time", config=config)
+        await asyncio.to_thread(start_desktop, s, generated)
         if nested:
             await wait(lambda st: st["niri"] and st["outputs"][0]["activeWorkspace"] is not None,
                        "live niri workspace and output")
@@ -243,10 +261,11 @@ if __name__ == "__main__":
     parser.add_argument("--nested", action="store_true", help="run in a nested niri on private Sway")
     parser.add_argument("--generated", type=Path, help="Nix-generated equivalent of examples/daily.toml")
     args = parser.parse_args()
-    config = args.generated.read_text() if args.generated else DAILY
-    if tomllib.loads(config) != tomllib.loads(DAILY):
-        parser.error("only an exact TOML equivalent of examples/daily.toml is accepted")
+    generated = args.generated.resolve(strict=True) if args.generated else None
+    if generated and (not generated.is_relative_to("/nix/store") or not generated.is_file()
+                      or tomllib.loads(generated.read_text()) != tomllib.loads(DAILY)):
+        parser.error("expected an immutable Nix store equivalent of examples/daily.toml")
     with PrivateSession(args.binary) as session:
-        asyncio.run(compose(session, args.shots, config, args.nested))
+        asyncio.run(compose(session, args.shots, generated, args.nested))
     display = "nested niri" if args.nested else "two Sway outputs"
     print(f"Daily config, {display}, simultaneous roles, focus routing, redaction and teardown OK")
