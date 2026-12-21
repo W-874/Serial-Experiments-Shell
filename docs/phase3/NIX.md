@@ -108,6 +108,19 @@ settings = builtins.fromTOML (builtins.readFile "${ses}/examples/daily.toml");
 
 单独使用[托盘](TRAY.md)时，设置 `modules.tray = true;`，再把 `"tray"` 放入所需输出的 `right` 列表。保留现有通知程序时保持 `modules.notifications = false;`。只想查看设备状态时可以设置 `services.readOnly = true;`。
 
+## 可选的 niri 样式
+
+如果原有 niri 配置也由 Home Manager 管理，可以把以下两项放在用户模块中，与 `programs.ses` 同级。这里的 `ses` 是上面的 flake 输入。只有这两份 KDL 文本会写入生成的配置，图像路径仍由 `programs.ses.settings.wallpaper` 提供。
+
+```nix
+xdg.configFile."niri/ses/niri.kdl".text =
+  builtins.readFile "${ses}/docs/phase3/niri.kdl";
+xdg.configFile."niri/ses/wallpaper.kdl".text =
+  builtins.readFile "${ses}/docs/phase3/wallpaper.kdl";
+```
+
+在现有 niri 入口配置的布局规则之后加一行 `include "ses/niri.kdl"`。[独立样式](DISPLAY.md#ses-独立窗口样式)会一起加载壁纸规则。只需要固定壁纸时可单独引用 `include "ses/wallpaper.kdl"`。不需要重复包含这两个文件。SES 的 Home Manager 模块不会主动写入 niri 配置。
+
 ## NixOS
 
 只安装程序可使用 `programs.ses.enable = true;`。默认不会创建系统配置、安装自启单元或改变桌面服务。以下是独立运行、仅使用面板的配置。
