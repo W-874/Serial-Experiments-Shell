@@ -13,6 +13,7 @@ import subprocess
 import sys
 
 from dbus_next import Message, MessageType
+from dbus_next.constants import MessageFlag
 from dbus_next.aio import MessageBus
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -98,6 +99,47 @@ async def references():
         await bus.wait_for_disconnect()
 
 
+async def extra_services(s):
+    """Check non-identifying, read-only values. Never start a missing daemon."""
+    bus = await MessageBus(bus_address=host_addresses()["DBUS_SYSTEM_BUS_ADDRESS"]).connect()
+
+    async def read(name, path, interface, member, signature, body):
+        reply = await asyncio.wait_for(bus.call(Message(
+            destination=name, path=path, interface=interface, member=member, signature=signature,
+            body=body, flags=MessageFlag.NO_AUTOSTART)), timeout=4)
+        if reply.message_type == MessageType.METHOD_RETURN:
+            return reply.body[0]
+        return None
+
+    async def prop(name, path, interface, key):
+        value = await read(name, path, "org.freedesktop.DBus.Properties", "Get", "ss", [interface, key])
+        return None if value is None else value.value
+
+    observations = {}
+    try:
+        name = "org.freedesktop.login1"
+        path = await read(name, "/org/freedesktop/login1", name + ".Manager",
+                          "GetSession", "s", ["auto"])
+        if path:
+            active = await prop(name, path, name + ".Session", "Active")
+            locked = await prop(name, path, name + ".Session", "LockedHint")
+            if active is not None and locked is not None:
+                value = s.ses("get", "session")
+                assert value["mode"] == "readOnly" and value["active"] == (active and not locked)
+                observations["session"] = {"active": value["active"]}
+        for name in ("org.freedesktop.UPower.PowerProfiles", "net.hadess.PowerProfiles"):
+            path = "/" + name.replace(".", "/")
+            profile = await prop(name, path, name, "ActiveProfile")
+            if profile in ("balanced", "power-saver", "performance"):
+                value = s.ses("get", "power-profiles")
+                assert value["mode"] == "readOnly" and value["active"] == profile
+                observations["power-profiles"] = {"active": profile, "count": value["count"]}
+                break
+    finally:
+        bus.disconnect()
+    return observations
+
+
 def ready(st):
     return all(st["services"][name]["status"] == "ready" for name in SERVICES)
 
@@ -165,8 +207,11 @@ def exercise(s, shots):
     s.wait(lambda st: st["services"]["subscriptions"] == 0 and not any(st["timers"].values()),
            "live resources detach")
     until(lambda: len(list(Path(f"/proc/{s.daemon.pid}/task").iterdir())) == 1, message="one main thread")
-    s.change("[services]\nreadOnly=false")
+    s.change("[services]\nreadOnly=false\n[modules]\npower-profiles=true")
     assert verify(s), "--read-only must survive configuration reload"
+    result.update(asyncio.run(extra_services(s)))
+    s.wait(lambda st: st["readers"] == 0 and st["services"]["subscriptions"] == 5,
+           "extra read-only queries have detached")
     s.stop()
     print("Host observations agree, four scales, two outputs, CLI read-only override and cleanup OK")
     return result

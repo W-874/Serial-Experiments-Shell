@@ -20,16 +20,17 @@ def desktop(program, config, *flags):
         raise SystemExit("Use a named Wayland socket for this check")
     folder = Path(os.environ["XDG_RUNTIME_DIR"]) / f"ses-{display}"
     sock = folder / "v1.sock"
-    if sock.exists() or folder.is_symlink():
+    events = folder / "v1.events"
+    if folder.is_symlink() or any(p.exists() or p.is_symlink() for p in [sock, events]):
         raise SystemExit("Skipped. Existing SES runtime path, leave it untouched")
     instance = subprocess.Popen([program, "daemon", "--config", config, *flags])
-    inode = None
+    tracked = {}
     try:
         for _ in range(200):
             if instance.poll() is not None:
                 raise RuntimeError("daemon exited")
             if sock.is_socket():
-                inode = sock.stat().st_ino
+                tracked = {path: path.stat().st_ino for path in (sock, events) if path.is_socket()}
                 state = json.loads(subprocess.check_output([program, "stats"], timeout=3))
                 if state["outputs"]:
                     break
@@ -38,17 +39,25 @@ def desktop(program, config, *flags):
             raise RuntimeError("no output detected")
         yield instance, state
     finally:
+        if (instance.poll() is None and events in tracked and sock.is_socket()
+                and sock.stat().st_ino == tracked.get(sock)):
+            try:
+                subprocess.run([program, "quit"], timeout=3, check=True, stdout=subprocess.DEVNULL)
+                instance.wait(timeout=3)
+            except subprocess.SubprocessError:
+                pass
         if instance.poll() is None:
             instance.terminate()
             instance.wait(timeout=5)
-        # Old versions leave a datagram socket on SIGTERM. Only unlink the exact
-        # inode observed while our own child held the per-display directory lock.
-        if inode and sock.is_socket():
+        # Older releases leave sockets behind on SIGTERM. Only unlink the exact
+        # inodes observed while our own child held the per-display directory lock.
+        if any(path.is_socket() for path in tracked):
             fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                if sock.is_socket() and sock.stat().st_ino == inode:
-                    sock.unlink()
+                for path, inode in tracked.items():
+                    if path.is_socket() and not path.is_symlink() and path.stat().st_ino == inode:
+                        path.unlink()
             finally:
                 os.close(fd)
 
