@@ -3,7 +3,9 @@
 mod handlers;
 mod ime;
 mod input;
+mod osd;
 mod surface;
+mod wallpaper;
 mod watch;
 
 use crate::{
@@ -72,6 +74,8 @@ struct Screen {
     panel: Option<Surface>,
     tooltip: Option<Surface>,
     popup: Option<Surface>,
+    osd: Option<Surface>,
+    wallpaper: Option<Surface>,
 }
 impl Screen {
     fn layers_mut(&mut self) -> impl Iterator<Item = &mut Surface> {
@@ -81,6 +85,8 @@ impl Screen {
             .chain(&mut self.outside)
             .chain(&mut self.tooltip)
             .chain(&mut self.popup)
+            .chain(&mut self.osd)
+            .chain(&mut self.wallpaper)
     }
     fn layer(&mut self, wl: &Platform, role: Role, rect: Rect) -> Result<&mut Surface> {
         let slot = match role {
@@ -89,6 +95,8 @@ impl Screen {
             Role::Outside => &mut self.outside,
             Role::Tooltip => &mut self.tooltip,
             Role::Popup => &mut self.popup,
+            Role::Osd => &mut self.osd,
+            Role::Wallpaper => &mut self.wallpaper,
         };
         if slot.is_none() {
             *slot = Some(Surface::create(wl, role, &self.output, rect, self.scale)?);
@@ -102,6 +110,8 @@ impl Screen {
             .chain(&self.outside)
             .chain(&self.tooltip)
             .chain(&self.popup)
+            .chain(&self.osd)
+            .chain(&self.wallpaper)
     }
 }
 #[derive(Default)]
@@ -129,6 +139,9 @@ struct App {
     outputs: OutputState,
     seats: SeatState,
     screens: Vec<Screen>,
+    osd: Option<osd::Osd>,
+    last_output: Option<String>,
+    wallpapers: wallpaper::Wallpapers,
     pointer: Option<(WlSeat, ThemedPointer)>,
     keyboard: Option<(WlSeat, WlKeyboard)>,
     keyboard_focus: bool,
@@ -239,12 +252,23 @@ impl App {
         if self.shell.cfg.enabled(Module::Tray) {
             demand.request(Module::Tray, false);
         }
+        if self.wants_osd() {
+            for kind in osd::SOURCES {
+                if self.shell.cfg.enabled(kind) {
+                    demand.request(kind, false);
+                }
+            }
+        } else {
+            self.osd = None;
+        }
         self.shell.demand(demand);
         self.shell.sync_clipboard(self.named_display);
     }
 
     fn receive_devices(&mut self) {
+        let before = osd::Levels::observed(self.shell.state());
         let (changed, invalidated) = self.shell.receive();
+        self.update_osd(before);
         if invalidated {
             self.clear_input();
             // An input event can arrive after an adapter update but before
@@ -261,6 +285,7 @@ impl App {
             return Ok(());
         }
         self.dirty = false;
+        self.wallpapers.sync(&self.shell.cfg, &self.screens);
         self.shell.request_icons();
         // A compositor need not deliver leave for a surface we already
         // destroyed. A newly created panel must wait for its own enter.
@@ -280,6 +305,12 @@ impl App {
             let desktop = self.desktop(&name);
             let layout = self.shell.layout(&name, w, &desktop);
             let bar = layout.height;
+            if let Some((rect, scene)) = self.wallpapers.scene(screen, self.wl.viewporter.is_some())
+            {
+                self.show(i, Role::Wallpaper, rect, scene)?;
+            } else {
+                self.screens[i].wallpaper = None;
+            }
             if bar > 0 {
                 let frame = self.shell.bar(
                     &name,
@@ -333,6 +364,18 @@ impl App {
             } else {
                 self.screens[i].tooltip = None;
             }
+            if let Some((rect, scene)) = self.osd.as_ref().and_then(|o| {
+                o.view(
+                    &self.shell.cfg,
+                    &self.screens[i],
+                    i == self.active_screen(),
+                    bar,
+                )
+            }) {
+                self.show(i, Role::Osd, rect, scene)?;
+            } else {
+                self.screens[i].osd = None;
+            }
         }
         Ok(())
     }
@@ -342,7 +385,8 @@ impl App {
             .niri
             .as_ref()
             .and_then(Compositor::focused_output)
-            .or_else(|| self.shell.panel.as_ref().map(|p| p.output.as_str()));
+            .or_else(|| self.shell.panel.as_ref().map(|p| p.output.as_str()))
+            .or(self.last_output.as_deref());
         self.screens
             .iter()
             .position(|s| Some(s.name.as_str()) == name)
@@ -413,7 +457,12 @@ impl App {
                 }
             }
         }
+        if cfg.enabled(Module::Wallpaper) || self.shell.cfg.enabled(Module::Wallpaper) {
+            self.wallpapers.reload();
+            self.dirty = true;
+        }
         if self.shell.cfg != cfg {
+            self.osd = None;
             self.shell.reload(cfg);
             self.clear_input();
             self.dirty = true;
@@ -488,6 +537,7 @@ impl App {
                 json!({
                     "name": screen.name, "width": screen.w, "height": screen.h,
                     "bar": area(&screen.bar), "panel": area(&screen.panel), "popup":area(&screen.popup),
+                    "osd":area(&screen.osd), "wallpaper":area(&screen.wallpaper),
                     "shmBytes": screen.layers().map(Surface::memory).sum::<usize>(),
                     "surfaces": screen.layers().count(),
                     "slots": screen.layers().map(Surface::slot_count).sum::<usize>(),
@@ -502,6 +552,8 @@ impl App {
             "services": self.shell.diagnostics(),
             "launcher": self.shell.launcher_stats(),
             "clipboard":self.shell.clipboard_stats(),
+            "osd":self.osd.as_ref().map(osd::Osd::diagnostics),
+            "wallpaper":self.wallpapers.diagnostics(),
             "panel": self.shell.panel.as_ref().map(|p| p.root.id()),
             "panelOutput": self.shell.panel.as_ref().map(|p| &p.output),
             "keyboardFocus": self.keyboard_focus,
@@ -532,13 +584,14 @@ fn overflows(target: &Target) -> bool {
 
 impl App {
     fn interested_in_niri(&self) -> bool {
-        self.screens.iter().any(|s| {
-            let bar = self.shell.cfg.bar_for(&s.name);
-            bar.enable
-                && bar.left.iter().any(|&m| {
-                    matches!(m, Module::Workspaces | Module::Title) && self.shell.cfg.enabled(m)
-                })
-        })
+        (self.wants_osd() && self.shell.cfg.osd.output == "active")
+            || self.screens.iter().any(|s| {
+                let bar = self.shell.cfg.bar_for(&s.name);
+                bar.enable
+                    && bar.left.iter().any(|&m| {
+                        matches!(m, Module::Workspaces | Module::Title) && self.shell.cfg.enabled(m)
+                    })
+            })
     }
     fn reconnect_later(&mut self) {
         if let Some(n) = self.niri.as_mut() {
@@ -607,6 +660,10 @@ impl App {
     }
     fn timers(&mut self, now: Instant) {
         self.dirty |= self.shell.expire(now);
+        if self.osd.as_ref().is_some_and(|o| o.until <= now) {
+            self.osd = None;
+            self.dirty = true;
+        }
         if let Some(h) = &mut self.hover
             && h.deadline.is_some_and(|d| d <= now)
         {
@@ -646,6 +703,7 @@ impl App {
     fn timeout(&self) -> Option<Duration> {
         [
             self.shell.deadline(),
+            self.osd.as_ref().map(|o| o.until),
             self.retry,
             self.next_second,
             self.next_minute,
@@ -735,12 +793,21 @@ pub fn run(options: Options) -> Result<()> {
             .map_err(|e| e.to_string())?;
         shell.wake = Some(wake);
     }
+    let (wallpaper_ping, source) =
+        smithay_client_toolkit::reexports::calloop::ping::make_ping().map_err(|e| e.to_string())?;
+    event_loop
+        .handle()
+        .insert_source(source, |_, _, app| app.dirty = true)
+        .map_err(|e| e.to_string())?;
     let mut app = App {
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),
         wl: platform,
         seats: SeatState::new(&globals, &qh),
         screens: Vec::new(),
+        osd: None,
+        wallpapers: wallpaper::Wallpapers::new(wallpaper_ping),
+        last_output: None,
         pointer: None,
         keyboard: None,
         keyboard_focus: false,

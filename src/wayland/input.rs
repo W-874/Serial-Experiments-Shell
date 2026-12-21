@@ -387,6 +387,12 @@ impl PointerHandler for App {
                 continue;
             };
             let name = self.screens[index].name.clone();
+            if matches!(ev.kind, Enter { .. } | Press { .. } | Axis { .. })
+                && self.last_output.as_deref() != Some(&name)
+            {
+                self.last_output = Some(name.clone());
+                self.dirty |= self.osd.is_some();
+            }
             let (x, y) = ev.position;
             if let Some(target) = &self.drag
                 && matches!(ev.kind, Motion { .. })

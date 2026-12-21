@@ -3,9 +3,24 @@
 use super::{Action, View};
 use crate::{
     backend::{DeviceKind, Slider, State},
+    config::Color,
     layout::Rect,
-    render::{Align, Icon},
+    render::{Align, Icon, Scene},
 };
+impl Scene {
+    /// SES-04 segmented track shared by interactive sliders and passive OSDs.
+    pub(crate) fn meter(&mut self, track: Rect, value: u8, on: Color, off: Color) {
+        let count = (track.w + 2) / 8;
+        let filled = (i32::from(value) * count + 50) / 100;
+        for i in 0..count {
+            self.fill(
+                Rect::new(track.x + i * 8, track.y, 6, track.h),
+                if i < filled { on } else { off },
+            );
+        }
+    }
+}
+
 pub(super) const PAD: i32 = 18;
 pub(super) const ROW: i32 = 43;
 
@@ -258,19 +273,12 @@ impl View<'_> {
         if enabled {
             self.frame.targets.last_mut().unwrap().track = Some(track);
         }
-        let filled = (i32::from(value) * count + 50) / 100;
-        for i in 0..count {
-            let color = if i < filled && !muted {
-                accent
-            } else if focused {
-                t.secondary
-            } else {
-                t.track
-            };
-            self.frame
-                .scene
-                .fill(Rect::new(x + i * 8, track.y, 6, 10), color);
-        }
+        self.frame.scene.meter(
+            track,
+            if muted { 0 } else { value },
+            accent,
+            if focused { t.secondary } else { t.track },
+        );
         self.frame.scene.text(
             Rect::new(w - 58, y - 13, 40, 26),
             format!("{value}%"),

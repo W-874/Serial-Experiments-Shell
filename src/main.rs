@@ -99,6 +99,7 @@ fn run() -> Result<(), String> {
                 .ok_or("no XDG_CONFIG_HOME or HOME")?;
             let cfg = Config::load(&path, optional)?;
             ses::render::load_cover(&cfg.theme)?;
+            cfg.check_wallpaper_images()?;
             println!("OK {}", path.display());
             Ok(())
         }

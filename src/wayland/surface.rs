@@ -33,6 +33,8 @@ pub(super) enum Role {
     Outside,
     Tooltip,
     Popup,
+    Osd,
+    Wallpaper,
 }
 impl Role {
     fn namespace(self) -> &'static str {
@@ -42,6 +44,8 @@ impl Role {
             Self::Outside => "ses-outside",
             Self::Tooltip => "ses-tooltip",
             Self::Popup => "ses-notification",
+            Self::Osd => "ses-osd",
+            Self::Wallpaper => "ses-wallpaper",
         }
     }
 }
@@ -214,10 +218,10 @@ impl Surface {
         let layer = wl.shell.create_layer_surface(
             qh,
             surface,
-            if role == Role::Bar {
-                Layer::Top
-            } else {
-                Layer::Overlay
+            match role {
+                Role::Bar => Layer::Top,
+                Role::Wallpaper => Layer::Background,
+                _ => Layer::Overlay,
             },
             Some(role.namespace()),
             Some(output),
@@ -249,7 +253,7 @@ impl Surface {
             } else {
                 KeyboardInteractivity::None
             });
-        if role == Role::Tooltip {
+        if matches!(role, Role::Tooltip | Role::Wallpaper | Role::Osd) {
             let empty = Region::new(&wl.compositor).map_err(|e| e.to_string())?;
             result.surface().set_input_region(Some(empty.wl_region()));
         }

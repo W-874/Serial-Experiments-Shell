@@ -5,7 +5,7 @@ mod text;
 use crate::layout::Rect;
 use crate::{
     backend::Artwork,
-    config::{Color, Theme},
+    config::{Color, Theme, WallpaperMode},
 };
 pub use icon::Icon;
 use tiny_skia::{FilterQuality, Paint, Pixmap, PixmapPaint, Transform};
@@ -21,6 +21,7 @@ pub enum Align {
 enum Shape {
     Fill,
     Cover(Option<Artwork>),
+    Wallpaper(Artwork, WallpaperMode),
     Text(String, u8, Align),
     Icon(Icon, u8),
 }
@@ -56,6 +57,13 @@ impl Scene {
                 shape: Shape::Fill,
             });
         }
+    }
+    pub(crate) fn wallpaper(&mut self, image: Artwork, mode: WallpaperMode) {
+        self.ops.push(Primitive {
+            rect: self.bounds(),
+            color: self.background,
+            shape: Shape::Wallpaper(image, mode),
+        });
     }
     pub(crate) fn cover(&mut self, rect: Rect, pixels: Option<Artwork>) {
         self.ops.push(Primitive {
@@ -130,6 +138,63 @@ impl Scene {
             op.rect = op.rect.translate(dx, dy);
         }
     }
+}
+
+fn draw_wallpaper(image: &mut Pixmap, bounds: Rect, source: &Pixmap, mode: WallpaperMode) {
+    let (w, h) = (source.width() as f32, source.height() as f32);
+    let (dw, dh) = (bounds.w as f32, bounds.h as f32);
+    let scale = match mode {
+        WallpaperMode::Solid => return,
+        WallpaperMode::Fill => (dw / w).max(dh / h),
+        WallpaperMode::Fit => (dw / w).min(dh / h),
+        WallpaperMode::Center => 1.,
+        WallpaperMode::Tile => {
+            let paint = Paint {
+                shader: tiny_skia::Pattern::new(
+                    source.as_ref(),
+                    tiny_skia::SpreadMode::Repeat,
+                    FilterQuality::Nearest,
+                    1.,
+                    Transform::from_translate(bounds.x as f32, bounds.y as f32),
+                ),
+                anti_alias: false,
+                ..Default::default()
+            };
+            let rect =
+                tiny_skia::Rect::from_xywh(0., 0., image.width() as f32, image.height() as f32)
+                    .unwrap();
+            image.fill_rect(rect, &paint, Transform::identity(), None);
+            return;
+        }
+    };
+    let (mut x, mut y) = ((dw - scale * w) * 0.5, (dh - scale * h) * 0.5);
+    if mode == WallpaperMode::Center {
+        x = x.floor();
+        y = y.floor();
+    }
+    let paint = PixmapPaint {
+        quality: if mode == WallpaperMode::Center {
+            FilterQuality::Nearest
+        } else {
+            FilterQuality::Bilinear
+        },
+        ..Default::default()
+    };
+    image.draw_pixmap(
+        0,
+        0,
+        source.as_ref(),
+        &paint,
+        Transform::from_row(
+            scale,
+            0.,
+            0.,
+            scale,
+            x + bounds.x as f32,
+            y + bounds.y as f32,
+        ),
+        None,
+    );
 }
 
 fn sk(c: Color) -> tiny_skia::Color {
@@ -226,6 +291,9 @@ impl Renderer {
                     {
                         image.fill_rect(rect, &paint, Transform::identity(), None);
                     }
+                }
+                Shape::Wallpaper(art, mode) => {
+                    draw_wallpaper(&mut image, r, &art.0, *mode);
                 }
                 Shape::Cover(art) => {
                     if let Some(cover) = art

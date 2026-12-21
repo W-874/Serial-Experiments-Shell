@@ -1,0 +1,157 @@
+//! One decode at a time across all screens. A reload invalidates same-path
+//! content, but keeps the last good picture visible until replacement succeeds.
+use super::{Config, PathBuf, Rect, Scene, Screen};
+use crate::{
+    backend::Artwork,
+    config::{WallpaperConfig, decode_wallpaper},
+};
+use serde_json::{Value, json};
+use smithay_client_toolkit::reexports::calloop::ping::Ping;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+};
+
+type Cache = BTreeMap<PathBuf, Option<Artwork>>;
+
+struct Pending {
+    result: mpsc::Receiver<Cache>,
+    cancel: Arc<AtomicBool>,
+}
+
+pub(super) struct Wallpapers {
+    ping: Ping,
+    loaded: Cache,
+    pending: Option<Pending>,
+    current: BTreeMap<String, (WallpaperConfig, Option<Artwork>)>,
+}
+
+impl Wallpapers {
+    pub(super) fn new(ping: Ping) -> Self {
+        Self {
+            ping,
+            loaded: Cache::default(),
+            pending: None,
+            current: BTreeMap::new(),
+        }
+    }
+
+    pub(super) fn reload(&mut self) {
+        self.loaded.clear();
+        if let Some(worker) = &self.pending {
+            worker.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub(super) fn sync(&mut self, cfg: &Config, screens: &[Screen]) {
+        if let Some(worker) = &self.pending {
+            match worker.result.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => {}
+                result => {
+                    if !worker.cancel.load(Ordering::Relaxed)
+                        && let Ok(cache) = result
+                    {
+                        self.loaded.extend(cache);
+                    }
+                    self.pending = None;
+                }
+            }
+        }
+        let wants: BTreeMap<_, _> = screens
+            .iter()
+            .filter_map(|s| {
+                cfg.wallpaper_for(&s.name)
+                    .map(|settings| (s.name.clone(), settings))
+            })
+            .collect();
+        self.current.retain(|name, _| wants.contains_key(name));
+        let paths: BTreeSet<_> = wants.values().filter_map(|s| s.image.clone()).collect();
+        self.loaded.retain(|path, _| paths.contains(path));
+        if paths.is_empty() {
+            self.reload();
+        }
+        if self.pending.is_none() {
+            let missing = paths
+                .into_iter()
+                .filter(|p| !self.loaded.contains_key(p))
+                .collect::<Vec<_>>();
+            if !missing.is_empty() {
+                self.load(missing);
+            }
+        }
+        for (name, settings) in wants {
+            let image = settings
+                .image
+                .as_ref()
+                .and_then(|p| self.loaded.get(p))
+                .cloned()
+                .flatten();
+            if settings.image.is_some() && image.is_none() && self.current.contains_key(&name) {
+                continue;
+            }
+            self.current.insert(name, (settings, image));
+        }
+    }
+
+    fn load(&mut self, paths: Vec<PathBuf>) {
+        let (tx, result) = mpsc::sync_channel(1);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let aborted = cancel.clone();
+        let ping = self.ping.clone();
+        // Limit total live decoded pixels per generation to 256 MiB.
+        let mut budget = 64 * 1024 * 1024u64;
+        for art in self.loaded.values().flatten() {
+            budget = budget.saturating_sub((art.0.data().len() / 4) as u64);
+        }
+        let work = paths.clone();
+        let spawned = thread::Builder::new()
+            .name("ses-wallpaper".into())
+            .spawn(move || {
+                let mut batch = Cache::new();
+                for path in work {
+                    if aborted.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let art = (budget > 0)
+                        .then(|| decode_wallpaper(&path, budget))
+                        .flatten();
+                    if let Some(art) = &art {
+                        budget -= (art.0.data().len() / 4) as u64;
+                    }
+                    batch.insert(path, art);
+                }
+                if tx.send(batch).is_ok() {
+                    ping.ping();
+                }
+            });
+        if spawned.is_ok() {
+            self.pending = Some(Pending { result, cancel });
+        } else {
+            self.loaded
+                .extend(paths.into_iter().map(|path| (path, None)));
+        }
+    }
+
+    pub(super) fn scene(&self, screen: &Screen, stretch: bool) -> Option<(Rect, Scene)> {
+        let (style, art) = self.current.get(&screen.name)?;
+        let rect = Rect::new(0, 0, screen.w, screen.h);
+        let mut scene = if stretch && art.is_none() {
+            Scene::new(1, 1, style.color)
+        } else {
+            Scene::new(screen.w, screen.h, style.color)
+        };
+        if let Some(image) = art {
+            scene.wallpaper(image.clone(), style.mode);
+        }
+        Some((rect, scene))
+    }
+
+    pub(super) fn diagnostics(&self) -> Value {
+        json!({"loading": self.pending.is_some(), "error":self.loaded.values().any(Option::is_none)})
+    }
+}

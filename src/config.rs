@@ -1,5 +1,10 @@
 //! Configuration is immutable between successful reloads. Runtime device state
 //! and visibility on a particular output never change the module registry.
+mod display;
+pub(crate) use display::decode_wallpaper;
+pub use display::{
+    OsdConfig, OsdOverride, Position, WallpaperConfig, WallpaperMode, WallpaperOverride,
+};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
@@ -56,7 +61,7 @@ modules! {
     Power => "power", Mic => "microphone", Night => "night-light", Display => "display",
     Keyboard => "keyboard", Lock => "lock", Nearby => "nearby", Calendar => "calendar",
     Media => "media", Notifications => "notifications", Clipboard => "clipboard",
-    Tray => "tray",
+    Tray => "tray", Osd => "osd", Wallpaper => "wallpaper",
 }
 
 use Module::*;
@@ -115,6 +120,8 @@ impl Module {
             Notifications => "通知",
             Clipboard => "剪贴板",
             Tray => "系统托盘",
+            Osd => "屏幕提示",
+            Wallpaper => "壁纸",
         }
     }
     pub fn from_panel(id: &str) -> Option<Self> {
@@ -227,6 +234,8 @@ impl Default for Bar {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Output {
+    pub osd: Option<OsdOverride>,
+    pub wallpaper: Option<WallpaperOverride>,
     pub enable: Option<bool>,
     pub height: Option<u32>,
     pub left: Option<Vec<Module>>,
@@ -333,6 +342,8 @@ impl Default for NotificationConfig {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct Config {
+    pub osd: OsdConfig,
+    pub wallpaper: WallpaperConfig,
     pub launcher: crate::launcher::Settings,
     pub clipboard: crate::clipboard::Settings,
     pub tray: TrayConfig,
@@ -361,6 +372,7 @@ impl Config {
             Err(e) => return Err(format!("{}: {e}", path.display())),
         };
         let dir = path.parent().unwrap_or_else(|| Path::new("."));
+        cfg.load_display(dir)?;
         if cfg.enabled(Nearby) {
             let ext = &mut cfg.extensions.nearby;
             let file = ext
@@ -377,11 +389,19 @@ impl Config {
         Ok(cfg)
     }
     pub fn default_path() -> Option<PathBuf> {
-        std::env::var_os("XDG_CONFIG_HOME")
+        let user = std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-            .map(|p| p.join("ses/config.toml"))
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")).filter(|p|p.is_absolute()))
+            .map(|p| p.join("ses/config.toml"));
+        let dirs = std::env::var_os("XDG_CONFIG_DIRS")
+            .filter(|s| !s.is_empty()).unwrap_or_else(|| "/etc/xdg".into());
+        // Choose exactly one file. A malformed or unreadable user config must
+        // fail visibly rather than enabling a system-wide configuration.
+        user.iter().cloned().chain(std::env::split_paths(&dirs)
+            .filter(|p|p.is_absolute()).map(|p|p.join("ses/config.toml")))
+            .find(|p| !matches!(p.symlink_metadata(),Err(e) if e.kind() == std::io::ErrorKind::NotFound))
+            .or(user)
     }
     pub fn enabled(&self, m: Module) -> bool {
         if m == Nearby && !self.extensions.nearby.enable {
@@ -390,7 +410,7 @@ impl Config {
         self.modules
             .get(&m)
             .copied()
-            .unwrap_or(!matches!(m, Tray | Clipboard))
+            .unwrap_or(!matches!(m, Tray | Clipboard | Wallpaper | Osd))
     }
     pub fn bar_for(&self, name: &str) -> Bar {
         let mut bar = self.bar.clone();
@@ -417,6 +437,7 @@ impl Config {
         if !(1..=100).contains(&self.services.volume_limit) {
             return Err("services.volumeLimit must be 1..100".into());
         }
+        self.validate_display()?;
         self.launcher.validate()?;
         self.clipboard.validate()?;
         if !(1..=16).contains(&self.tray.max_items) {

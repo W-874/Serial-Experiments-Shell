@@ -116,6 +116,8 @@ impl LayerShellHandler for App {
                 &mut screen.outside,
                 &mut screen.tooltip,
                 &mut screen.popup,
+                &mut screen.osd,
+                &mut screen.wallpaper,
             ] {
                 if slot.as_ref().is_some_and(|s| &s.layer == layer) {
                     *slot = None;
@@ -173,6 +175,8 @@ impl OutputHandler for App {
                 outside: None,
                 tooltip: None,
                 popup: None,
+                osd: None,
+                wallpaper: None,
             });
         }
         self.dirty = true;
