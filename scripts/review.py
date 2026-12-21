@@ -44,8 +44,8 @@ def compare_native(shots, panels):
     """Compare only like-for-like pixels. niri has its own workspace and wallpaper."""
     def read(directory, name):
         with Image.open(directory / f"{name}.png") as image:
-            # grim can truncate 614 logical rows × 1.25 to 767 on winit.
-            if image.size != (1366, 768) and not (name == "niri-150" and image.size == (1366, 767)):
+            # Fractional scaling can round the last winit row down to 767.
+            if image.size != (1366, 768) and not (name in ("niri-150", "niri-180") and image.size == (1366, 767)):
                 raise ValueError(f"unexpected output size in {name}")
             return image.convert("RGB")
 
@@ -72,7 +72,7 @@ def compare_native(shots, panels):
     # With a fixed physical output, the vertical split at 2× changes the
     # content. Fractional destination coordinates are compositor-rounded.
     for scale, box in [("120", (323, 26, 1043, 326)), ("150", (233, 33, 1133, 408)),
-                       ("240", (322, 52, 1042, 768))]:
+                       ("180", (143, 39, 1223, 489)), ("240", (322, 52, 1042, 768))]:
         screen = read(shots, "sway-" + scale)
         live = read(shots, "niri-" + scale)
         x1, y1, x2, y2 = box
@@ -99,13 +99,55 @@ def compare_native(shots, panels):
     print("Wayland pixel and output geometry checks passed", file=sys.stderr)
 
 
+def compare_goldens(reference, panels, rendered, native):
+    """Keep Phase 1 files intact and compare the full images, including labels.
+
+    The real nested title screenshot no longer has fake hardware. Other niri
+    captures now select Mock workspace 1 vs. Phase 1's live empty workspace 2.
+    Restrict any differences to precisely those Bar slots at physical scale.
+    """
+    workspace = (37, 0, 101, 26)
+    changed_slots = {
+        "niri-title": (1033, 5, 1288, 22),
+        "niri-150": (46, 0, 126, 33),
+        "niri-240": (74, 0, 202, 52),
+        "niri-240-scroll": (74, 0, 202, 52),
+        **{"niri-" + s: workspace for s in ("hub", "network", "keyboard", "120")},
+    }
+    for part, directory in (("panels", panels), ("review", rendered),
+                            ("variants", panels.parent / "variants"), ("wayland", native)):
+        base = reference / part
+        files = sorted(base.glob("*.png"))
+        if not files or not directory or {p.name for p in files} != {p.name for p in directory.glob("*.png")}:
+            raise ValueError(f"{part} needs a complete screenshot set")
+        same = 0
+        for old in files:
+            new = directory / old.name
+            if new.read_bytes() == old.read_bytes():
+                same += 1
+                continue
+            box = changed_slots.get(old.stem) if part == "wayland" else None
+            with Image.open(old) as before, Image.open(new) as after:
+                if before.size != after.size:
+                    raise ValueError(f"resized screenshot: {new}")
+                diff = ImageChops.difference(before.convert("RGB"), after.convert("RGB")).getbbox()
+            if diff and (not box or diff[0] < box[0] or diff[1] < box[1] or
+                         diff[2] > box[2] or diff[3] > box[3]):
+                raise ValueError(f"unexpected pixel difference in {new}: {diff}")
+            print(f"{part}/{new.name} changed pixels: {diff}", file=sys.stderr)
+        print(f"{part}: {same}/{len(files)} byte-identical, no unexpected pixel differences", file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--reference", type=Path, default=Path("assets"))
+    parser.add_argument("--goldens", type=Path, help="also check all offline and Wayland baselines")
     parser.add_argument("--rendered", type=Path, default=Path("docs/screenshots/review"))
     parser.add_argument("--native", type=Path, help="also check the Sway and niri capture directory")
     parser.add_argument("--panels", type=Path, default=Path("docs/screenshots/panels"))
     args = parser.parse_args()
+    if args.goldens:
+        compare_goldens(args.goldens, args.panels, args.rendered, args.native)
     if args.native:
         compare_native(args.native, args.panels)
     fields = ["x", "y", "width", "height", "slotX", "slotWidth"]
