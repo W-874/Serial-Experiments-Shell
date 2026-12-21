@@ -117,3 +117,27 @@ fn replacing_volume_preserves_unrelated_device_actions_and_all_ui_paths() {
     shell.activate(OUTPUT, brightness.action.clone(), Some(100), now);
     assert_eq!(shell.state().brightness, 100);
 }
+
+#[test]
+fn independent_media_calendar_and_microphone_with_no_bar_clock_or_audio_panel() {
+    use Module::*;
+    let mut cfg = Config::default();
+    cfg.bar.enable = false;
+    cfg.modules.extend([(Clock, false), (Audio, false)]);
+    let mut shell = Shell::new(cfg, Mock::default(), preview::time());
+    let layout = shell.layout(OUTPUT, 1366, &MockDesktop::default().desktop(OUTPUT));
+    for kind in [Media, Calendar, Mic] {
+        assert!(shell.open(OUTPUT, kind, false));
+        let frame = shell.panel_frame(&layout, 1366, 768, None).unwrap();
+        assert_eq!(frame.scene.w, 360);
+        assert_eq!(frame.find(&Action::Seek).is_some(), kind == Media);
+        assert_eq!(shell.playing(), kind == Media);
+        assert_eq!(frame.find(&Action::Today).is_some(), kind == Calendar);
+        assert_eq!(
+            frame.find(&Action::Device(Command::Mic)).is_some(),
+            kind == Mic
+        );
+        assert!(frame.find(&Action::Adjust(Slider::Volume)).is_none());
+        assert!(frame.notification_area.is_none());
+    }
+}

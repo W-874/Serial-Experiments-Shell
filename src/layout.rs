@@ -259,7 +259,7 @@ impl Layout {
     }
     pub fn panel_rect(&self, module: Module, output_width: i32, size: (i32, i32)) -> Rect {
         let w = size.0.min(output_width);
-        let x = if module == Clock {
+        let x = if matches!(module, Clock | Calendar | Media) {
             (output_width - w) / 2
         } else {
             self.slot(module)

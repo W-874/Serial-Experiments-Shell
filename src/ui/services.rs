@@ -38,6 +38,10 @@ impl View<'_> {
         let s = shell.state();
         let sys = s.system.as_deref()?;
         let module = panel.section();
+        if module == Media {
+            // The compact player owns its empty, loading and error states.
+            return None;
+        }
         let kind = Provider::of(module)?;
         let health = sys.health(kind);
         if health.status != Status::Ready {
@@ -106,6 +110,10 @@ impl View<'_> {
             }
             Page::Main(Tray) => self.tray(sys),
             Page::Main(Audio) => self.live_audio(s, sys, shell.cfg.enabled(Mic)),
+            Page::Main(Mic) => {
+                let end = self.live_inputs(s, sys, 29);
+                self.operation_note(sys, Provider::Audio, end - 8)
+            }
             Page::Main(Brightness) => {
                 self.slider(29, Slider::Brightness, Leading::Icon(Icon::Sun), s);
                 self.operation_note(sys, Provider::Backlight, 58)
@@ -275,6 +283,30 @@ impl View<'_> {
         y
     }
 
+    fn live_inputs(&mut self, s: &State, sys: &System, mut y: i32) -> i32 {
+        if s.has_input() {
+            let state = if s.mic_on {
+                format!("{}%", sys.mic_volume)
+            } else {
+                "静音".into()
+            };
+            let row = Row::new(icon(Mic, s), "麦克风", Action::Device(Cmd::Mic))
+                .active(s.mic_on)
+                .detail(state);
+            self.row_with_height(y, 39, if sys.read_only { row.disabled() } else { row });
+        } else {
+            self.message(y, "没有默认音频输入");
+        }
+        y += 39;
+        for (i, input) in sys.inputs.iter().enumerate() {
+            let row = Row::new(Icon::Mic, input, Action::Device(Cmd::SelectInput(i)))
+                .checked(sys.input == Some(i));
+            self.row_with_height(y, 39, if sys.read_only { row.disabled() } else { row });
+            y += 39;
+        }
+        y
+    }
+
     fn live_audio(&mut self, s: &State, sys: &System, inputs: bool) -> i32 {
         if s.has_output() {
             self.slider(29, Slider::Volume, Leading::Icon(icon(Audio, s)), s);
@@ -291,26 +323,7 @@ impl View<'_> {
         if inputs {
             self.divider(y - 14);
             y += 13;
-            if s.has_input() {
-                let state = if s.mic_on {
-                    format!("{}%", sys.mic_volume)
-                } else {
-                    "静音".into()
-                };
-                let row = Row::new(icon(Mic, s), "麦克风", Action::Device(Cmd::Mic))
-                    .active(s.mic_on)
-                    .detail(state);
-                self.row_with_height(y, 39, if sys.read_only { row.disabled() } else { row });
-            } else {
-                self.message(y, "没有默认音频输入");
-            }
-            y += 39;
-            for (i, input) in sys.inputs.iter().enumerate() {
-                let row = Row::new(Icon::Mic, input, Action::Device(Cmd::SelectInput(i)))
-                    .checked(sys.input == Some(i));
-                self.row_with_height(y, 39, if sys.read_only { row.disabled() } else { row });
-                y += 39;
-            }
+            y = self.live_inputs(s, sys, y);
         }
         if !s.apps.is_empty() {
             self.divider(y - 14);

@@ -81,6 +81,9 @@ impl Module {
         matches!(
             self,
             Clock
+                | Calendar
+                | Media
+                | Mic
                 | Bluetooth
                 | Network
                 | Audio

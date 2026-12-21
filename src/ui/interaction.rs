@@ -96,6 +96,7 @@ impl Shell {
         }
         match panel.section() {
             Clock if self.cfg.enabled(Media) => demand.request(Media, true),
+            Mic => demand.request(Mic, false),
             Battery if self.cfg.enabled(PowerProfiles) => {
                 demand.request(Battery, true);
                 demand.request(PowerProfiles, true);
@@ -817,7 +818,7 @@ impl Shell {
     pub fn playing(&self) -> bool {
         self.panel
             .as_ref()
-            .is_some_and(|p| p.location.page == Page::Main(Clock))
+            .is_some_and(|p| matches!(p.location.page, Page::Main(Clock | Media)))
             && self.cfg.enabled(Media)
             && self.state().track.as_ref().is_some_and(|t| {
                 t.playing
@@ -1035,7 +1036,8 @@ impl Shell {
                 return;
             }
             Key::Left | Key::Right
-                if p.location.page == Page::Main(Clock) && self.cfg.enabled(Calendar) =>
+                if matches!(p.location.page, Page::Main(Clock | Calendar))
+                    && self.cfg.enabled(Calendar) =>
             {
                 let output = p.output.clone();
                 self.activate(

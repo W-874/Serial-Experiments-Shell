@@ -14,9 +14,15 @@ fn display_time(seconds: u32) -> String {
 impl View<'_> {
     pub(super) fn hub(&mut self, shell: &Shell, p: &Panel, width: i32) -> i32 {
         let s = shell.state();
-        let media = s.track.as_ref().filter(|_| shell.cfg.enabled(Media));
-        let notifications = shell.available(Notifications) && s.ready(Notifications);
-        let calendar = shell.cfg.enabled(Calendar);
+        // Direct CLI panels share the same sections without inheriting the
+        // other hub modules, their controls, or their subscriptions.
+        let hub = p.root == Clock;
+        let media = s
+            .track
+            .as_ref()
+            .filter(|_| (hub || p.root == Media) && shell.cfg.enabled(Media));
+        let notifications = hub && shell.available(Notifications) && s.ready(Notifications);
+        let calendar = (hub || p.root == Calendar) && shell.cfg.enabled(Calendar);
         let left = media.is_some() || notifications;
         let split = left && calendar && width >= 720;
         let w = width.min(360);

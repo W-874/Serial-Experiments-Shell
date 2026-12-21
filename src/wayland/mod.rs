@@ -680,13 +680,14 @@ impl App {
             self.dirty = true;
         }
         let clock = !self.fixed
-            && self.shell.cfg.enabled(Module::Clock)
             && (self.shell.panel.as_ref().is_some_and(|p| {
-                p.root == Module::Clock && self.shell.cfg.enabled(Module::Calendar)
-            }) || self.screens.iter().any(|s| {
-                let bar = self.shell.cfg.bar_for(&s.name);
-                bar.enable && bar.center.contains(&Module::Clock)
-            }));
+                matches!(p.root, Module::Clock | Module::Calendar)
+                    && self.shell.cfg.enabled(Module::Calendar)
+            }) || self.shell.cfg.enabled(Module::Clock)
+                && self.screens.iter().any(|s| {
+                    let bar = self.shell.cfg.bar_for(&s.name);
+                    bar.enable && bar.center.contains(&Module::Clock)
+                }));
         if !clock {
             self.next_minute = None;
         } else if self.next_minute.is_none_or(|d| d <= now) {

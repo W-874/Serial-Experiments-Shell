@@ -29,7 +29,15 @@ impl Shell {
             height
         } else {
             match &p.location.page {
-                Page::Main(Clock) => v.hub(self, p, width),
+                Page::Main(Clock | Calendar | Media) => v.hub(self, p, width),
+                Page::Main(Mic) => {
+                    v.row(
+                        29,
+                        Row::new(icon(Mic, s), Mic.label(), Action::Device(Cmd::Mic))
+                            .active(s.mic_on),
+                    );
+                    58
+                }
                 Page::Main(Launcher) => v.launcher(self, height - layout.height),
                 Page::Main(Clipboard) => v.clipboard(self, height - layout.height),
                 Page::Main(Notifications) => {
