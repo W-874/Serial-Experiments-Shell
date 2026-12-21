@@ -32,9 +32,18 @@ def boundary(program, case):
     out["scale120"] = output["bar"]["scale120"]
     out["barOnly"] = (data["panel"] is None and not data["keyboardFocus"] and output["surfaces"] == 1)
     if case != "original":
-        out["subscriptions"] = data["services"]["subscriptions"]
-        if bool(out["subscriptions"]) != (case != "mock"):
+        services = data["services"]
+        out.update({k: services[k] for k in ("mode", "subscriptions", "matches", "connections",
+                                            "calls", "reconnects")})
+        if out["mode"] != {"mock": "mock", "readonly": "readOnly", "native": "native"}[case]:
+            raise RuntimeError("wrong service selection")
+        if out["subscriptions"] != (0 if case == "mock" else 5):
             raise RuntimeError("service demand mismatch")
+        if case != "mock":
+            keys = ("battery", "brightness", "audio", "network", "bluetooth")
+            out["hardwareReady"] = all(services[k]["status"] == "ready" for k in keys)
+            if not out["hardwareReady"] or out["connections"] != 1:
+                raise RuntimeError("missing live observers")
     return out
 
 

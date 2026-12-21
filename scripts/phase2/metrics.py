@@ -115,11 +115,15 @@ def collect(counter, seconds, path, tick=None):
     return rows
 
 
-def summarize(rows, duration):
+def summarize(rows, duration, *, phase1=False):
     elapsed = rows[-1]["monotonicNs"] - rows[0]["monotonicNs"]
-    span = rows[-1]["bootNs"] - rows[0]["bootNs"]
-    if len(rows) != duration + 1 or elapsed < duration * NS or abs(span - elapsed) > NS:
-        raise ValueError("incomplete or suspended measurement")
+    if len(rows) != duration + 1 or elapsed < duration * NS:
+        raise ValueError("incomplete measurement")
+    # Only the original f44dc07 single-thread sampler lacks CLOCK_BOOTTIME.
+    if not phase1:
+        span = rows[-1]["bootNs"] - rows[0]["bootNs"]
+        if abs(span - elapsed) > NS:
+            raise ValueError("suspended measurement")
     result = dict(elapsedNs=elapsed)
     peak = 0
     for a, b in zip(rows, rows[1:]):
