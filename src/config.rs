@@ -248,7 +248,7 @@ impl Default for ControlCenter {
         Self {
             auto_collect: true,
             pinned: vec![Mic, Night, Display, Keyboard, Lock],
-            exclude: vec![Clipboard],
+            exclude: Vec::new(),
             order: Vec::new(),
         }
     }
