@@ -43,3 +43,9 @@ python3 scripts/phase2/without-dms.py --stop-dms -- python3 scripts/phase2/deskt
 python3 scripts/phase2/without-dms.py --stop-dms -- bash -ec \
   'cd renders/phase1/source && nix develop .#test -c bash ../../../scripts/phase2/run-baseline.sh ../perf all'
 ```
+
+### 实机窗口与重试
+
+`c617791` 引入按秒记录的实机比较工具。DMS 3 轮均收满 301 点并校验，第三轮有活动峰值，不能当作严控空闲。16:30:53 UTC 退出 DMS 后，首次登录桌面 SES 原版窗口有交互，结束时不符合仅 Bar 的条件。虽然有 301 点，也不算通过。捕获到的进程指标保存在忽略目录 `renders/desktop/rejected/original-163053-invalid-end`。16:37:01 UTC 自动恢复 dms.service，确认 active。之后的实机脚本同时检查首尾图层和中间新增辅助图层，单独保留有人操作的段，在同一实例内重试，默认最多补两段。
+
+当前正在开发共享事件后端与 UI。适配器、受限封面解码与可信数据边界已写入工作树，待统一编译、隔离验收及实机交叉核对，不能据此判定完成。测试资源不进入正式包。登录会话仅作读取、共存和自主操作观察，任何自动化输入限一次性会话，任何模拟写入限一次性服务。

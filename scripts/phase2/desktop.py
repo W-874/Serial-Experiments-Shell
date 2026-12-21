@@ -22,8 +22,7 @@ def check_inactive():
 def boundary(program, case):
     data = json.loads(subprocess.check_output([program, "stats"], timeout=3))
     output, = data["outputs"]
-    if (data["panel"] is not None or data["keyboardFocus"] or output["surfaces"] != 1
-            or not output["bar"] or output["bar"]["height"] != 26 or not data["timers"]["minute"]
+    if (not output["bar"] or output["bar"]["height"] != 26 or not data["timers"]["minute"]
             or data["niri"] != (case in ("readonly", "native"))):
         raise RuntimeError("unexpected desktop state")
     # Whitelist scalar fields. No titles, names, IDs or service metadata.
@@ -31,6 +30,7 @@ def boundary(program, case):
                                 "firstFrameUs", "reloads", "niri")}
     out.update({k: output[k] for k in ("width", "height", "slots", "shmBytes", "surfaces")})
     out["scale120"] = output["bar"]["scale120"]
+    out["barOnly"] = (data["panel"] is None and not data["keyboardFocus"] and output["surfaces"] == 1)
     if case != "original":
         out["subscriptions"] = data["services"]["subscriptions"]
         if bool(out["subscriptions"]) != (case != "mock"):
@@ -45,7 +45,10 @@ def main():
     parser.add_argument("--config", type=Path, default=Path("examples/full.toml"))
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--round", type=int, choices=[1, 2, 3])
+    parser.add_argument("--retry-active", type=int, default=2,
+                        help="extra attempts allowed for segments with visible panel activity")
     args = parser.parse_args()
+    retries = args.retry_active
     program = args.binary.resolve(strict=True)
     config = args.config.resolve(strict=True)
     binary_hash = hashlib.sha256(program.read_bytes()).hexdigest()
@@ -59,7 +62,8 @@ def main():
         return
     check_inactive()
     with desktop(program, config, *FLAGS[args.case]) as (instance, _):
-        for n, folder in todo:
+        while todo:
+            n, folder = todo[0]
             check_inactive()
             folder.mkdir(parents=True)
             start = stamp()
@@ -78,9 +82,22 @@ def main():
             deltas = {k: final[k] - initial[k] for k in ("frames", "damagePixels", "auxiliary")}
             deltas["dispatches"] = final["wakeups"] - initial["wakeups"] - 1
             print(stamp(), metrics, deltas, flush=True)
+            quiet = initial["barOnly"] and final["barOnly"] and not deltas["auxiliary"]
+            if not quiet:
+                rejected = args.out / "rejected" / f"{args.case}-{time.time_ns()}"
+                rejected.parent.mkdir(exist_ok=True)
+                folder.rename(rejected)
+                folder = rejected
             record(folder, dict(case=args.case, round=n, start=start, warmupNs=warmed,
                                 binarySha256=binary_hash, configSha256=config_hash,
-                                initial=initial, final=final, **deltas, **metrics))
+                                initial=initial, final=final, barOnly=quiet, **deltas, **metrics))
+            if quiet:
+                todo.pop(0)
+            else:
+                print(stamp(), "Panel activity. Stored separately.", flush=True)
+                if retries <= 0:
+                    raise RuntimeError("no retries left for this window")
+                retries -= 1
 
 
 if __name__ == "__main__":
