@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod config;
+mod icons;
 mod image;
 pub mod launcher;
 pub mod layout;

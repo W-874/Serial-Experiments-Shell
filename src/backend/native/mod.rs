@@ -312,7 +312,11 @@ impl Native {
             let sender = driver.endpoints[index].plan.clone();
             let settings = Settings {
                 panel,
-                tray_limit: if kind == Provider::Tray {demand.tray_limit.clamp(1,16)} else {6},
+                tray_limit: if kind == Provider::Tray {
+                    demand.tray_limit.clamp(1, 16)
+                } else {
+                    6
+                },
                 notifications: if kind == Provider::Notifications {
                     demand.notifications
                 } else {

@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 from dbus_next import Message, MessageType, Variant as V
 from dbus_next.aio import MessageBus
 from dbus_next.constants import MessageFlag, NameFlag, RequestNameReply
+from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "phase2"))
 from private_bus import MARKER, PROPS, calls, expect, open_panel
@@ -30,6 +31,7 @@ MENU = "com.canonical.dbusmenu"
 MENU_PATH = "/MenuBar"
 ITEMS = "RegisteredStatusNotifierItems"
 REGISTER = "RegisterStatusNotifierItem"
+THEME_ICON = "ses-private-tray"
 CONFIG = """
 [bar]
 left=[]
@@ -45,6 +47,8 @@ bluetooth=false
 battery=false
 notifications=false
 media=false
+[tray]
+maxItems=1
 """
 OFF = CONFIG.replace('right=["tray"]', 'right=[]').replace("tray=true", "tray=false")
 
@@ -257,6 +261,15 @@ async def external(s, app, other, shots):
     await status(s, count=1, attention=1)
     app.change(IconPixmap=V("a(iiay)", [[2147483647, 42, b""]]), IconName=V("s", "../untrusted"))
     await status(s, icons=0)
+    # A syntactically valid PNG is still not a permitted tray-provided path.
+    local_icon = Path(s.env["XDG_DATA_HOME"]) / "icons/hicolor/32x32/status" / f"{THEME_ICON}.png"
+    reads = app.calls["GetAll"]
+    app.change(IconName=V("s", str(local_icon)))
+    await calls(app, "GetAll", reads + 1)
+    await asyncio.sleep(0.1)
+    await status(s, icons=0)
+    app.change(IconName=V("s", THEME_ICON))
+    await status(s, icons=1)
     app.change(IconPixmap=V("a(iiay)", [[32, 32, bytes([240, 62, 159, 126]) * 1024]]))
     await status(s, icons=1)
     await open_panel(s, "tray")
@@ -315,12 +328,14 @@ async def local(s, app, other, shots):
     await rpc(app.bus, REGISTER, "s", ["org.example.DoesNotExist"], error=True)
     await rpc(peer.bus, REGISTER, "s", [peer.path])
     await rpc(peer.bus, REGISTER, "s", [peer.path])
+    other.props.update(IconName=V("s", THEME_ICON), IconPixmap=V("a(iiay)", []))
     await rpc(other.bus, REGISTER, "s", ["org.example.Other"], interface=FDO + "Watcher", name=FDO + "Watcher")
-    await status(s, count=2)
+    await status(s, count=2, icons=1)
     items, = await rpc(app.bus, "Get", "ss", [WATCH, ITEMS], interface=PROPS)
     assert set(items.value) == {peer.bus.unique_name + peer.path, "org.example.Other" + DEFAULT}
     assert peer.calls["GetAll"] == 1
     await open_panel(s, "tray")
+    await status(s, count=2, icons=2)
     await keys(s, "Home", "Return")
     await status(s, menu=True, entries=4, canBack=False)
     await calls(peer, "AboutToShow", 1)
@@ -355,7 +370,7 @@ async def local(s, app, other, shots):
     await keys(s, "Home", "Right")
     await status(s, entries=4)
     s.ses("close")
-    await status(s, menu=False, entries=0)
+    await status(s, menu=False, entries=0, icons=1)
     reads = peer.calls["GetLayout"]
     peer.layout()
     await asyncio.sleep(0.15)
@@ -383,6 +398,10 @@ async def local(s, app, other, shots):
 
 async def exercise(s, shots):
     private_session_bus(s)
+    s.env["XDG_DATA_DIRS"] = str(s.root / "share")
+    theme = Path(s.env["XDG_DATA_HOME"]) / "icons/hicolor/32x32/status"
+    theme.mkdir(parents=True)
+    Image.new("RGBA", (32, 32), (180, 91, 207, 240)).save(theme / f"{THEME_ICON}.png")
     s.seat()
     s.swaymsg("seat seat0 cursor set 100 500")
     app = await Peer.start(s, name="org.example.Note")

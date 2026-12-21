@@ -38,19 +38,6 @@ fn properties<'a>(args: &mut Iter<'a>, mut visit: impl FnMut(&'a str, Iter<'a>))
     None
 }
 
-fn theme_name(name: &str) -> String {
-    if name.len() > 128
-        || name.starts_with('.')
-        || !name
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-' | b'+'))
-    {
-        String::new()
-    } else {
-        name.to_owned()
-    }
-}
-
 #[derive(Clone, Copy)]
 struct Icon<'a> {
     width: u32,
@@ -161,11 +148,13 @@ impl Item {
             return None;
         }
         let attention = status == "NeedsAttention";
-        let icon_name = theme_name(if attention && !attention_name.is_empty() {
+        let icon_name = crate::icons::theme_name(if attention && !attention_name.is_empty() {
             attention_name
         } else {
             name
-        });
+        })
+        .unwrap_or_default()
+        .to_owned();
         let icon = if attention {
             attention_icon.or(icon)
         } else {

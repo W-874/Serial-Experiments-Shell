@@ -12,7 +12,7 @@ use super::{
     radio::{Call, View},
     revision,
 };
-use crate::backend::{Command, Feedback, Status, TrayEntry, TraySnapshot};
+use crate::backend::{Artwork, Command, Feedback, Status, TrayEntry, TraySnapshot};
 use dbus::{Message, MessageType, message::MatchRule};
 use menu::Menu;
 use std::{collections::BTreeMap, time::Duration};
@@ -82,6 +82,13 @@ struct Read {
     result: Result<(Api, protocol::Item)>,
 }
 
+struct Resolved {
+    key: String,
+    endpoint: Address,
+    name: String,
+    pixels: Option<Artwork>,
+}
+
 struct Item {
     endpoint: Address,
     data: Option<protocol::Item>,
@@ -89,6 +96,8 @@ struct Item {
     token: u64,
     after: Option<Instant>,
     changed: bool,
+    named: Option<Artwork>,
+    retry: Option<Instant>,
 }
 
 impl Drop for Item {
@@ -108,6 +117,8 @@ impl Item {
             token: 0,
             after: None,
             changed: false,
+            named: None,
+            retry: None,
         }
     }
 
@@ -135,6 +146,15 @@ impl Item {
     }
 
     fn accept(&mut self, api: Api, mut data: protocol::Item) {
+        if self
+            .data
+            .as_ref()
+            .is_none_or(|old| old.display.icon_name != data.display.icon_name)
+            || data.display.icon.is_some()
+        {
+            self.named = None;
+            self.retry = None;
+        }
         // Identical icon bytes should not force damage on every title update.
         if let Some(old) = self
             .data
@@ -166,6 +186,7 @@ struct Tray {
     watcher: Watcher,
     items: BTreeMap<String, Item>,
     jobs: JoinSet<Read>,
+    icons: JoinSet<Resolved>,
     view: View<TraySnapshot, Targets>,
     menu: Option<Menu>,
     call: Option<CommandCall>,
@@ -178,6 +199,7 @@ impl Tray {
             watcher,
             items: BTreeMap::new(),
             jobs: JoinSet::new(),
+            icons: JoinSet::new(),
             view: View::new(),
             menu: None,
             call: None,
@@ -263,14 +285,54 @@ impl Tray {
         item.refresh(key, bus, &mut self.jobs);
     }
 
-    fn publish(&mut self, service: &Service<TraySnapshot>) {
+    fn resolved(&mut self, result: Resolved) {
+        if let Some(item) = self.items.get_mut(&result.key)
+            && item.endpoint == result.endpoint
+            && let Some(data) = &item.data
+            && data.display.icon.is_none()
+            && data.display.icon_name == result.name
+        {
+            item.named = result.pixels;
+        }
+    }
+
+    fn publish(&mut self, service: &Service<TraySnapshot>, limit: usize) {
         let mut targets = Targets::default();
         let mut data = TraySnapshot::default();
-        for item in self.items.values() {
+        for (key, item) in &mut self.items {
             let Some(content) = item.data.as_ref().filter(|content| !content.passive) else {
+                item.named = None;
+                item.retry = None;
                 continue;
             };
-            data.items.push(content.display.clone());
+            let mut display = content.display.clone();
+            if data.items.len() >= limit {
+                item.named = None;
+                item.retry = None;
+            } else if display.icon.is_none() && !display.icon_name.is_empty() {
+                display.icon = item.named.clone();
+                // At most one filesystem job and no polling timer. A miss
+                // can be retried on the next update after its short TTL.
+                if display.icon.is_none()
+                    && self.icons.is_empty()
+                    && item.retry.is_none_or(|at| at <= Instant::now())
+                {
+                    let key = key.clone();
+                    let endpoint = item.endpoint.clone();
+                    let name = display.icon_name.clone();
+                    item.retry = Some(Instant::now() + crate::icons::RETRY);
+                    self.icons.spawn_blocking(move || {
+                        let pixels = crate::icons::resolve(&name, 32);
+                        Resolved {
+                            key,
+                            endpoint,
+                            name,
+                            pixels,
+                        }
+                    });
+                }
+            }
+            data.items.push(display);
             targets.rows.push(Target {
                 item: item.endpoint.clone(),
                 menu: content.menu.clone(),
@@ -450,7 +512,12 @@ pub(super) async fn run(
         let mut tray = Tray::new(Watcher::start(bus).await?);
         tray.reconcile(bus);
         loop {
-            tray.publish(service);
+            let limit = if settings.panel && tray.menu.is_none() {
+                tray.items.len()
+            } else {
+                settings.tray_limit
+            };
+            tray.publish(service, limit);
             tokio::select! {
                 biased;
                 changed = service.settings.changed() => {
@@ -478,6 +545,9 @@ pub(super) async fn run(
                 }
                 result = tray.jobs.join_next(), if !tray.jobs.is_empty() => {
                     if let Some(Ok(read)) = result { tray.update(bus, read); }
+                }
+                result = tray.icons.join_next(), if !tray.icons.is_empty() => {
+                    if let Some(Ok(read)) = result { tray.resolved(read); }
                 }
                 result = menu::change(&mut tray.menu) => {
                     match result {
