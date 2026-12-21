@@ -1,0 +1,7 @@
+/target/
+/result
+/result-*
+/renders/
+/.direnv/
+*.log
+__pycache__/
