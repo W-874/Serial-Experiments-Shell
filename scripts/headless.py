@@ -28,12 +28,20 @@ class Session:
         for key in (
             "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "SWAYSOCK", "I3SOCK",
             "NIRI_SOCKET", "DBUS_SESSION_BUS_ADDRESS", "DBUS_STARTER_ADDRESS",
+            "DBUS_STARTER_BUS_TYPE", "DBUS_SYSTEM_BUS_ADDRESS", "PULSE_SERVER",
+            "PULSE_SINK", "PULSE_SOURCE", "PULSE_COOKIE", "PULSE_CLIENTCONFIG",
+            "PULSE_RUNTIME_PATH", "PIPEWIRE_RUNTIME_DIR", "PIPEWIRE_REMOTE",
             "XDG_SEAT", "XDG_SESSION_ID", "XDG_VTNR", "XDG_CURRENT_DESKTOP",
             "NOTIFY_SOCKET", "LISTEN_FDS", "LISTEN_PID", "SSH_AUTH_SOCK",
         ):
             self.env.pop(key, None)
         self.env.update(
             HOME=str(self.root), XDG_RUNTIME_DIR=str(self.root),
+            # Don't let a missing address silently select a real system bus,
+            # a user's Pulse socket or a session auto-launch helper.
+            DBUS_SYSTEM_BUS_ADDRESS=f"unix:path={self.root}/no-system-bus",
+            DBUS_SESSION_BUS_ADDRESS=f"unix:path={self.root}/no-session-bus",
+            PULSE_SERVER=f"unix:{self.root}/no-audio",
             XDG_CONFIG_HOME=str(self.root / "config"), XDG_CACHE_HOME=str(self.root / "cache"),
             XDG_STATE_HOME=str(self.root / "state"), XDG_DATA_HOME=str(self.root / "data"),
             WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1",
@@ -113,6 +121,14 @@ output * bg #232f49 solid_color
         self.daemon = self.spawn(self.binary, "daemon", "--config", self.config, *options)
         self.socket("ses-*/v1.sock", self.daemon)
         return self.wait(lambda s: bool(s["firstFrameUs"]), "first Bar frame")
+
+    def stop(self):
+        # Only a daemon started here, on this disposable Wayland socket.
+        assert self.daemon is not None and self.daemon.poll() is None
+        self.ses("quit")
+        assert self.daemon.wait(timeout=4) == 0
+        assert not list(self.root.glob("ses-*/v1.sock"))
+        self.daemon = None
 
     def ses(self, *cmd):
         return json.loads(self.run(self.binary, *cmd))

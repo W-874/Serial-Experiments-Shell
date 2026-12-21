@@ -1,0 +1,272 @@
+//! UI contract for live observations. No driver, sockets or host services.
+//! The recorder exposes exactly what an interaction would send to a provider.
+use ses::{
+    backend::{
+        Backend, Command, Device, DeviceKind, Feedback, Health, Network, Slider, State, Status,
+        Track, compositor::Desktop,
+    },
+    config::{Config, Module},
+    preview,
+    ui::{Action, Frame, Key, Page, Shell},
+};
+use std::{cell::RefCell, rc::Rc, time::Instant};
+
+const SCREEN: &str = "test";
+type Log = Rc<RefCell<Vec<Command>>>;
+
+struct Recorder(State, Log);
+impl Backend for Recorder {
+    fn state(&self) -> &State {
+        &self.0
+    }
+    fn send(&mut self, cmd: Command) -> Result<(), &'static str> {
+        self.1.borrow_mut().push(cmd);
+        Ok(())
+    }
+    fn advance(&mut self, _: u32) {}
+}
+
+fn open(s: State, module: Module) -> (Shell, Log) {
+    let log = Log::default();
+    let mut shell = Shell::new(Config::default(), Recorder(s, log.clone()), preview::time());
+    assert!(shell.open(SCREEN, module, false));
+    (shell, log)
+}
+
+fn frame(shell: &Shell, width: i32) -> Frame {
+    let layout = shell.layout(SCREEN, width, &Desktop::default());
+    shell.panel_frame(&layout, width, 768, None).unwrap()
+}
+
+fn status(status: Status) -> State {
+    let mut s = State::unobserved(false);
+    let sys = s.system.as_mut().unwrap();
+    sys.health.fill(Health {
+        status,
+        revision: 17,
+        feedback: Feedback::Idle,
+    });
+    s
+}
+
+fn observed() -> State {
+    let mut s = status(Status::Ready);
+    let sys = s.system.as_mut().unwrap();
+    let label = "长名称 · 音響試験 🎧 Mixed".repeat(8);
+    s.volume = 51;
+    s.outputs = vec![label.clone(), "Line out".into()];
+    s.output = 0;
+    s.mic_on = true;
+    sys.inputs = vec!["USB".into()];
+    sys.input = Some(0);
+    s.apps = vec![(label.clone(), 47)];
+    s.brightness = 81;
+    sys.backlight.writable = true;
+    s.battery = Some(87);
+    sys.battery.percent = s.battery;
+    s.wifi_on = true;
+    sys.wifi_available = true;
+    s.networks = vec![Network {
+        name: label.clone(),
+        signal: 65,
+        saved: true,
+        secured: true,
+        auto_connect: false,
+    }];
+    s.bluetooth_on = true;
+    s.devices = vec![Device {
+        name: label.clone(),
+        kind: DeviceKind::Headphones,
+        battery: Some(73),
+        paired: true,
+        trusted: false,
+        connected: true,
+    }];
+    s.track = Some(Track {
+        name: label.clone(),
+        artist: label,
+        duration: 200,
+        position: 30,
+        playing: true,
+    });
+    sys.media.track.clone_from(&s.track);
+    sys.media.anchor = Some(Instant::now());
+    sys.media.rate_milli = 1000;
+    sys.media.players = 2;
+    sys.media.can_next = true;
+    sys.media.can_toggle = true;
+    sys.media.can_seek = true;
+    s
+}
+
+#[test]
+fn unknown_data_produces_no_levels_or_destructive_targets() {
+    for value in [
+        Status::Unsupported,
+        Status::Unavailable,
+        Status::Disabled,
+        Status::Loading,
+        Status::Error,
+    ] {
+        let s = status(value);
+        assert!(!s.is_mock() && !s.has_output() && !s.has_input());
+        assert_eq!(s.level(Slider::Volume), None);
+        assert_eq!(s.level(Slider::Brightness), None);
+        assert!(s.battery.is_none() && s.track.is_none() && s.network().is_none());
+        for module in [
+            Module::Network,
+            Module::Bluetooth,
+            Module::Audio,
+            Module::Battery,
+            Module::Brightness,
+        ] {
+            let (shell, _) = open(s.clone(), module);
+            let f = frame(&shell, 1366);
+            assert!(f.targets.is_empty());
+            let text = format!("{:?}", f.scene);
+            assert!(text.contains(value.label()));
+            assert!(!text.contains("0%"));
+        }
+    }
+}
+
+#[test]
+fn native_panels_preserve_unique_targets_and_bounds_with_long_labels() {
+    for module in [
+        Module::Clock,
+        Module::Network,
+        Module::Bluetooth,
+        Module::Audio,
+        Module::Battery,
+        Module::Brightness,
+        Module::Controls,
+        Module::Power,
+    ] {
+        let (shell, log) = open(observed(), module);
+        for width in [320, 360, 480, 683, 720, 1366] {
+            let f = frame(&shell, width);
+            assert!(f.scene.w <= width && f.scene.h <= 742 && f.scene.h > 0);
+            for (i, target) in f.targets.iter().enumerate() {
+                assert!(!target.name.is_empty());
+                assert_eq!(
+                    target.rect.intersect(f.scene.bounds()),
+                    Some(target.rect),
+                    "{module:?} {target:?}"
+                );
+                for other in &f.targets[..i] {
+                    assert_ne!(target.action, other.action);
+                    assert!(
+                        target.rect.intersect(other.rect).is_none(),
+                        "{module:?} {target:?} {other:?}"
+                    );
+                }
+            }
+        }
+        assert!(log.borrow().is_empty());
+    }
+}
+
+#[test]
+fn read_only_removes_all_hardware_writes_and_does_not_install_mock_notifications() {
+    let mut s = observed();
+    let sys = s.system.as_mut().unwrap();
+    sys.read_only = true;
+    sys.media.can_next = false;
+    sys.media.can_toggle = false;
+    sys.media.can_seek = false;
+    for m in [
+        Module::Clock,
+        Module::Network,
+        Module::Bluetooth,
+        Module::Audio,
+        Module::Battery,
+        Module::Brightness,
+        Module::Controls,
+        Module::Power,
+    ] {
+        let (shell, _) = open(s.clone(), m);
+        assert!(!shell.available(Module::Notifications));
+        assert!(!shell.available(Module::Night));
+        let f = frame(&shell, 1366);
+        assert!(f.targets.iter().all(|t| match t.action {
+            Action::Device(cmd) => cmd == Command::CyclePlayer,
+            Action::ConfirmDevice(..) | Action::Seek | Action::Adjust(_) | Action::Scan(_) => false,
+            _ => true,
+        }));
+    }
+}
+
+#[test]
+fn network_requires_the_matching_confirmation_page_output_and_revision() {
+    let (mut shell, log) = open(observed(), Module::Network);
+    let now = Instant::now();
+    let action = Action::ConfirmDevice(Command::Connect(0), 17);
+    shell.activate(SCREEN, action.clone(), None, now);
+    assert!(log.borrow().is_empty());
+    shell.activate(SCREEN, Action::Wifi(0), None, now);
+    assert!(frame(&shell, 1366).find(&action).is_some());
+    shell.activate("other", action.clone(), None, now);
+    for invalid in [
+        Action::ConfirmDevice(Command::Connect(0), 16),
+        Action::ConfirmDevice(Command::Connect(1), 17),
+        Action::ConfirmDevice(Command::Wifi, 17),
+    ] {
+        shell.activate(SCREEN, invalid, None, now);
+    }
+    assert!(log.borrow().is_empty());
+    shell.activate(SCREEN, action.clone(), None, now);
+    shell.activate(SCREEN, action, None, now);
+    assert_eq!(log.borrow().as_slice(), &[Command::Connect(0)]);
+    assert_eq!(
+        shell.panel.unwrap().location.page,
+        Page::Main(Module::Network)
+    );
+}
+
+#[test]
+fn radio_power_keyboard_confirmation_is_explicit_and_escape_is_inert() {
+    for (m, cmd) in [
+        (Module::Bluetooth, Command::Bluetooth),
+        (Module::Network, Command::Wifi),
+    ] {
+        let (mut shell, log) = open(observed(), m);
+        let now = Instant::now();
+        for keys in [
+            vec![Key::Home, Key::Enter, Key::Escape],
+            vec![Key::Home, Key::Enter],
+        ] {
+            for key in keys {
+                shell.key(&frame(&shell, 1366), key, now);
+            }
+            assert!(log.borrow().is_empty());
+        }
+        let f = frame(&shell, 1366);
+        assert!(f.find(&Action::ConfirmDevice(cmd, 17)).is_some());
+        // The header is a safe Back target. The last item is Confirm.
+        assert_eq!(f.targets[0].action, Action::Back);
+        assert_eq!(
+            f.targets.last().unwrap().action,
+            Action::ConfirmDevice(cmd, 17)
+        );
+        for key in [Key::End, Key::Enter] {
+            shell.key(&frame(&shell, 1366), key, now);
+        }
+        assert_eq!(log.borrow().as_slice(), &[cmd]);
+    }
+}
+
+#[test]
+fn unknown_media_position_does_not_start_a_timer_and_capabilities_gate_buttons() {
+    let mut s = observed();
+    s.system.as_mut().unwrap().media.anchor = None;
+    let (shell, _) = open(s, Module::Clock);
+    assert!(!shell.playing());
+    let f = frame(&shell, 1366);
+    assert!(f.find(&Action::Device(Command::Skip(-1))).is_none());
+    assert!(f.find(&Action::Device(Command::Skip(1))).is_some());
+    assert!(f.find(&Action::Device(Command::CyclePlayer)).is_some());
+    let (mut shell, _) = open(observed(), Module::Clock);
+    assert!(shell.playing());
+    shell.close();
+    assert!(!shell.playing());
+}

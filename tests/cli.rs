@@ -22,6 +22,8 @@ fn examples_and_invalid_commands() {
         "examples/compact.toml",
         "examples/full.toml",
         "examples/standalone.toml",
+        "examples/media.toml",
+        "examples/read-only.toml",
         "examples/nearby.toml",
         "examples/multi-output.toml",
     ] {
@@ -39,6 +41,8 @@ fn examples_and_invalid_commands() {
         (&["open", "nonexistent"][..], "invalid-panel"),
         (&["toggle"][..], "invalid-panel"),
         (&["daemon", "--mock"][..], "Wayland connection failed"),
+        (&["daemon", "--read-only"][..], "Wayland connection failed"),
+        (&["quit"][..], "XDG_RUNTIME_DIR"),
         (&["reload", "--out", "wrong"][..], "unexpected argument"),
         (&["render", "hub", "--scale", "bad"][..], "invalid scale"),
         (&["stats"][..], "XDG_RUNTIME_DIR"),

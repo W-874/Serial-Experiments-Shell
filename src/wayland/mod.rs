@@ -7,7 +7,7 @@ mod watch;
 
 use crate::{
     backend::{
-        Mock,
+        Demand, Mock, Native,
         compositor::{Compositor, Desktop, MockDesktop, Niri},
     },
     config::{Config, Module},
@@ -138,6 +138,7 @@ struct App {
     icons: bool,
     fixed: bool,
     dirty: bool,
+    quitting: bool,
     next_second: Option<Instant>,
     next_minute: Option<Instant>,
     started: Instant,
@@ -163,6 +164,9 @@ impl App {
     }
     fn view(&self, index: usize, role: Role) -> Option<Frame> {
         let screen = self.screens.get(index)?;
+        if screen.layers().any(|s| s.role == role && s.stale_targets) {
+            return None;
+        }
         let desktop = self.desktop(&screen.name);
         let layout = self.shell.layout(&screen.name, screen.w, &desktop);
         match role {
@@ -191,6 +195,45 @@ impl App {
             .filter(|h| h.output == name && h.role == role)
             .map(|h| &h.target.action)
     }
+    fn sync_devices(&mut self) {
+        if self.mock.is_some() {
+            return;
+        }
+        let mut demand = Demand {
+            services: self.shell.cfg.services,
+            ..Default::default()
+        };
+        for screen in &self.screens {
+            let name = &screen.name;
+            let bar = self.shell.cfg.bar_for(name);
+            if bar.enable {
+                for m in bar.right {
+                    if self.shell.cfg.enabled(m) {
+                        demand.request(m, false);
+                    }
+                }
+            }
+            if self.shell.panel.as_ref().is_some_and(|p| p.output == *name) {
+                let layout = self.shell.layout(name, screen.w, &self.desktop(name));
+                self.shell.panel_demand(&layout, &mut demand);
+            }
+        }
+        self.shell.demand(demand);
+    }
+
+    fn receive_devices(&mut self) {
+        let (changed, invalidated) = self.shell.receive();
+        if invalidated {
+            self.clear_input();
+            // An input event can arrive after an adapter update but before
+            // its replacement frame is submitted, including while queued.
+            for layer in self.screens.iter_mut().flat_map(Screen::layers_mut) {
+                layer.stale_targets = true;
+            }
+        }
+        self.dirty |= changed;
+    }
+
     fn paint(&mut self) -> Result<()> {
         if !self.dirty {
             return Ok(());
@@ -232,7 +275,7 @@ impl App {
                 Some((rect, frame))
             });
             let bounds = panel.as_ref().map(|(rect, _)| *rect);
-            if open.is_some() && h > bar {
+            if open.is_some() && h > bar && !self.shell.external_prompt() {
                 let r = Rect::new(0, bar, w, h - bar);
                 let outside = self.screens[i].layer(&self.wl, Role::Outside, r)?;
                 if outside.outside(&self.wl, r, bounds)? {
@@ -244,6 +287,9 @@ impl App {
             let tip = self.tooltip(&name, &layout, w, h, panel.as_ref());
             if let Some((r, frame)) = panel {
                 self.show(i, Role::Panel, r, frame.scene)?;
+                if let Some(surface) = &mut self.screens[i].panel {
+                    surface.keyboard(!self.shell.external_prompt());
+                }
             } else {
                 self.screens[i].panel = None;
             }
@@ -372,6 +418,7 @@ impl App {
                 self.reload().inspect_err(|_| self.stats.rejected += 1)?;
             }
             Op::Stats => return Ok(self.diagnostics()),
+            Op::Quit => self.quitting = true,
         }
         Ok(json!({"panel":self.shell.panel.as_ref().map(|p|p.root.id())}))
     }
@@ -405,6 +452,7 @@ impl App {
             .collect::<Vec<_>>();
         json!({
             "outputs": outputs,
+            "services": self.shell.diagnostics(),
             "panel": self.shell.panel.as_ref().map(|p| p.root.id()),
             "panelOutput": self.shell.panel.as_ref().map(|p| &p.output),
             "keyboardFocus": self.keyboard_focus,
@@ -519,15 +567,12 @@ impl App {
         }
         let clock = !self.fixed
             && self.shell.cfg.enabled(Module::Clock)
-            && (self
-                .shell
-                .panel
-                .as_ref()
-                .is_some_and(|p| p.root == Module::Clock)
-                || self.screens.iter().any(|s| {
-                    let bar = self.shell.cfg.bar_for(&s.name);
-                    bar.enable && bar.center.contains(&Module::Clock)
-                }));
+            && (self.shell.panel.as_ref().is_some_and(|p| {
+                p.root == Module::Clock && self.shell.cfg.enabled(Module::Calendar)
+            }) || self.screens.iter().any(|s| {
+                let bar = self.shell.cfg.bar_for(&s.name);
+                bar.enable && bar.center.contains(&Module::Clock)
+            }));
         if !clock {
             self.next_minute = None;
         } else if self.next_minute.is_none_or(|d| d <= now) {
@@ -567,6 +612,7 @@ impl App {
 pub struct Options {
     pub config: Option<PathBuf>,
     pub mock: bool,
+    pub read_only: bool,
     pub fixed: bool,
     pub icons: bool,
 }
@@ -602,6 +648,19 @@ pub fn run(options: Options) -> Result<()> {
     } else {
         Local::now().naive_local()
     };
+    let mut event_loop: EventLoop<App> = EventLoop::try_new().map_err(|e| e.to_string())?;
+    let shell = if options.mock {
+        eprintln!("ses: Mock · simulated devices and desktop only");
+        Shell::new(cfg.clone(), Mock::default(), now)
+    } else {
+        let (ping, source) = smithay_client_toolkit::reexports::calloop::ping::make_ping()
+            .map_err(|e| e.to_string())?;
+        event_loop
+            .handle()
+            .insert_source(source, |_, _, app| app.receive_devices())
+            .map_err(|e| e.to_string())?;
+        Shell::new(cfg.clone(), Native::new(ping, options.read_only), now)
+    };
     let mut app = App {
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),
@@ -614,7 +673,7 @@ pub fn run(options: Options) -> Result<()> {
         hover: None,
         drag: None,
         renderer: Renderer::new(&cfg.theme, options.icons)?,
-        shell: Shell::new(cfg, Mock::default(), now),
+        shell,
         mock: options.mock.then(MockDesktop::default),
         niri: if options.mock {
             None
@@ -628,12 +687,12 @@ pub fn run(options: Options) -> Result<()> {
         icons: options.icons,
         fixed: options.fixed,
         dirty: true,
+        quitting: false,
         next_second: None,
         next_minute: None,
         started,
         stats: Counters::default(),
     };
-    let mut event_loop: EventLoop<App> = EventLoop::try_new().map_err(|e| e.to_string())?;
     WaylandSource::new(conn, queue)
         .insert(event_loop.handle())
         .map_err(|e| e.to_string())?;
@@ -677,7 +736,13 @@ pub fn run(options: Options) -> Result<()> {
     }
     loop {
         let now = Instant::now();
+        if app.quitting {
+            return Ok(());
+        }
         app.sync_niri(event_loop.handle(), now)?;
+        if app.dirty {
+            app.sync_devices();
+        }
         app.timers(now);
         app.paint()?;
         let timeout = app.timeout();

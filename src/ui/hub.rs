@@ -1,17 +1,21 @@
 use super::{Action, Page, Panel, Shell, View};
 use crate::{
-    backend::{Command, State, Track},
+    backend::{Command, Provider, State, Status, Track},
     config::Module::*,
     layout::Rect,
     render::{Align, Icon},
 };
 use chrono::{Datelike, Months, NaiveDate};
 
+fn display_time(seconds: u32) -> String {
+    format!("{:02}:{:02}", seconds / 60, seconds % 60)
+}
+
 impl View<'_> {
     pub(super) fn hub(&mut self, shell: &Shell, p: &Panel, width: i32) -> i32 {
         let s = shell.state();
         let media = s.track.as_ref().filter(|_| shell.cfg.enabled(Media));
-        let notifications = shell.cfg.enabled(Notifications);
+        let notifications = shell.available(Notifications);
         let calendar = shell.cfg.enabled(Calendar);
         let left = media.is_some() || notifications;
         let split = left && calendar && width >= 720;
@@ -21,7 +25,7 @@ impl View<'_> {
         }
         let mut h = 0;
         if let Some(track) = media {
-            self.player(track, w);
+            self.player(s, track, w);
             h = 110;
         }
         if notifications {
@@ -43,36 +47,87 @@ impl View<'_> {
             h = y + 300;
         }
         if h == 0 {
-            self.message(30, "暂无内容");
+            let message = if let Some(sys) = &s.system
+                && shell.cfg.enabled(Media)
+            {
+                let health = sys.health(Provider::Media);
+                if matches!(health.status, Status::Ready | Status::Unavailable) {
+                    "暂无正在播放的媒体"
+                } else {
+                    health.label()
+                }
+            } else {
+                "暂无内容"
+            };
+            self.message(30, message);
             return 60;
         }
         h
     }
 
-    fn player(&mut self, track: &Track, w: i32) {
+    fn player(&mut self, state: &State, track: &Track, w: i32) {
         let t = self.theme;
+        let sys = state.system.as_deref();
+        let media = sys.map(|s| &s.media);
         let cover = if w >= 320 { 72 } else { 0 };
         let start = if cover > 0 { 106 } else { 18 };
         if cover > 0 {
-            if t.media_cover.is_some() {
-                self.frame.scene.cover(Rect::new(18, 19, 72, 72));
+            let art = sys.and_then(|s| s.artwork.clone());
+            if t.media_cover.is_some() || art.is_some() {
+                self.frame.scene.cover(Rect::new(18, 19, 72, 72), art);
             } else {
                 self.frame.scene.icon(54, 55, Icon::Album, 50, t.accent);
             }
         }
         let first = w - 114;
+        let mut artist = track.artist.clone();
+        let mut title_focus = false;
+        if let Some(system) = sys {
+            let m = &system.media;
+            artist = [track.artist.as_str(), m.album.as_str()]
+                .into_iter()
+                .filter(|v| !v.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ");
+            if artist.is_empty() {
+                artist.clone_from(&m.player);
+            }
+            let selection = m.players > 1;
+            let action = if selection {
+                Action::Device(Command::CyclePlayer)
+            } else {
+                Action::Hint
+            };
+            let detail = if selection { "切换播放器 · " } else { "" };
+            let hint = format!(
+                "{detail}{} · {} · {} · {}",
+                m.player,
+                track.name,
+                artist,
+                display_time(track.duration)
+            );
+            title_focus = self.target(
+                Rect::new(start - 4, 13, (first - start - 14).max(1), 53),
+                action,
+                hint,
+            );
+            let feedback = system.health(Provider::Media).feedback;
+            if feedback.failed() {
+                artist = feedback.label().to_owned();
+            }
+        }
         self.frame.scene.text(
             Rect::new(start, 17, first - start - 18, 28),
             &track.name,
             17,
-            t.foreground,
+            self.color(title_focus, t.foreground),
             Align::Left,
         );
         self.frame.scene.text(
             Rect::new(start, 42, first - start - 18, 24),
-            &track.artist,
+            &artist,
             13,
-            t.secondary,
+            self.color(title_focus, t.secondary),
             Align::Left,
         );
         for (i, (icon, cmd, hint)) in [
@@ -88,26 +143,62 @@ impl View<'_> {
         .enumerate()
         {
             let x = first + 39 * i as i32;
-            let focus = self.target(Rect::new(x - 18, 21, 36, 36), Action::Device(cmd), hint);
-            let fg = self.color(focus, if i == 1 { t.accent } else { t.foreground });
+            let enabled = media.is_none_or(|m| match i {
+                0 => m.can_previous,
+                1 => m.can_toggle,
+                _ => m.can_next,
+            });
+            let focus =
+                enabled && self.target(Rect::new(x - 18, 21, 36, 36), Action::Device(cmd), hint);
+            let fg = self.color(
+                focus,
+                if !enabled {
+                    t.disabled
+                } else if i == 1 {
+                    t.accent
+                } else {
+                    t.foreground
+                },
+            );
             self.frame.scene.icon(x, 39, icon, 13, fg);
         }
         let bar = Rect::new(start, 78, (w - start - 74).max(1), 3);
-        let focus = self.target(Rect::new(start, 67, bar.w, 24), Action::Seek, "播放进度");
-        self.frame.targets.last_mut().unwrap().track = Some(bar);
+        let focus = if media.is_none_or(|m| m.can_seek) {
+            let label = if media.is_some() {
+                format!(
+                    "播放进度 · {} / {}",
+                    display_time(track.position),
+                    display_time(track.duration)
+                )
+            } else {
+                "播放进度".to_owned()
+            };
+            let focus = self.target(Rect::new(start, 67, bar.w, 24), Action::Seek, label);
+            self.frame.targets.last_mut().unwrap().track = Some(bar);
+            focus
+        } else {
+            false
+        };
         let fg = self.color(focus, t.accent);
         self.frame
             .scene
             .fill(bar, if focus { t.secondary } else { t.track });
-        let fill =
-            (bar.w as f64 * track.position as f64 / track.duration.max(1) as f64).round() as i32;
+        let fill = if track.duration == 0 {
+            0
+        } else {
+            (bar.w as f64 * track.position as f64 / track.duration as f64).round() as i32
+        };
         self.frame
             .scene
             .fill(Rect::new(bar.x, bar.y, fill.min(bar.w), bar.h), fg);
         let pos = track.position;
         self.frame.scene.text(
             Rect::new(w - 70, 68, 50, 22),
-            format!("{:02}:{:02}", pos / 60, pos % 60),
+            if media.is_some_and(|m| m.anchor.is_none()) {
+                "--:--".to_owned()
+            } else {
+                display_time(pos)
+            },
             12,
             t.secondary,
             Align::Right,

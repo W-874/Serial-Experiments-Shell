@@ -78,7 +78,7 @@ def focus(s):
 
 
 def hotplug(s):
-    for scale, expected in [(1.25, 150), (2, 240), (1, 120)]:
+    for scale, expected in [(1.25, 150), (1.5, 180), (2, 240), (1, 120)]:
         s.swaymsg(f"output HEADLESS-1 scale {scale}")
         s.wait(lambda st: (st["outputs"][0]["bar"] or {}).get("scale120") == expected, f"scale {scale}")
         s.ses("open", "hub")
@@ -111,7 +111,7 @@ def hotplug(s):
     s.unplug()
     panel(s, None)
     assert "output-unavailable" in s.run(s.binary, "open", "network", "--output", "HEADLESS-2", success=False)
-    print("1x, 1.25x, 2x, per-output collection, cross-output close and hot-unplug OK")
+    print("1x, 1.25x, 1.5x, 2x, per-output collection, cross-output close and hot-unplug OK")
 
 
 def config(s):
@@ -225,10 +225,20 @@ def radios_and_levels(s):
 
 def no_compositor_feed(s):
     s.seat()
-    state = s.start("--fixed-time")
+    state = s.start("--fixed-time", "--read-only")
     output = state["outputs"][0]
     assert not state["niriListening"] and not state["timers"]["reconnect"]
     assert not output["hasTitle"] and output["workspaces"] == 0
+    assert state["services"]["mode"] == "readOnly"
+    for module in ("audio", "brightness"):
+        s.ses("open", module)
+        panel(s, module)
+        s.ses("close")
+        panel(s, None)
+    s.stop()
+    # Phase 1 used simulated devices even without --mock. Endpoint clicks
+    # must remain deterministic and unable to reach physical hardware.
+    s.start("--fixed-time", "--mock", config="[bar]\nleft=['launcher']")
     for module in ("audio", "brightness"):
         s.ses("open", module)
         panel(s, module)
@@ -414,7 +424,13 @@ def nested(s):
     s.wait(lambda st: st["outputs"][0]["activeWorkspace"] == second and
            not st["outputs"][0]["hasTitle"], "niri workspace switch")
     assert next(w["id"] for w in s.niri_msg("workspaces") if w["is_focused"]) == second
-    navigate(s, "niri")
+    # The niri feed is live but hosts no system services. Exercise the
+    # same switching sequence with service-unavailable panels as well.
+    for x, root in [(683,"clock"),(1085,"network"),(1038,"bluetooth")]:
+        s.click(x, 12)
+        panel(s, root)
+    s.key("Escape")
+    panel(s, None)
     s.click(53, 12)
     s.wait(lambda st: st["outputs"][0]["hasTitle"], "window title restoration")
     s.change("[bar]\nleft=[]")
@@ -427,10 +443,26 @@ def nested(s):
     # stays fixed. Only the nested compositor receives these niri commands.
     s.click(85, 12)
     s.wait(lambda st: st["outputs"][0]["activeWorkspace"] == second, "empty workspace")
+    nested_scale(s, live=True)
+    s.stop()
+    # This is still a real nested niri Wayland surface. --mock must use
+    # its own desktop state and must never connect to niri IPC.
+    s.start("--fixed-time", "--mock")
+    assert not s.ses("stats")["niriListening"]
+    navigate(s, "niri")
+    nested_scale(s, live=False)
+    assert next(w["id"] for w in s.niri_msg("workspaces") if w["is_focused"]) == second
+
+
+def nested_scale(s, live):
     s.swaymsg("seat seat0 cursor set 100 600")
     s.ses("open", "hub")
     panel(s, "clock", 300)
-    for scale, width, height in [(1.25, 720, 300), (2, 360, 358), (1, 720, 300)]:
+    for scale, width, height in [(1.25, 720, 300), (1.5, 720, 300), (2, 360, 358), (1, 720, 300)]:
+        if live:
+            # With neither a media player nor a notification provider, only
+            # the calendar is present. It must keep its logical size.
+            width, height = 360, 300
         units = round(120 * scale)
         s.run("niri", "msg", "output", "winit", "scale", str(scale))
         until(lambda: s.niri_msg("outputs")["winit"]["logical"]["scale"] == scale,
@@ -438,18 +470,19 @@ def nested(s):
         def ready(st):
             output = st["outputs"][0]
             view = output["panel"]
-            return (st["keyboardFocus"] and st["niri"] and view and output["bar"]
+            return (st["keyboardFocus"] and st["niri"] == live and view and output["bar"]
                     and output["bar"]["scale120"] == view["scale120"] == units
                     and view["y"] == 26 and view["width"] == width and view["height"] == height
                     and abs(output["width"] - (2 * view["x"] + width)) <= 1)
         s.wait(ready, "niri live panel resize")
-        grab(s, f"niri-{units}")
-        if units == 240:
+        if not live:
+            grab(s, f"niri-{units}")
+        if units == 240 and not live:
             s.key("End", *(["Page_Down"] * 7))
             grab(s, "niri-240-scroll")
     s.key("Escape")
     panel(s, None)
-    print("Nested niri keeps an open panel focused and centered across 1.25x, 2x and 1x")
+    print("Nested niri keeps an open panel focused and centered across 1.25x, 1.5x, 2x and 1x")
 
 
 if __name__ == "__main__":

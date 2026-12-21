@@ -23,6 +23,7 @@ fn run() -> Result<(), String> {
     let mut subject = None;
     let mut output = None;
     let mut mock = false;
+    let mut read_only = false;
     let mut fixed = false;
     let render = cmd == "render";
     let daemon = cmd == "daemon";
@@ -42,6 +43,7 @@ fn run() -> Result<(), String> {
             "--output" if render => opt.output = value()?,
             "--output" if matches!(cmd.as_str(), "open" | "toggle") => output = Some(value()?),
             "--mock" if daemon => mock = true,
+            "--read-only" if daemon => read_only = true,
             "--fixed-time" if daemon => fixed = true,
             "--no-icons" if render || daemon => opt.icons = false,
             s if matches!(cmd.as_str(), "render" | "open" | "toggle")
@@ -57,15 +59,17 @@ fn run() -> Result<(), String> {
         "daemon" => wayland::run(wayland::Options {
             config,
             mock,
+            read_only,
             fixed,
             icons: opt.icons,
         }),
-        "open" | "toggle" | "close" | "reload" | "stats" => {
+        "open" | "toggle" | "close" | "reload" | "stats" | "quit" => {
             let op = match cmd.as_str() {
                 "open" => Op::Open,
                 "toggle" => Op::Toggle,
                 "close" => Op::Close,
                 "reload" => Op::Reload,
+                "quit" => Op::Quit,
                 _ => Op::Stats,
             };
             let reply = ipc::send(Request::new(op, subject, output))?;
@@ -100,7 +104,7 @@ fn run() -> Result<(), String> {
         }
         "help" | "-h" | "--help" => {
             println!(
-                "SES · Serial Experiments Shell\n  ses daemon [--config FILE] [--mock] [--fixed-time] [--no-icons]\n  ses open|toggle PANEL [--output NAME]\n  ses close|reload|stats\n  ses render [SCENE|all|review] [--out PATH] [--config FILE] [--width N --height N --scale N --no-icons]\n  ses check-config [--config FILE]\n{}",
+                "SES · Serial Experiments Shell\n  ses daemon [--config FILE] [--mock] [--read-only] [--fixed-time] [--no-icons]\n  ses open|toggle PANEL [--output NAME]\n  ses close|reload|stats|quit\n  ses render [SCENE|all|review] [--out PATH] [--config FILE] [--width N --height N --scale N --no-icons]\n  ses check-config [--config FILE]\n{}",
                 preview::SCENES.join(", ")
             );
             Ok(())

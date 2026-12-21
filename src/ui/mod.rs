@@ -5,6 +5,7 @@ mod components;
 mod hub;
 mod interaction;
 mod menus;
+mod services;
 pub use interaction::Shell;
 
 use crate::{
@@ -23,6 +24,7 @@ pub enum Page {
     Device(usize),
     Pair(usize),
     Confirm(SessionAction),
+    RadioPower(Module),
     Message(String),
     Share(String),
     Notice(usize),
@@ -37,6 +39,8 @@ pub enum Action {
     Back,
     Close,
     Device(Command),
+    ConfirmDevice(Command, u64),
+    Approval(u64, bool),
     Wifi(usize),
     Submit(usize),
     Scan(Module),
@@ -155,6 +159,15 @@ pub struct Panel {
     scan: Option<std::time::Instant>,
 }
 impl Panel {
+    fn section(&self) -> Module {
+        std::iter::once(&self.location)
+            .chain(self.history.iter().rev())
+            .find_map(|location| match location.page {
+                Page::Main(module) => Some(module),
+                _ => None,
+            })
+            .unwrap_or(self.root)
+    }
     fn push(&mut self, page: Page) {
         self.history
             .push(std::mem::replace(&mut self.location, Location::new(page)));

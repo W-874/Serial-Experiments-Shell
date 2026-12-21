@@ -24,6 +24,7 @@ pub enum Op {
     Close,
     Reload,
     Stats,
+    Quit,
 }
 
 #[derive(Serialize, Deserialize, Debug)]

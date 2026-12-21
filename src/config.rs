@@ -260,9 +260,32 @@ impl Extension {
 pub struct Extensions {
     pub nearby: Extension,
 }
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+pub struct Services {
+    pub read_only: bool,
+    pub external_agents: bool,
+    pub network_agent: bool,
+    pub bluetooth_agent: bool,
+    pub volume_limit: u8,
+}
+
+impl Default for Services {
+    fn default() -> Self {
+        Self {
+            read_only: false,
+            external_agents: false,
+            network_agent: false,
+            bluetooth_agent: false,
+            volume_limit: 100,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct Config {
+    pub services: Services,
     pub theme: Theme,
     pub bar: Bar,
     pub control_center: ControlCenter,
@@ -339,6 +362,9 @@ impl Config {
         bar
     }
     fn validate(&self) -> Result<(), String> {
+        if !(1..=100).contains(&self.services.volume_limit) {
+            return Err("services.volumeLimit must be 1..100".into());
+        }
         let t = &self.theme;
         if t.radius != 0 {
             return Err("theme.radius must be 0 in SES-04".into());
@@ -461,6 +487,9 @@ mod tests {
             ("[theme]\niconFont=''", "iconFont"),
             ("[outputs.DP-1]\nheight=0", "DP-1"),
             ("[modules]\nblutooth=true", "blutooth"),
+            ("[services]\nvolumeLimit=0", "volumeLimit"),
+            ("[services]\nvolumeLimit=101", "volumeLimit"),
+            ("[services]\npassword='ignored'", "password"),
             ("[bar]\nheigth=8", "heigth"),
             ("[extensions.nearby]\nautoAccept=true", "autoAccept"),
         ] {

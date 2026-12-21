@@ -54,8 +54,8 @@ def proc_field(path, name):
 def sample(pid):
     """Reject runs if the no-helpers or single-thread invariant changes.
 
-    Then the process-tree totals equal the counters of the one task. A future
-    backend with workers must aggregate per-task counters across lifetimes.
+    The mock and niri-only matrix deliberately has no device workers.
+    scripts/phase2/native_bench.py measures the whole multithreaded process.
     """
     proc = Path("/proc") / str(pid)
     tasks = list((proc / "task").iterdir())
@@ -64,6 +64,10 @@ def sample(pid):
     stat = (proc / "schedstat").read_text().split()
     return dict(
         monotonicNs=time.monotonic_ns(),
+        bootNs=time.clock_gettime_ns(time.CLOCK_BOOTTIME),
+        rssKiB=proc_field(proc / "smaps_rollup", "Rss"),
+        hwmKiB=proc_field(proc / "status", "VmHWM"),
+        threads=len(tasks), processes=1,
         pssKiB=proc_field(proc / "smaps_rollup", "Pss"),
         cpuNs=int(stat[0]),
         voluntary=proc_field(proc / "status", "voluntary_ctxt_switches"),
@@ -131,6 +135,8 @@ def measure(args, session, number, case):
         assert (check["panel"] == "clock") == (case in ("playing", "paused"))
         assert check["playing"] == (case == "playing")
         assert check["niri"] == (case == "niri")
+        assert check["services"]["mode"] == ("readOnly" if case == "niri" else "mock")
+        assert check["services"]["subscriptions"] == 0
         assert check["timers"]["minute"] == (case != "empty")
         assert check["timers"]["progress"] == (case == "playing")
 
@@ -209,7 +215,9 @@ def niri_round(args, number):
         s.swaymsg("seat seat0 cursor set 100 600")
         s.nest_niri()
         s.spawn("foot", "--config=/dev/null", "--title=SES-Idle", "sleep", "infinity")
-        s.start()
+        # --mock must never connect to a real compositor IPC. Observe only
+        # the nested niri stream here. The live full bar gets its own matrix.
+        s.start("--read-only", config="[bar]\nright=[]")
         s.wait(lambda st: st["niri"] and st["outputs"][0]["hasTitle"], "live niri workspaces")
         measure(args, s, number, "niri")
 
@@ -234,6 +242,7 @@ def main():
         parser.error("invalid round or duration")
     root = args.out
     metadata = {
+        "phase": 2,
         "kernel": platform.release(), "arch": platform.machine(),
         "cpu": next(l.split(":")[1].strip() for l in Path("/proc/cpuinfo").read_text().splitlines()
                     if l.startswith("model name")),

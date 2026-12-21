@@ -1,6 +1,12 @@
 pub mod compositor;
 mod mock;
+mod model;
+mod native;
+pub use native::{Approval, Native};
+
+use crate::config::Module;
 pub use mock::Mock;
+pub use model::*;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Network {
@@ -89,6 +95,8 @@ pub struct Track {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct State {
+    /// Only the deterministic provider has no system observations.
+    pub system: Option<Box<System>>,
     pub wifi_on: bool,
     pub networks: Vec<Network>,
     pub connected: Option<usize>,
@@ -110,15 +118,68 @@ pub struct State {
     pub track: Option<Track>,
 }
 impl State {
+    /// Begin with no reported observations or usable command targets.
+    /// Only Ready data can supply device values to a view.
+    pub fn unobserved(read_only: bool) -> Self {
+        Self {
+            system: Some(Box::new(System {
+                read_only,
+                ..Default::default()
+            })),
+            wifi_on: false,
+            networks: vec![],
+            connected: None,
+            bluetooth_on: false,
+            devices: vec![],
+            volume: 0,
+            muted: false,
+            mic_on: false,
+            outputs: vec![],
+            output: usize::MAX,
+            apps: vec![],
+            brightness: 0,
+            night: false,
+            battery: None,
+            charging: false,
+            mode: PowerMode::Balanced,
+            notifications: vec![],
+            quiet: false,
+            track: None,
+        }
+    }
+    pub fn is_mock(&self) -> bool {
+        self.system.is_none()
+    }
+    pub fn ready(&self, module: Module) -> bool {
+        self.system.as_ref().is_none_or(|sys| {
+            Provider::of(module).is_none_or(|provider| sys.health(provider).status == Status::Ready)
+        })
+    }
+    pub fn read_only(&self) -> bool {
+        self.system.as_ref().is_some_and(|s| s.read_only)
+    }
+    pub fn has_output(&self) -> bool {
+        self.ready(Module::Audio) && self.outputs.get(self.output).is_some()
+    }
+    pub fn has_input(&self) -> bool {
+        self.system
+            .as_ref()
+            .is_none_or(|s| s.input.is_some_and(|i| i < s.inputs.len()))
+    }
     pub fn network(&self) -> Option<&Network> {
         self.connected
             .and_then(|i| self.networks.get(i))
             .filter(|_| self.wifi_on)
     }
     pub fn level(&self, slider: Slider) -> Option<u8> {
+        if let Some((pending, value)) = self.system.as_ref().and_then(|s| s.preview)
+            && slider == pending
+        {
+            return Some(value);
+        }
         match slider {
-            Slider::Volume => Some(self.volume),
-            Slider::Brightness => Some(self.brightness),
+            Slider::Volume => self.has_output().then_some(self.volume),
+            Slider::Brightness => self.ready(Module::Brightness).then_some(self.brightness),
             Slider::App(i) => self.apps.get(i).map(|a| a.1),
         }
     }
@@ -140,6 +201,11 @@ pub enum Command {
     Mute,
     Mic,
     SelectOutput(usize),
+    SelectInput(usize),
+    CyclePlayer,
+    Scan(Module),
+    Cancel(Module),
+    ConnectNew(usize),
     Night,
     Profile(PowerMode),
     Quiet,
@@ -154,6 +220,25 @@ pub enum Command {
 pub trait Backend {
     fn state(&self) -> &State;
     fn send(&mut self, command: Command) -> Result<(), &'static str>;
-    /// Advance a simulated clock only while a subscriber needs playback progress.
+    fn demand(&mut self, _demand: Demand) {}
+    fn approval(&self) -> Option<Approval<'_>> {
+        None
+    }
+    fn edit_approval(&mut self, _token: u64, _text: Option<&str>) {}
+    fn revoke_approval(&mut self) {}
+    fn answer(&mut self, _token: u64, _accept: bool) {}
+    fn drain(&mut self) -> bool {
+        false
+    }
+    fn deadline(&self) -> Option<std::time::Instant> {
+        None
+    }
+    fn expire(&mut self, _now: std::time::Instant) -> bool {
+        false
+    }
+    fn diagnostics(&self) -> serde_json::Value {
+        serde_json::json!({"mode":"mock", "subscriptions":0, "matches":0, "connections":0, "calls":0, "reconnects":0})
+    }
+    /// Update progress only while a subscriber needs it.
     fn advance(&mut self, seconds: u32);
 }

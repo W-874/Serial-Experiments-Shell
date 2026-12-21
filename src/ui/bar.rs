@@ -1,6 +1,6 @@
 use super::{Action, Frame, Shell, View};
 use crate::{
-    backend::{State, compositor::Desktop},
+    backend::{Provider, Slider, State, Status, compositor::Desktop},
     config::{Module, Module::*},
     layout::{Capabilities, Layout, Rect},
     render::{Align, Icon},
@@ -9,6 +9,15 @@ use crate::{
 pub(super) fn icon(module: Module, s: &State) -> Icon {
     match module {
         Launcher => Icon::Launcher,
+        Bluetooth if !s.ready(Bluetooth) => Icon::Bluetooth,
+        Network if !s.ready(Network) => Icon::Wifi,
+        Battery
+            if s.system
+                .as_ref()
+                .is_some_and(|sys| sys.battery.ac == Some(true)) =>
+        {
+            Icon::Bolt
+        }
         Bluetooth if !s.bluetooth_on => Icon::BluetoothOff,
         Bluetooth => Icon::Bluetooth,
         Network if !s.wifi_on => Icon::WifiOff,
@@ -36,7 +45,12 @@ impl Shell {
             workspaces: desktop.workspaces.len(),
             ..Default::default()
         };
-        if self.state().battery.is_none() {
+        if let Some(sys) = &self.state().system {
+            caps.unavailable.extend([Lock, Night, Notifications]);
+            if sys.health(Provider::Battery).status == Status::Unsupported {
+                caps.unavailable.insert(Battery);
+            }
+        } else if self.state().battery.is_none() {
             caps.unavailable.insert(Battery);
         }
         if self.nearby.is_none() {
@@ -127,11 +141,34 @@ impl Shell {
             let value = match m {
                 Network => s.network().map(|n| n.signal),
                 Battery => s.battery,
-                Audio => Some(s.volume),
-                Brightness => Some(s.brightness),
+                Audio => s.level(Slider::Volume),
+                Brightness => s.level(Slider::Brightness),
                 _ => None,
             };
+            let status = s
+                .system
+                .as_ref()
+                .and_then(|sys| Provider::of(m).map(|kind| sys.health(kind)));
             let hint = match m {
+                Power if !s.is_mock() => "会话操作尚未接入".to_owned(),
+                Launcher if !s.is_mock() => "启动器未配置".to_owned(),
+                _ if status.is_some_and(|h| h.status != Status::Ready || h.feedback.failed()) => {
+                    format!("{} · {}", m.label(), status.unwrap().label())
+                }
+                Audio if !s.has_output() => "没有音频输出".into(),
+                Network
+                    if s.system.as_ref().is_some_and(|sys| sys.wired) && s.network().is_none() =>
+                {
+                    "有线网络已连接".into()
+                }
+                Network if s.system.as_ref().is_some_and(|sys| !sys.wifi_available) => {
+                    "未发现无线网卡".into()
+                }
+                Battery if s.system.is_some() => format!(
+                    "{}% · {}",
+                    s.battery.unwrap_or_default(),
+                    s.system.as_ref().unwrap().battery.state.label()
+                ),
                 Network if s.network().is_some() => s.network().unwrap().name.clone(),
                 Audio if s.muted => format!("静音 · {}%", s.volume),
                 _ => value.map_or_else(|| m.label().into(), |n| format!("{} {n}%", m.label())),
@@ -145,6 +182,8 @@ impl Shell {
                 t.on_accent
             } else {
                 match m {
+                    Launcher | Power if !s.is_mock() => t.disabled,
+                    _ if !s.ready(m) || (m == Audio && !s.has_output()) => t.disabled,
                     Launcher | Battery => t.accent,
                     Bluetooth if s.bluetooth_on => t.accent,
                     Bluetooth | Network

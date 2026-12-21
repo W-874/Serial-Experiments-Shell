@@ -59,6 +59,7 @@ impl Default for Mock {
         })
         .collect();
         Self(State {
+            system: None,
             networks,
             wifi_on: true,
             connected: Some(0),

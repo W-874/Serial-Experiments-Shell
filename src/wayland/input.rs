@@ -110,6 +110,11 @@ impl KeyboardHandler for App {
             .is_some_and(|s| s.role == Role::Panel)
         {
             self.keyboard_focus = false;
+            if self.shell.approval().is_some() {
+                self.shell.reject_approval();
+                self.clear_input();
+                self.dirty = true;
+            }
         }
     }
     fn press_key(
@@ -118,9 +123,9 @@ impl KeyboardHandler for App {
         _: &QueueHandle<Self>,
         _: &WlKeyboard,
         _: u32,
-        event: KeyEvent,
+        mut event: KeyEvent,
     ) {
-        if !self.keyboard_focus {
+        if !self.keyboard_focus || self.shell.external_prompt() {
             return;
         }
         let Some(panel) = &self.shell.panel else {
@@ -129,6 +134,28 @@ impl KeyboardHandler for App {
         let Some(index) = self.screens.iter().position(|s| s.name == panel.output) else {
             return;
         };
+        let token = self.shell.approval().map(|a| (a.token, a.editable));
+        if let Some((id, true)) = token
+            && !matches!(
+                event.keysym,
+                Keysym::Escape
+                    | Keysym::Tab
+                    | Keysym::ISO_Left_Tab
+                    | Keysym::Return
+                    | Keysym::KP_Enter
+                    | Keysym::BackSpace
+                    | Keysym::Delete
+            )
+            && event.utf8.as_ref().is_some_and(|text| !text.is_empty())
+        {
+            let text = zeroize::Zeroizing::new(std::mem::take(&mut event.utf8).unwrap());
+            if self.view(index, Role::Panel).is_some() && !text.chars().any(char::is_control) {
+                self.clear_input();
+                self.shell.edit_approval(id, Some(text.as_str()));
+                self.dirty = true;
+            }
+            return;
+        }
         let key = match event.keysym {
             Keysym::Escape => Key::Escape,
             Keysym::Tab => Key::Next,
@@ -155,6 +182,12 @@ impl KeyboardHandler for App {
         if let Some(frame) = self.view(index, Role::Panel) {
             self.clear_input();
             self.shell.key(&frame, key, Instant::now());
+            if token.is_some()
+                && self.shell.approval().is_none()
+                && let Some(layer) = self.screens[index].panel.as_mut()
+            {
+                layer.stale_targets = true;
+            }
             self.dirty = true;
         }
     }
@@ -209,8 +242,10 @@ impl App {
                 self.shell.command(Command::Mute)
             }
             0x111 => match action {
-                Action::Entry(Module::Network) => self.shell.command(Command::Wifi),
-                Action::Entry(Module::Bluetooth) => self.shell.command(Command::Bluetooth),
+                Action::Entry(Module::Network) => self.shell.radio_power(output, Module::Network),
+                Action::Entry(Module::Bluetooth) => {
+                    self.shell.radio_power(output, Module::Bluetooth)
+                }
                 Action::Wifi(i) if self.shell.state().networks.get(*i).is_some_and(|n| n.saved) => {
                     self.shell.activate(
                         output,
@@ -226,7 +261,8 @@ impl App {
                     self.shell.close();
                     if let Some(mock) = &mut self.mock {
                         let _ = mock.focus(output, id);
-                    } else if let Some(niri) = &mut self.niri
+                    } else if !self.shell.state().read_only()
+                        && let Some(niri) = &mut self.niri
                         && let Err(e) = niri.focus(output, id)
                     {
                         eprintln!("ses: niri focus: {e}");
@@ -258,7 +294,8 @@ impl App {
                 Action::Adjust(_) if target.track.is_some_and(|r| x > (r.x + r.w) as f64) => {
                     return;
                 }
-                Action::Hint => self.shell.close(),
+                Action::Hint if self.shell.state().is_mock() => self.shell.close(),
+                Action::Hint => return,
                 _ => {
                     let value = target.value(x);
                     if value.is_some() {
@@ -359,6 +396,12 @@ impl PointerHandler for App {
                 Press { button, .. } => {
                     if let Some(t) = target {
                         self.clicked(&name, t, x, button);
+                        if matches!(t.action, Action::Approval(..))
+                            && self.shell.approval().is_none()
+                            && let Some(layer) = self.screens[index].panel.as_mut()
+                        {
+                            layer.stale_targets = true;
+                        }
                     } else if role == Role::Bar {
                         self.shell.close();
                         self.clear_input();

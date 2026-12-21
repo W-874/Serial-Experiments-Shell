@@ -220,11 +220,16 @@ impl View<'_> {
             Leading::Icon(_) if slider == Slider::Brightness => "亮度",
             Leading::Icon(_) => "音量",
         };
-        let focused = self.target(
-            Rect::new(0, y - 20, w, 41),
-            Action::Adjust(slider),
-            format!("{name} {value}%"),
-        );
+        let enabled = !s.read_only()
+            && s.level(slider).is_some()
+            && (slider != Slider::Brightness
+                || s.system.as_ref().is_none_or(|sys| sys.backlight.writable));
+        let focused = enabled
+            && self.target(
+                Rect::new(0, y - 20, w, 41),
+                Action::Adjust(slider),
+                format!("{name} {value}%"),
+            );
         let accent = self.color(focused, t.accent);
         let fg = self.color(focused, t.foreground);
         let dim = self.color(focused, t.secondary);
@@ -250,7 +255,9 @@ impl View<'_> {
         };
         let count = ((w - x - 65) / 8).clamp(1, max_segments);
         let track = Rect::new(x, y - 5, count * 8 - 2, 10);
-        self.frame.targets.last_mut().unwrap().track = Some(track);
+        if enabled {
+            self.frame.targets.last_mut().unwrap().track = Some(track);
+        }
         let filled = (i32::from(value) * count + 50) / 100;
         for i in 0..count {
             let color = if i < filled && !muted {

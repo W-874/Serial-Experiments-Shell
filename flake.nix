@@ -1,5 +1,5 @@
 {
-  description = "Serial Experiments Shell — Phase 1";
+  description = "Serial Experiments Shell — Phase 2";
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
   outputs = { self, nixpkgs, ... }:
@@ -13,13 +13,17 @@
           base = with pkgs; [ rustc cargo rustfmt clippy pkg-config ];
           shell = packages: pkgs.mkShell {
             packages = base ++ packages;
-            buildInputs = [ pkgs.libxkbcommon ];
+            buildInputs = [ pkgs.libxkbcommon pkgs.dbus pkgs.libpulseaudio ];
           };
         in {
           default = shell [ ];
-          test = shell (with pkgs; [
-            (python3.withPackages (p: [ p.pillow ])) sway-unwrapped swaybg wtype foot grim niri wayland-utils
-          ]);
+          test = (shell (with pkgs; [
+            (python3.withPackages (p: [ p.pillow p.dbus-next ]))
+            sway-unwrapped swaybg wtype foot grim niri wayland-utils
+            dbus pulseaudio time mpv
+          ])).overrideAttrs (_: {
+            SES_TEST_MPRIS_PLUGIN = "${pkgs.mpvScripts.mpris}/share/mpv/scripts/mpris.so";
+          });
         });
       checks = perSystem (system: { inherit (self.packages.${system}) default; });
       packages = perSystem (system:
@@ -38,11 +42,11 @@
             };
             cargoLock.lockFile = ./Cargo.lock;
             nativeBuildInputs = [ pkgs.pkg-config ];
-            buildInputs = [ pkgs.libxkbcommon ];
+            buildInputs = [ pkgs.libxkbcommon pkgs.dbus pkgs.libpulseaudio ];
             # Font-dependent tests run explicitly on the developer's system.
             # Neither the pure build nor the installed package selects fonts.
             cargoTestFlags = [
-              "--workspace" "--lib" "--test" "interaction" "--test" "modules" "--test" "public_components" "--test" "resources"
+              "--workspace" "--lib" "--test" "interaction" "--test" "modules" "--test" "public_components" "--test" "resources" "--test" "services"
             ];
           };
         });

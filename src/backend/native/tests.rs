@@ -1,0 +1,189 @@
+//! Exercise the UI side of the boundary with in-memory channels only. Tests
+//! never construct a live driver or allow a command through to a device.
+use super::*;
+use smithay_client_toolkit::reexports::calloop::ping::make_ping;
+
+fn isolated(kind: Provider, read_only: bool) -> (Native, mpsc::Receiver<Request>) {
+    let (ping, _source) = make_ping().unwrap();
+    let mut native = Native::new(ping, read_only);
+    let mut receive = None;
+    let endpoints = Provider::ALL.map(|provider| {
+        let (plan, _) = watch::channel(None);
+        let (commands, requests) = mpsc::channel(8);
+        if provider == kind {
+            receive = Some(requests);
+        }
+        supervisor::Endpoint { plan, commands }
+    });
+    native.driver = Some(Driver {
+        endpoints,
+        counts: Arc::default(),
+        art: watch::channel(None).0,
+    });
+    let mut demand = Demand::default();
+    demand.request(kind.module(), true);
+    demand.services.volume_limit = 62;
+    native.demand(demand);
+    (native, receive.unwrap())
+}
+
+fn publisher(native: &Native) -> Publisher<AudioSnapshot> {
+    let kind = Provider::Audio;
+    let epoch = native.inbox.lock().epochs[kind as usize];
+    Publisher::new(native.inbox.clone(), kind, epoch, Snapshot::Audio)
+}
+
+fn audio(level: u8) -> AudioSnapshot {
+    AudioSnapshot {
+        volume: level,
+        output: Some(0),
+        outputs: vec!["private-marker".into()],
+        ..AudioSnapshot::default()
+    }
+}
+
+#[test]
+fn only_current_demand_can_publish_and_disabled_data_is_retired() {
+    let (mut native, _) = isolated(Provider::Audio, false);
+    assert_eq!(
+        native.system().health(Provider::Audio).status,
+        Status::Loading
+    );
+    assert_eq!(native.state().level(Slider::Volume), None);
+    let old = publisher(&native);
+    let mut new = native.demand.clone();
+    new.services.read_only = true;
+    native.demand(new);
+    let current = publisher(&native);
+    for level in 10..=48 {
+        current.publish(2, Status::Ready, audio(level), Feedback::Idle);
+    }
+    old.publish(1, Status::Ready, audio(99), Feedback::Idle);
+    assert!(native.drain());
+    assert_eq!(native.state().level(Slider::Volume), Some(48));
+    assert!(!native.drain());
+    assert!(!native.diagnostics().to_string().contains("private-marker"));
+    native.demand(Demand::default());
+    assert!(native.driver.is_none());
+    current.publish(2, Status::Ready, audio(40), Feedback::Idle);
+    assert!(!native.drain());
+    assert!(native.state.outputs.is_empty());
+    assert_eq!(
+        native.system().health(Provider::Audio).status,
+        Status::Disabled
+    );
+    assert_eq!(native.diagnostics()["subscriptions"], 0);
+}
+
+#[test]
+fn coalescing_keeps_last_value_and_never_retargets_after_hotplug() {
+    let (mut native, mut requests) = isolated(Provider::Audio, false);
+    let publish = publisher(&native);
+    publish.publish(10, Status::Ready, audio(32), Feedback::Idle);
+    native.drain();
+    let at = Instant::now() + Duration::from_secs(1);
+    native.next_level = at;
+    for level in 30..99 {
+        native.send(Command::Set(Slider::Volume, level)).unwrap();
+    }
+    assert_eq!(native.state().level(Slider::Volume), Some(62));
+    assert!(requests.try_recv().is_err());
+    native.expire(at);
+    assert_eq!(
+        requests.try_recv().unwrap(),
+        Request {
+            command: Command::Set(Slider::Volume, 62),
+            revision: 10
+        }
+    );
+    assert!(requests.try_recv().is_err());
+    native.next_level = at;
+    native.send(Command::Set(Slider::Volume, 50)).unwrap();
+    publish.publish(11, Status::Ready, audio(28), Feedback::Idle);
+    native.drain();
+    native.expire(at);
+    assert!(requests.try_recv().is_err());
+    assert_eq!(native.state().level(Slider::Volume), Some(28));
+    assert!(native.deadline().is_none());
+}
+
+#[test]
+fn read_only_override_and_agent_gates_precede_queueing() {
+    let (mut native, mut requests) = isolated(Provider::Network, true);
+    let mut demand = native.demand.clone();
+    demand.services.read_only = false;
+    demand.services.external_agents = true;
+    native.demand(demand);
+    native.system_mut().health[Provider::Network as usize].status = Status::Ready;
+    assert!(native.state.read_only() && !native.system().external_agents);
+    for cmd in [
+        Command::Wifi,
+        Command::Scan(Module::Network),
+        Command::Connect(0),
+        Command::ConnectNew(0),
+    ] {
+        assert_eq!(native.send(cmd), Err("只读模式"));
+    }
+    assert!(requests.try_recv().is_err());
+    let (mut native, mut requests) = isolated(Provider::Network, false);
+    native.system_mut().health[Provider::Network as usize].status = Status::Ready;
+    assert!(native.send(Command::ConnectNew(0)).is_err());
+    assert!(native.send(Command::Disconnect).is_err());
+    assert!(requests.try_recv().is_err());
+}
+
+#[test]
+fn failed_level_change_restores_actual_value_and_disarms_deadline() {
+    let (mut native, mut requests) = isolated(Provider::Audio, false);
+    let tx = publisher(&native);
+    tx.publish(1, Status::Ready, audio(42), Feedback::Idle);
+    native.drain();
+    native.send(Command::Set(Slider::Volume, 33)).unwrap();
+    assert!(requests.try_recv().is_ok());
+    assert_eq!(native.state.level(Slider::Volume), Some(33));
+    tx.publish(1, Status::Ready, audio(42), Feedback::Denied);
+    native.drain();
+    assert_eq!(native.state.level(Slider::Volume), Some(42));
+    assert!(native.deadline().is_none());
+}
+
+#[test]
+fn demand_is_a_union_of_all_consumers() {
+    let mut demand = Demand::default();
+    demand.request(Module::Mic, false);
+    demand.request(Module::Audio, true);
+    demand.request(Module::Audio, false);
+    demand.request(Module::Mic, false);
+    demand.request(Module::Clock, false);
+    assert_eq!(demand.modules[Provider::Audio as usize], Some(true));
+    assert_eq!(demand.modules.iter().flatten().count(), 1);
+}
+
+#[test]
+fn stale_art_cannot_overwrite_current_owner_or_survive_close() {
+    let (mut native, _) = isolated(Provider::Media, false);
+    let item = |n| Update {
+        health: Health {
+            status: Status::Ready,
+            feedback: Feedback::Idle,
+            revision: n,
+        },
+        data: Snapshot::Media(MediaSnapshot {
+            art: Some("/private-marker".into()),
+            ..Default::default()
+        }),
+    };
+    native.apply(Provider::Media, item(1));
+    let id = native.cover;
+    native.apply(Provider::Media, item(2));
+    let pixels = Artwork(Arc::new(tiny_skia::Pixmap::new(1, 1).unwrap()));
+    native.inbox.lock().artwork = Some((id, pixels.clone()));
+    assert!(!native.drain());
+    assert!(native.system().artwork.is_none());
+    native.inbox.lock().artwork = Some((native.cover, pixels));
+    assert!(native.drain());
+    assert!(native.system().artwork.is_some());
+    assert!(!native.diagnostics().to_string().contains("private-marker"));
+    native.demand(Demand::default());
+    assert!(native.system().artwork.is_none());
+}

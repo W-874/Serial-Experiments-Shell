@@ -41,6 +41,9 @@ def validate_run(r, points, duration):
     peak = 0
     for a, b in zip(points, points[1:]):
         delta = b["monotonicNs"] - a["monotonicNs"]
+        if "bootNs" in a:
+            require(0 < delta <= 2 * SECOND and abs((b["bootNs"] - a["bootNs"]) - delta) < SECOND,
+                    f"{key} sampling gap or suspended")
         require(delta > 0 and all(b[k] >= a[k] for k in ("cpuNs", "voluntary", "involuntary")),
                 f"{key} counters must be monotonic")
         peak = max(peak, 100 * (b["cpuNs"] - a["cpuNs"]) / delta)
@@ -159,7 +162,12 @@ def table(header, rows, *, last=False):
 def report(meta, runs, cycles, starts, helpers):
     flags = meta["flags"]
     count, duration = len({r["round"] for r in runs}), int(flags["duration"])
-    print("# Phase 1 测量明细\n")
+    if meta.get("phase") == 2:
+        print("# Phase 2 模拟后端与单独 niri 事件流\n")
+        print("除 niri 外均显式使用 --mock。niri 只读场景的右栏为空，禁用设备需求，单独验证合成器事件流。"
+              "原版 niri 右栏还有模拟设备，两者不能直接比较。真实全功能 Bar 另测。\n")
+    else:
+        print("# Phase 1 测量明细\n")
     if count < 3:
         print("**单轮记录**。采样已停止，未满足设计文档 §09 的三轮门槛。仅汇总第一轮完整窗口。\n")
     print(f'测量自 {meta["start"]} 开始。构建对应提交 `{meta["revision"][:12]}`。'

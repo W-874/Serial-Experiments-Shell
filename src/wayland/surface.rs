@@ -180,10 +180,12 @@ pub(super) struct Surface {
     pub scale: u32,
     pub frame_pending: bool,
     pub queued: bool,
+    pub stale_targets: bool,
     viewport: Option<WpViewport>,
     fractional: Option<WpFractionalScaleV1>,
     buffers: Option<Buffers>,
     cutout: Option<Rect>,
+    keyboard: bool,
 }
 
 impl Surface {
@@ -228,8 +230,10 @@ impl Surface {
             fractional,
             frame_pending: false,
             queued: false,
+            stale_targets: false,
             buffers: None,
             cutout: None,
+            keyboard: role == Role::Panel,
         };
         result.layer.set_anchor(if role == Role::Bar {
             Anchor::TOP | Anchor::LEFT | Anchor::RIGHT
@@ -252,6 +256,19 @@ impl Surface {
         result.layer.commit();
         Ok(result)
     }
+    /// An external system agent needs normal keyboard and pointer routing.
+    pub fn keyboard(&mut self, enabled: bool) {
+        if self.keyboard != enabled {
+            self.keyboard = enabled;
+            self.layer.set_keyboard_interactivity(if enabled {
+                KeyboardInteractivity::Exclusive
+            } else {
+                KeyboardInteractivity::None
+            });
+            self.layer.commit();
+        }
+    }
+
     pub fn surface(&self) -> &WlSurface {
         self.layer.wl_surface()
     }
@@ -324,6 +341,7 @@ impl Surface {
         if damage.is_some() || moved {
             self.layer.commit();
         }
+        self.stale_targets = false;
         Ok(damage)
     }
     pub fn outside(

@@ -4,7 +4,7 @@ use super::{
     components::{Leading, ROW, Row, device_icon},
 };
 use crate::{
-    backend::{Command as Cmd, PowerMode, SessionAction, Slider, State},
+    backend::{Command as Cmd, PowerMode, Provider, SessionAction, Slider, State, Status},
     config::{Module, Module::*},
     layout::{Collection, Layout, Rect},
     render::{Align, Icon},
@@ -24,89 +24,97 @@ impl Shell {
         v.back_to_controls =
             p.root == Controls && matches!(p.location.page, Page::Main(m) if m != Controls);
         let s = self.state();
-        let h = match &p.location.page {
-            Page::Main(Clock) => v.hub(self, p, width),
-            Page::Main(Network) => v.network(s, p),
-            Page::Main(Bluetooth) => v.bluetooth(s, p),
-            Page::Main(Controls) => v.controls(self, &layout.collection),
-            Page::Main(Audio) => v.audio(s),
-            Page::Main(Brightness) => {
-                v.slider(29, Slider::Brightness, Leading::Icon(Icon::Sun), s);
-                if self.cfg.enabled(Night) {
-                    v.row(
-                        77,
-                        Row::new(Icon::Moon, Night.label(), Action::Device(Cmd::Night))
-                            .detail(if s.night { "开启" } else { "关闭" })
-                            .active(s.night),
+        let h = if let Some(height) = v.services(self, p) {
+            height
+        } else {
+            match &p.location.page {
+                Page::Main(Clock) => v.hub(self, p, width),
+                Page::Main(Network) => v.network(s, p),
+                Page::Main(Bluetooth) => v.bluetooth(s, p),
+                Page::Main(Controls) => v.controls(self, &layout.collection),
+                Page::Main(Audio) => v.audio(s),
+                Page::Main(Brightness) => {
+                    v.slider(29, Slider::Brightness, Leading::Icon(Icon::Sun), s);
+                    if self.cfg.enabled(Night) {
+                        v.row(
+                            77,
+                            Row::new(Icon::Moon, Night.label(), Action::Device(Cmd::Night))
+                                .detail(if s.night { "开启" } else { "关闭" })
+                                .active(s.night),
+                        );
+                        110
+                    } else {
+                        58
+                    }
+                }
+                Page::Main(Battery) => v.battery(s),
+                Page::Main(Power) if !s.is_mock() => {
+                    v.message(28, "会话操作尚未接入");
+                    56
+                }
+                Page::Main(Power) => v.power(self),
+                Page::Main(Nearby) => v.extension(self, p),
+                Page::Network(i) => v.network_details(s, *i),
+                Page::Credentials(i) => {
+                    v.back_heading(&s.networks.get(*i)?.name);
+                    v.message(67, "模拟口令 · 请勿输入真实密码");
+                    v.message(101, &"•".repeat(p.typed));
+                    if let Some(err) = p.error {
+                        v.message(132, err);
+                    }
+                    v.choice(170, Action::Submit(*i), "连接", false);
+                    198
+                }
+                Page::Device(i) => v.device_details(s, *i),
+                Page::Pair(i) => {
+                    v.back_heading(&s.devices.get(*i)?.name);
+                    v.message(68, "模拟配对 · 确认两端数字一致");
+                    v.message(100, "874 021");
+                    v.choice(140, Action::Device(Cmd::Pair(*i)), "配对", false);
+                    168
+                }
+                Page::BatteryInfo => {
+                    v.back_heading("电池");
+                    v.message(68, &format!("当前电量   {}%", s.battery?));
+                    v.message(102, &format!("性能模式   {}", s.mode.label()));
+                    132
+                }
+                Page::Confirm(a) => {
+                    v.back_heading(a.label());
+                    v.message(67, "仅模拟 · 不会执行系统操作");
+                    v.choice(
+                        112,
+                        Action::Device(Cmd::Session(*a)),
+                        &format!("确认{}", a.label()),
+                        true,
                     );
-                    110
-                } else {
-                    58
+                    142
                 }
-            }
-            Page::Main(Battery) => v.battery(s),
-            Page::Main(Power) => v.power(self),
-            Page::Main(Nearby) => v.extension(self, p),
-            Page::Network(i) => v.network_details(s, *i),
-            Page::Credentials(i) => {
-                v.back_heading(&s.networks.get(*i)?.name);
-                v.message(67, "模拟口令 · 请勿输入真实密码");
-                v.message(101, &"•".repeat(p.typed));
-                if let Some(err) = p.error {
-                    v.message(132, err);
+                Page::Share(name) => {
+                    v.heading("附近分享", None, None);
+                    v.message(68, name);
+                    v.choice(110, Action::Back, "取消", false);
+                    v.choice(152, Action::ShareConfirm, "模拟选择 · 不传输文件", false);
+                    182
                 }
-                v.choice(170, Action::Submit(*i), "连接", false);
-                198
-            }
-            Page::Device(i) => v.device_details(s, *i),
-            Page::Pair(i) => {
-                v.back_heading(&s.devices.get(*i)?.name);
-                v.message(68, "模拟配对 · 确认两端数字一致");
-                v.message(100, "874 021");
-                v.choice(140, Action::Device(Cmd::Pair(*i)), "配对", false);
-                168
-            }
-            Page::BatteryInfo => {
-                v.back_heading("电池");
-                v.message(68, &format!("当前电量   {}%", s.battery?));
-                v.message(102, &format!("性能模式   {}", s.mode.label()));
-                132
-            }
-            Page::Confirm(a) => {
-                v.back_heading(a.label());
-                v.message(67, "仅模拟 · 不会执行系统操作");
-                v.choice(
-                    112,
-                    Action::Device(Cmd::Session(*a)),
-                    &format!("确认{}", a.label()),
-                    true,
-                );
-                142
-            }
-            Page::Share(name) => {
-                v.heading("附近分享", None, None);
-                v.message(68, name);
-                v.choice(110, Action::Back, "取消", false);
-                v.choice(152, Action::ShareConfirm, "模拟选择 · 不传输文件", false);
-                182
-            }
-            Page::Notice(i) => {
-                let n = s.notifications.get(*i)?;
-                v.back_heading(&n.app);
-                v.message(66, &n.message);
-                v.choice(110, Action::Device(Cmd::Dismiss(*i)), "移除", false);
-                138
-            }
-            Page::Message(text) => {
-                v.message(28, text);
-                if p.history.is_empty() {
-                    v.choice(70, Action::Close, "关闭", false);
-                } else {
-                    v.choice(70, Action::Back, "返回", false);
+                Page::Notice(i) => {
+                    let n = s.notifications.get(*i)?;
+                    v.back_heading(&n.app);
+                    v.message(66, &n.message);
+                    v.choice(110, Action::Device(Cmd::Dismiss(*i)), "移除", false);
+                    138
                 }
-                98
+                Page::Message(text) => {
+                    v.message(28, text);
+                    if p.history.is_empty() {
+                        v.choice(70, Action::Close, "关闭", false);
+                    } else {
+                        v.choice(70, Action::Back, "返回", false);
+                    }
+                    98
+                }
+                _ => return None,
             }
-            _ => return None,
         };
         v.frame.scene.h = h;
         if v.back_to_controls
@@ -377,7 +385,40 @@ impl View<'_> {
         let mut y = 0;
         for &m in &collection.automatic {
             let cy = y + 23;
+            let condition = s
+                .system
+                .as_ref()
+                .and_then(|sys| Provider::of(m).map(|provider| sys.health(provider)));
+            let missing =
+                condition.is_some_and(|h| h.status != Status::Ready || h.feedback.failed());
+            if missing || (m == Audio && !s.has_output()) || (m == Mic && !s.has_input()) {
+                let note = condition
+                    .filter(|_| missing)
+                    .map_or("无设备", |health| health.label());
+                let row = Row::new(icon(m, s), m.label(), toggle(m)).detail(note);
+                self.row_with_height(cy, 41, if m == Mic { row.disabled() } else { row });
+                y += 41;
+                continue;
+            }
             match m {
+                Audio | Brightness if s.read_only() => {
+                    let slider = if m == Audio {
+                        Slider::Volume
+                    } else {
+                        Slider::Brightness
+                    };
+                    let level = s.level(slider).map(|v| format!("{v}%")).unwrap_or_default();
+                    self.row_with_height(
+                        cy,
+                        41,
+                        Row::new(icon(m, s), m.label(), toggle(m)).detail(level),
+                    );
+                }
+                Mic if s.read_only() => self.row_with_height(
+                    cy,
+                    41,
+                    Row::new(icon(m, s), m.label(), toggle(m)).disabled(),
+                ),
                 Bluetooth => {
                     let device = s.devices.iter().find(|d| d.connected);
                     let title = device.map_or(m.label(), |d| &d.name);
@@ -401,7 +442,13 @@ impl View<'_> {
                 Brightness => self.slider(cy, Slider::Brightness, Leading::Icon(Icon::Sun), s),
                 Network => {
                     let title = s.network().map_or(m.label(), |n| &n.name);
-                    let detail = if s.wifi_on {
+                    let detail = if s.system.as_ref().is_some_and(|sys| sys.wired)
+                        && s.network().is_none()
+                    {
+                        "有线网络".to_owned()
+                    } else if s.system.as_ref().is_some_and(|sys| !sys.wifi_available) {
+                        "无无线网卡".to_owned()
+                    } else if s.wifi_on {
                         s.network()
                             .map(|n| format!("{}%", n.signal))
                             .unwrap_or_default()
@@ -450,18 +497,21 @@ impl View<'_> {
             for (i, &m) in row.iter().enumerate() {
                 let x = i as i32 * w / row.len() as i32;
                 let cell = Rect::new(x, y, (i + 1) as i32 * w / row.len() as i32 - x, row_h);
-                let focused = self.target(cell, toggle(m), m.label());
+                let enabled = m != Mic || !s.read_only() && s.has_input();
+                let focused = enabled && self.target(cell, toggle(m), m.label());
                 let on = match m {
                     Mic => s.mic_on,
                     Night => s.night,
                     Bluetooth => s.bluetooth_on,
                     Network => s.wifi_on,
-                    Audio => !s.muted,
+                    Audio => s.has_output() && !s.muted,
                     _ => false,
                 };
                 let fg = self.color(
                     focused,
-                    if on {
+                    if !enabled || !s.ready(m) {
+                        self.theme.disabled
+                    } else if on {
                         self.theme.accent
                     } else {
                         self.theme.foreground

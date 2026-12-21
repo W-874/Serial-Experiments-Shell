@@ -2,8 +2,11 @@
 //! are logical pixels until rasterization. No dimensions depend on icon advance.
 mod icon;
 mod text;
-use crate::config::{Color, Theme};
 use crate::layout::Rect;
+use crate::{
+    backend::Artwork,
+    config::{Color, Theme},
+};
 pub use icon::Icon;
 use tiny_skia::{FilterQuality, Paint, Pixmap, PixmapPaint, Transform};
 
@@ -17,7 +20,7 @@ pub enum Align {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Shape {
     Fill,
-    Cover,
+    Cover(Option<Artwork>),
     Text(String, u8, Align),
     Icon(Icon, u8),
 }
@@ -54,11 +57,11 @@ impl Scene {
             });
         }
     }
-    pub(crate) fn cover(&mut self, rect: Rect) {
+    pub(crate) fn cover(&mut self, rect: Rect, pixels: Option<Artwork>) {
         self.ops.push(Primitive {
             rect,
             color: self.background,
-            shape: Shape::Cover,
+            shape: Shape::Cover(pixels),
         });
     }
     pub fn text(
@@ -144,7 +147,7 @@ pub fn scale_rect(rect: Rect, scale: f32) -> Rect {
     )
 }
 
-/// A local, user-selected PNG is the only source of cover art.
+/// Optional local theme fallback, used when there is no MPRIS artwork.
 /// Keep the input and decoded dimensions bounded before allocating pixels.
 pub fn load_cover(theme: &Theme) -> Result<Option<Pixmap>, String> {
     let Some(path) = &theme.media_cover else {
@@ -224,8 +227,12 @@ impl Renderer {
                         image.fill_rect(rect, &paint, Transform::identity(), None);
                     }
                 }
-                Shape::Cover => {
-                    if let Some(cover) = &self.cover {
+                Shape::Cover(art) => {
+                    if let Some(cover) = art
+                        .as_ref()
+                        .map(|image| image.0.as_ref())
+                        .or(self.cover.as_ref())
+                    {
                         let (w, h) = (cover.width() as f32, cover.height() as f32);
                         let factor = (r.w as f32 / w).min(r.h as f32 / h);
                         let x = r.x as f32 + (r.w as f32 - w * factor) * 0.5;
