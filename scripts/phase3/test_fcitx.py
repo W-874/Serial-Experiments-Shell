@@ -119,6 +119,9 @@ def exercise(s, fcitx, shots, nested, stack):
                       (st.get("launcher") or {}).get("count") == count, f"{count} matches")
 
     matches(5)
+    # Keyboard focus and the text-input-v3 context reach different clients.
+    # Fcitx ignores a switch while it has no focused input context (state 0).
+    until(lambda: control() in ("1", "2"), message="Fcitx focus on private launcher")
     control("-s", "rime")
     until(lambda: control("-n") == "rime", message="private input method")
     control("-o")
