@@ -148,7 +148,7 @@ impl Item {
             return None;
         }
         let attention = status == "NeedsAttention";
-        let icon_name = crate::icons::theme_name(if attention && !attention_name.is_empty() {
+        let icon_name = crate::icons::tray_name(if attention && !attention_name.is_empty() {
             attention_name
         } else {
             name
@@ -161,10 +161,15 @@ impl Item {
             icon
         }
         .and_then(Icon::decode);
-        let title = [title, tooltip, id, &icon_name]
-            .into_iter()
-            .map(label)
-            .find(|s| !s.is_empty());
+        let title = [
+            title,
+            tooltip,
+            id,
+            crate::icons::theme_name(&icon_name).unwrap_or_default(),
+        ]
+        .into_iter()
+        .map(label)
+        .find(|s| !s.is_empty());
         if title.is_none() && icon.is_none() && status.is_empty() && menu.is_none() {
             return None;
         }

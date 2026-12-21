@@ -37,6 +37,7 @@ wayland-client = "0.31.14"
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 tiny-skia = "0.12"
+resvg = { version = "0.51", default-features = false }
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
 unicode-segmentation = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

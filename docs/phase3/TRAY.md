@@ -40,8 +40,10 @@ SES 在会话总线上先查找 [KDE Watcher](https://github.com/KDE/kstatusnoti
 
 - 最多跟踪 64 项，每层检查前 128 个菜单节点，最多展开 8 层。标题和标签使用纯文本，诊断输出只列出状态、数量和导航标记。
 - 优先使用应用提供的[网络字节序 ARGB32 位图](https://specifications.freedesktop.org/status-notifier-item/latest/icon-pixmap.html)。每组检查前 16 张，接受边长不超过 256 像素、字节数一致的图片。每项最多保留一张 64 × 64 以内的缩略图。
-- 缺少位图时，在后台按名称查找 [hicolor 和无主题图标](https://specifications.freedesktop.org/icon-theme/latest/)。支持常用尺寸下的 `apps`、`status`、`actions`、`devices` 和 `pixmaps` 中的 PNG。文件上限 1 MiB，源图边长上限 512 像素。找不到或仅有 SVG 时显示标题首字符。
-- 不读取应用通过托盘传入的绝对路径或自定义主题路径，不访问网络。托盘同时最多进行一次本地图标查找。折叠时只为 Bar 限额内的项目查找名称。缓存不持有像素的强引用，查询失败后 15 秒内不重复查找。
+- 缺少位图时，在后台按名称查找 [XDG 图标主题](https://specifications.freedesktop.org/icon-theme/latest/)。优先读取 GTK 4 / 3 的 `gtk-icon-theme-name`，未设置时从 Adwaita 开始。依次检查继承的主题、hicolor 和无主题图标，支持 `index.theme` 的普通及缩放目录、无索引的常用目录、`~/.icons`、XDG 的 `icons` 与 `pixmaps`。应用与图标共享最多 64 个 XDG 根目录。
+- 本地图标文件上限 1 MiB，位图边长上限 2048 像素。PNG 与 SVG 可按名称查找。SVG 在目标尺寸直接栅格化，限制节点数及嵌套深度，不解析外部文件、字体、内嵌图像或压缩 SVG。找不到时显示标题首字符。
+- 托盘不采用应用提供的任意目录或绝对路径。仅另行允许 `$XDG_RUNTIME_DIR/tray-icon/tray-icon-*.png`，要求当前用户拥有的普通文件、单一硬链接、无符号链接、组和其他用户不可写，边长最多 512 像素。所有查找都不访问网络。
+- 托盘同时最多进行一次本地图标查找。折叠时只为 Bar 限额内的项目查找名称。缓存不持有像素的强引用，查询失败后 15 秒内不重复查找。
 
 ## 隔离验证
 

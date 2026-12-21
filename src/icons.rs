@@ -1,5 +1,7 @@
-//! Local icon resolution for worker threads. StatusNotifier clients supply
-//! names only. Desktop-entry paths have a separate, explicitly local API.
+//! Local icon resolution for worker threads. Desktop-entry paths and
+//! StatusNotifier icon exports have separate trust boundaries.
+mod svg;
+mod theme;
 use crate::{backend::Artwork, image};
 use rustix::fs::{self, CWD, Mode, OFlags, ResolveFlags};
 use std::{
@@ -7,16 +9,18 @@ use std::{
     env,
     fs::File,
     io::Read,
-    os::fd::OwnedFd,
+    os::{fd::OwnedFd, unix::fs::MetadataExt},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, Weak},
     time::{Duration, Instant},
 };
 
 const MAX_BYTES: u64 = 1024 * 1024;
-const MAX_SIDE: u32 = 512;
+// Some desktop bundles ship a single 1024+ px source even in smaller
+// nominal directories. Runtime exports have a separate, tighter bound.
+const MAX_SIDE: u32 = 2048;
+const RUNTIME_SIDE: u32 = 512;
 const MAX_SIZE: u32 = 128;
-const MAX_ROOTS: usize = 12;
 const CACHE_LIMIT: usize = 128;
 pub(crate) const RETRY: Duration = Duration::from_secs(15);
 const READ: OFlags = OFlags::RDONLY
@@ -24,7 +28,10 @@ const READ: OFlags = OFlags::RDONLY
     .union(OFlags::NONBLOCK);
 
 pub(crate) fn theme_name(name: &str) -> Option<&str> {
-    let stem = name.strip_suffix(".png").unwrap_or(name);
+    let stem = name
+        .strip_suffix(".png")
+        .or_else(|| name.strip_suffix(".svg"))
+        .unwrap_or(name);
     if stem.is_empty()
         || stem.len() > 128
         || stem.starts_with('.')
@@ -88,7 +95,7 @@ pub(crate) fn resolve(name: &str, size: u32) -> Option<Artwork> {
     if let Some(found) = cache().find(name, size, Instant::now()) {
         return found;
     }
-    let found = lookup(&roots(), name, size);
+    let found = theme::lookup(name, size);
     cache().put(name, size, found.as_ref(), Instant::now());
     found
 }
@@ -103,7 +110,7 @@ pub(crate) fn resolve_application(name: &str, size: u32) -> Option<Artwork> {
     if name.len() > 4096
         || name.contains('\0')
         || !(1..=MAX_SIZE).contains(&size)
-        || !matches!(path.extension()?.to_str()?, "png" | "jpg" | "jpeg")
+        || !matches!(path.extension()?.to_str()?, "png" | "jpg" | "jpeg" | "svg")
     {
         return None;
     }
@@ -113,27 +120,62 @@ pub(crate) fn resolve_application(name: &str, size: u32) -> Option<Artwork> {
     decode(file, size)
 }
 
+/// Some SNI clients (notably tray-icon) export a PNG under the user's
+/// runtime directory. Never treat an arbitrary D-Bus string as a path.
+fn runtime_export<'a>(name: &'a str, runtime: &Path) -> Option<&'a str> {
+    let path = Path::new(name);
+    if !runtime.is_absolute() || name.len() > 4096 || path.parent()? != runtime.join("tray-icon") {
+        return None;
+    }
+    let leaf = path.file_name()?.to_str()?;
+    if !leaf.ends_with(".png") || !leaf.starts_with("tray-icon-") {
+        return None;
+    }
+    theme_name(leaf)?;
+    Some(name)
+}
+
+pub(crate) fn tray_name(name: &str) -> Option<&str> {
+    theme_name(name).or_else(|| runtime_export(name, Path::new(&env::var_os("XDG_RUNTIME_DIR")?)))
+}
+
+pub(crate) fn resolve_tray(name: &str, size: u32) -> Option<Artwork> {
+    if !Path::new(name).is_absolute() {
+        return resolve(name, size);
+    }
+    tray_name(name)?;
+    runtime_png(Path::new(name), size)
+}
+
+fn runtime_png(path: &Path, size: u32) -> Option<Artwork> {
+    if !(1..=MAX_SIZE).contains(&size) {
+        return None;
+    }
+    let file = fs::openat2(CWD, path, READ, Mode::empty(), ResolveFlags::NO_SYMLINKS).ok()?;
+    let file = File::from(file);
+    let meta = file.metadata().ok()?;
+    if meta.uid() != rustix::process::geteuid().as_raw()
+        || meta.mode() & 0o022 != 0
+        || meta.nlink() != 1
+    {
+        return None;
+    }
+    let data = read(file)?;
+    if !data.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return None;
+    }
+    raster(&data, size, RUNTIME_SIDE)
+}
+
 fn roots() -> Vec<PathBuf> {
     let home = env::var_os("HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute());
-    let user = env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| home.as_ref().map(|p| p.join(".local/share")));
-    let dirs = env::var_os("XDG_DATA_DIRS")
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     let mut roots = Vec::new();
     if let Some(home) = home {
         roots.push(home.join(".icons"));
     }
-    for base in user
-        .into_iter()
-        .chain(env::split_paths(&dirs))
-        .filter(|p| p.is_absolute())
-        .take(MAX_ROOTS)
-    {
+    for base in crate::data_dirs() {
         for path in [base.join("icons"), base.join("pixmaps")] {
             if !roots.contains(&path) {
                 roots.push(path);
@@ -167,60 +209,12 @@ fn candidate(dir: &OwnedFd, root: &Path, name: &Path) -> Option<OwnedFd> {
     }
 }
 
+#[cfg(test)]
 fn lookup(roots: &[PathBuf], name: &str, size: u32) -> Option<Artwork> {
-    let dirs: Vec<_> = roots
-        .iter()
-        .filter_map(|root| {
-            let dir = fs::openat2(
-                CWD,
-                root,
-                OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC,
-                Mode::empty(),
-                ResolveFlags::NO_MAGICLINKS,
-            )
-            .ok()?;
-            Some((root, dir))
-        })
-        .collect();
-    let mut sizes = [16u32, 20, 22, 24, 32, 48, 64, 96, 128, 192, 256, 512];
-    sizes.sort_unstable_by_key(|&edge| (edge.abs_diff(size), edge < size));
-    let file = format!("{name}.png");
-    let mut attempts = 0;
-    for edge in sizes {
-        for section in ["apps", "status", "actions", "devices"] {
-            let path = PathBuf::from(format!("hicolor/{edge}x{edge}/{section}/{file}"));
-            for (root, dir) in &dirs {
-                if root.ends_with("pixmaps") {
-                    continue;
-                }
-                if let Some(fd) = candidate(dir, root, &path) {
-                    if let Some(icon) = decode(fd, size) {
-                        return Some(icon);
-                    }
-                    attempts += 1;
-                    if attempts >= 3 {
-                        return None;
-                    }
-                }
-            }
-        }
-    }
-    for (root, dir) in &dirs {
-        if let Some(fd) = candidate(dir, root, Path::new(&file)) {
-            if let Some(icon) = decode(fd, size) {
-                return Some(icon);
-            }
-            attempts += 1;
-            if attempts >= 3 {
-                return None;
-            }
-        }
-    }
-    None
+    theme::Catalog::new(roots, "hicolor").lookup(name, size)
 }
 
-fn decode(fd: OwnedFd, size: u32) -> Option<Artwork> {
-    let file = File::from(fd);
+fn read(file: File) -> Option<Vec<u8>> {
     let meta = file.metadata().ok()?;
     if !meta.is_file() || !(24..=MAX_BYTES).contains(&meta.len()) {
         return None;
@@ -230,7 +224,20 @@ fn decode(fd: OwnedFd, size: u32) -> Option<Artwork> {
     if bytes.len() as u64 > MAX_BYTES {
         return None;
     }
-    let pixels = image::decode(&bytes, MAX_SIDE, u64::from(MAX_SIDE).pow(2))?;
+    Some(bytes)
+}
+
+fn decode(fd: OwnedFd, size: u32) -> Option<Artwork> {
+    let bytes = read(File::from(fd))?;
+    if bytes.starts_with(b"\x89PNG") || bytes.starts_with(b"\xff\xd8") {
+        raster(&bytes, size, MAX_SIDE)
+    } else {
+        Some(Artwork(Arc::new(svg::rasterize(&bytes, size)?)))
+    }
+}
+
+fn raster(bytes: &[u8], size: u32, limit: u32) -> Option<Artwork> {
+    let pixels = image::decode(bytes, limit, u64::from(limit).pow(2))?;
     Some(Artwork(Arc::new(image::thumbnail(pixels, size)?)))
 }
 
@@ -291,11 +298,103 @@ mod tests {
         assert_eq!((image.width(), image.height()), (12, 24));
         std::fs::write(
             &fallback,
-            Pixmap::new(513, 1).unwrap().encode_png().unwrap(),
+            Pixmap::new(MAX_SIDE + 1, 1).unwrap().encode_png().unwrap(),
         )
         .unwrap();
         assert!(resolve_application(fallback.to_str().unwrap(), 32).is_none());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn status_notifier_exports_only_allow_private_png_files_below_tray_icon() {
+        let root = env::temp_dir().join(format!("ses-runtime-icon-{}", std::process::id()));
+        let dir = root.join("tray-icon");
+        std::fs::create_dir_all(&dir).unwrap();
+        let export = dir.join("tray-icon-client-5.png");
+        let name = export.to_str().unwrap();
+        assert_eq!(runtime_export(name, &root), Some(name));
+        for invalid in [
+            "other/tray-icon-client.png",
+            "tray-icon/private.png",
+            "tray-icon/tray-icon-a.svg",
+            "tray-icon/../tray-icon-client.png",
+            "tray-icon/nested/tray-icon-client.png",
+        ] {
+            assert!(runtime_export(root.join(invalid).to_str().unwrap(), &root).is_none());
+        }
+        let png = Pixmap::new(256, 256).unwrap().encode_png().unwrap();
+        std::fs::write(&export, &png).unwrap();
+        assert!(runtime_png(&export, 32).is_some());
+        std::fs::hard_link(&export, dir.join("another")).unwrap();
+        assert!(runtime_png(&export, 32).is_none());
+        std::fs::remove_file(&export).unwrap();
+        symlink(dir.join("another"), &export).unwrap();
+        assert!(runtime_png(&export, 32).is_none());
+        std::fs::remove_file(&export).unwrap();
+        std::fs::write(&export, Pixmap::new(513, 1).unwrap().encode_png().unwrap()).unwrap();
+        assert!(runtime_png(&export, 32).is_none());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn themed_svg_inheritance_cycles_scale_and_unindexed_png_fallback() {
+        let root = env::temp_dir().join(format!("ses-svg-icon-{}", std::process::id()));
+        let parent = root.join("Parent");
+        let child = root.join("Child");
+        for dir in [&parent, &child] {
+            std::fs::create_dir_all(dir.join("small/status")).unwrap();
+            std::fs::create_dir_all(dir.join("large/status")).unwrap();
+            let inherits = if *dir == child { "Parent" } else { "Child" };
+            std::fs::write(dir.join("index.theme"),format!(
+                "[Icon Theme]\nInherits={inherits},hicolor\nDirectories=small/status,../outside\nScaledDirectories=large/status\n[small/status]\nSize=16\nType=Fixed\n[large/status]\nSize=16\nScale=2\nType=Fixed\n")).unwrap();
+        }
+        let app = parent.join("large/status/fixture.svg");
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32"><rect width="64" height="32" fill="#204060"/></svg>"##;
+        std::fs::write(&app, svg).unwrap();
+        std::fs::write(
+            parent.join("small/status/fixture.png"),
+            Pixmap::new(16, 16).unwrap().encode_png().unwrap(),
+        )
+        .unwrap();
+        let fallback = root.join("hicolor/24x24/apps");
+        std::fs::create_dir_all(&fallback).unwrap();
+        std::fs::write(
+            fallback.join("other.png"),
+            Pixmap::new(24, 24).unwrap().encode_png().unwrap(),
+        )
+        .unwrap();
+        let catalog = theme::Catalog::new(std::slice::from_ref(&root), "Child");
+        assert_eq!(theme_name("fixture.svg"), Some("fixture"));
+        let large = catalog.lookup("fixture", 32).unwrap().0;
+        assert_eq!((large.width(), large.height()), (32, 16));
+        assert_eq!(catalog.lookup("fixture", 16).unwrap().0.height(), 16);
+        assert_eq!(catalog.lookup("other", 32).unwrap().0.width(), 24);
+        assert!(resolve_application(app.to_str().unwrap(), 32).is_some());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[ignore = "reads local desktop entries and icons, reports only totals"]
+    fn local_icon_coverage() {
+        let index = crate::launcher::Index::load(&crate::launcher::Settings {
+            history: false,
+            terminal: Vec::new(),
+        });
+        let names: Vec<_> = index
+            .entries
+            .iter()
+            .filter_map(|entry| entry.icon.as_deref())
+            .collect();
+        let found = names
+            .iter()
+            .filter(|name| resolve_application(name, 40).is_some())
+            .count();
+        eprintln!(
+            "Launcher entries {}, with Icon {}, resolved {}",
+            index.entries.len(),
+            names.len(),
+            found
+        );
     }
 
     #[test]

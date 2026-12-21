@@ -95,6 +95,17 @@ class Apps:
         s.env.update(XDG_DATA_HOME=str(self.user.parent), XDG_DATA_DIRS=str(self.system.parent),
                      XDG_STATE_HOME=str(root / "state"), XDG_CURRENT_DESKTOP="seslab:secondary",
                      LC_MESSAGES="zh_CN.UTF-8", LC_CTYPE="C.UTF-8")
+        # Nix sessions frequently have twelve or more prefixes before the
+        # final system profile. The launcher and the icon resolver must agree.
+        late_root = root / "profile"
+        s.env["XDG_DATA_DIRS"] += ":" + ":".join(str(root / f"xdg-{i}") for i in range(14))
+        s.env["XDG_DATA_DIRS"] += ":" + str(late_root)
+        self.data_roots = s.env["XDG_DATA_DIRS"]
+        vector_dir = late_root / "icons/hicolor/scalable/apps"
+        vector_dir.mkdir(parents=True)
+        (vector_dir / "late-icon.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">'
+            '<rect width="16" height="16" fill="#487baa"/></svg>')
         self.exec = f"{sys.executable} -I {self.script}"
         term = json.dumps([sys.executable, "-I", str(self.script), "terminal", "--"])
         self.config = CONFIG + f"terminal={term}\nhistory=true\n"
@@ -163,7 +174,7 @@ Exec={self.exec} wrong
         s = self.s
         expected = {
             "XDG_RUNTIME_DIR": str(s.root), "HOME": str(s.root),
-            "XDG_DATA_HOME": str(self.user.parent), "XDG_DATA_DIRS": str(self.system.parent),
+            "XDG_DATA_HOME": str(self.user.parent), "XDG_DATA_DIRS": self.data_roots,
             "XDG_STATE_HOME": str(s.root / "state"), "DBUS_SESSION_BUS_ADDRESS": f"unix:path={s.root}/media-bus",
         }
         if (s.root != Path(s.tempdir.name) or any(s.env.get(k) != v for k, v in expected.items())
@@ -282,6 +293,16 @@ def exercise(apps, service):
     a.type("蓝器")
     a.state(count=1)
     a.shot("launcher-chinese", APP_COLOR)
+    a.key("Escape")
+    a.closed()
+    original = a.writer.read_text()
+    a.writer.write_text(original.replace("Icon=private-icon", "Icon=late-icon"))
+    a.open("蓝器")
+    a.shot("launcher-vector", (72, 123, 170))
+    a.key("Escape")
+    a.closed()
+    a.writer.write_text(original)
+    a.open("蓝器")
     a.type("无")
     a.state(count=0)
     a.key("BackSpace")

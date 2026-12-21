@@ -91,13 +91,7 @@ pub(super) fn load() -> Vec<Entry> {
         input: 32 * 1024 * 1024,
         commands: 16 * 1024 * 1024,
     };
-    let extra = env::var_os("XDG_DATA_DIRS")
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-    let paths = super::base("XDG_DATA_HOME", ".local/share")
-        .into_iter()
-        .chain(env::split_paths(&extra).filter(|p| p.is_absolute()));
-    for dir in paths.take(64) {
+    for dir in crate::data_dirs() {
         let root = dir.join("applications");
         scan.walk(&root, &root, 0);
     }

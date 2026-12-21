@@ -249,7 +249,12 @@ impl Shell {
         let missing: Vec<_> = (start..(start + ROWS).min(p.count()))
             .filter_map(|pos| {
                 let name = if let Some(i) = p.actions {
-                    index.entries[i].actions.get(pos)?.icon.as_ref()?
+                    index.entries[i]
+                        .actions
+                        .get(pos)?
+                        .icon
+                        .as_ref()
+                        .or(index.entries[i].icon.as_ref())?
                 } else {
                     index.entries[*p.matches.get(pos)?].icon.as_ref()?
                 };
@@ -517,7 +522,10 @@ impl View<'_> {
             }
             let c = self.color(active, t.foreground);
             let icon = if let Some(j) = action {
-                index.entries[i].actions[j].icon.as_ref()
+                index.entries[i].actions[j]
+                    .icon
+                    .as_ref()
+                    .or(index.entries[i].icon.as_ref())
             } else {
                 index.entries[i].icon.as_ref()
             };

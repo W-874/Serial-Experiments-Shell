@@ -322,7 +322,7 @@ impl Tray {
                     let name = display.icon_name.clone();
                     item.retry = Some(Instant::now() + crate::icons::RETRY);
                     self.icons.spawn_blocking(move || {
-                        let pixels = crate::icons::resolve(&name, 32);
+                        let pixels = crate::icons::resolve_tray(&name, 32);
                         Resolved {
                             key,
                             endpoint,
