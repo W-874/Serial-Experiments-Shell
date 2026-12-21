@@ -37,6 +37,7 @@ pub struct Shell {
     pub(crate) wake: Option<smithay_client_toolkit::reexports::calloop::ping::Ping>,
     pub(super) programs: Option<super::search::Programs>,
     pub(super) search: super::search::Search,
+    pub(super) clips: super::clips::Clips,
     pub(crate) editor_epoch: u64,
     devices: Box<dyn Backend>,
 }
@@ -56,6 +57,7 @@ impl Shell {
             wake: None,
             programs: None,
             search: Default::default(),
+            clips: Default::default(),
             editor_epoch: 0,
         }
     }
@@ -216,6 +218,9 @@ impl Shell {
 
     pub fn reload(&mut self, cfg: Config) {
         self.close();
+        if cfg.clipboard != self.cfg.clipboard || !cfg.enabled(Clipboard) {
+            self.clips = Default::default();
+        }
         if cfg.enabled(Nearby) != self.cfg.enabled(Nearby)
             || cfg.extensions.nearby != self.cfg.extensions.nearby
         {
@@ -240,7 +245,8 @@ impl Shell {
                 || self.state().is_mock()
                 || (self.cfg.modules.get(&Notifications) == Some(&true)
                     && !self.state().read_only()))
-            && (m != Tray || !self.state().is_mock() && !self.state().read_only())
+            && (!matches!(m, Tray | Clipboard)
+                || !self.state().is_mock() && !self.state().read_only())
             && (m != Lock || !self.state().read_only())
             && (m != Battery || !self.state().is_mock() || self.state().battery.is_some())
             && (m != Nearby || self.nearby.is_some())
@@ -293,6 +299,9 @@ impl Shell {
             error: None,
             scan: None,
         });
+        if module == Clipboard {
+            self.filter_clips();
+        }
         true
     }
     pub fn close(&mut self) {
@@ -318,6 +327,9 @@ impl Shell {
         self.panel = None;
     }
     fn back(&mut self) {
+        if self.clipboard_panel() {
+            self.search = Default::default();
+        }
         if self.panel.as_ref().is_some_and(|p| p.section() == Tray)
             && self
                 .state()
@@ -338,6 +350,9 @@ impl Shell {
     fn push(&mut self, page: Page) {
         if let Some(p) = &mut self.panel {
             p.push(page);
+        }
+        if self.clipboard_panel() {
+            self.filter_clips();
         }
     }
     pub fn command(&mut self, cmd: Command) {
@@ -485,6 +500,10 @@ impl Shell {
             Action::Launch(i, option) => self.launch(i, option),
             Action::ProgramOptions(i) => self.program_options(i),
             Action::ProgramBack => self.program_back(),
+            Action::ClipSelect(_)
+            | Action::ClipRemove(_)
+            | Action::ClipClear
+            | Action::ClipPrivacy => self.clip_action(action),
             Action::ShowNotice(id) => {
                 let Some(sys) = self.state().system.as_ref() else {
                     return;
@@ -791,7 +810,7 @@ impl Shell {
         changed
     }
     pub fn scroll(&mut self, frame: &Frame, delta: i32, position: Option<(f64, f64)>) {
-        if self.scroll_programs(delta) {
+        if self.scroll_programs(delta) || self.scroll_clips(delta) {
             return;
         }
         let Some(p) = &mut self.panel else {
@@ -816,7 +835,7 @@ impl Shell {
     }
 
     pub fn key(&mut self, frame: &Frame, key: Key, now: Instant) {
-        if self.program_key(&key) {
+        if self.program_key(&key) || self.clip_key(&key) {
             return;
         }
         if let Some(a) = self.approval() {

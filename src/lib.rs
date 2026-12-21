@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod clipboard;
 pub mod config;
 mod icons;
 mod image;

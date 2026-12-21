@@ -325,6 +325,7 @@ impl Shell {
             return None;
         }
         match self.panel.as_ref()?.location.page {
+            Page::Main(Module::Clipboard) if self.clip_search() => Some(&self.search.query),
             Page::Main(Module::Launcher)
                 if self.programs.as_ref().is_some_and(|p| p.actions.is_none()) =>
             {
@@ -337,10 +338,13 @@ impl Shell {
         if self.search_text().is_none() {
             return;
         }
-        if self.search.change(text, preedit, delete)
-            && let Some(programs) = &mut self.programs
-        {
-            programs.filter(&self.search.query);
+        if self.search.change(text, preedit, delete) {
+            if let Some(programs) = &mut self.programs {
+                programs.filter(&self.search.query);
+            }
+            if self.clipboard_panel() {
+                self.filter_clips();
+            }
         }
     }
     pub(crate) fn program_options(&mut self, i: usize) {

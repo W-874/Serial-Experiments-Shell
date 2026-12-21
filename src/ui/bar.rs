@@ -35,6 +35,7 @@ pub(super) fn icon(module: Module, s: &State) -> Icon {
         Keyboard => Icon::Keyboard,
         Lock => Icon::Lock,
         Nearby => Icon::Share,
+        Clipboard => Icon::Clipboard,
         _ => Icon::Info,
     }
 }
@@ -45,6 +46,9 @@ impl Shell {
             workspaces: desktop.workspaces.len(),
             ..Default::default()
         };
+        if !self.available(Clipboard) {
+            caps.unavailable.insert(Clipboard);
+        }
         if !self.available(Tray) {
             caps.unavailable.insert(Tray);
         }

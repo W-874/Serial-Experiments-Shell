@@ -167,6 +167,8 @@ impl KeyboardHandler for App {
             return;
         }
         let key = match event.keysym {
+            Keysym::F2 if self.shell.clipboard_panel() => Key::TogglePrivacy,
+            Keysym::F3 if self.shell.clipboard_panel() => Key::ClearHistory,
             Keysym::Escape => Key::Escape,
             Keysym::Tab => Key::Next,
             Keysym::ISO_Left_Tab => Key::Previous,

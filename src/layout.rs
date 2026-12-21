@@ -164,8 +164,8 @@ fn right_slots(
         *size = compact;
     }
     for m in [
-        Nearby, Mic, Night, Display, Keyboard, Lock, Tray, Bluetooth, Brightness, Battery, Power,
-        Audio, Network, Controls,
+        Nearby, Mic, Night, Display, Keyboard, Lock, Tray, Clipboard, Bluetooth, Brightness,
+        Battery, Power, Audio, Network, Controls,
     ] {
         if need <= limit {
             break;

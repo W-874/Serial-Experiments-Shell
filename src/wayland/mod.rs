@@ -132,6 +132,7 @@ struct App {
     pointer: Option<(WlSeat, ThemedPointer)>,
     keyboard: Option<(WlSeat, WlKeyboard)>,
     keyboard_focus: bool,
+    named_display: bool,
     ime: Option<ime::Editor>,
     hover: Option<Hover>,
     drag: Option<Target>,
@@ -239,6 +240,7 @@ impl App {
             demand.request(Module::Tray, false);
         }
         self.shell.demand(demand);
+        self.shell.sync_clipboard(self.named_display);
     }
 
     fn receive_devices(&mut self) {
@@ -499,6 +501,7 @@ impl App {
             "outputs": outputs,
             "services": self.shell.diagnostics(),
             "launcher": self.shell.launcher_stats(),
+            "clipboard":self.shell.clipboard_stats(),
             "panel": self.shell.panel.as_ref().map(|p| p.root.id()),
             "panelOutput": self.shell.panel.as_ref().map(|p| &p.output),
             "keyboardFocus": self.keyboard_focus,
@@ -672,6 +675,7 @@ pub fn run(options: Options) -> Result<()> {
         .ok_or("no XDG_CONFIG_HOME or HOME")?;
     let config = std::path::absolute(path).map_err(|e| e.to_string())?;
     let cfg = Config::load(&config, optional)?;
+    let named_display = std::env::var_os("WAYLAND_SOCKET").is_none();
     let conn = Connection::connect_to_env().map_err(|e| {
         format!("Wayland connection failed: {e}; try ses render hub for offline preview")
     })?;
@@ -714,6 +718,15 @@ pub fn run(options: Options) -> Result<()> {
         event_loop
             .handle()
             .insert_source(source, |_, _, app| {
+                if app.shell.receive_clips() {
+                    for screen in &mut app.screens {
+                        if let Some(layer) = &mut screen.panel {
+                            layer.stale_targets = true;
+                        }
+                    }
+                    app.clear_input();
+                    app.dirty = true;
+                }
                 if app.shell.receive_background() {
                     app.clear_input();
                     app.dirty = true;
@@ -731,6 +744,7 @@ pub fn run(options: Options) -> Result<()> {
         pointer: None,
         keyboard: None,
         keyboard_focus: false,
+        named_display,
         ime: None,
         hover: None,
         drag: None,
@@ -799,8 +813,8 @@ pub fn run(options: Options) -> Result<()> {
     loop {
         let now = Instant::now();
         if app.quitting {
-            app.ime=None;
-            let _=conn.flush();
+            app.ime = None;
+            let _ = conn.flush();
             return Ok(());
         }
         app.sync_niri(event_loop.handle(), now)?;

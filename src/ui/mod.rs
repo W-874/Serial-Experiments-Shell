@@ -1,6 +1,7 @@
 //! Panel composition and input share a typed set of targets. A redraw never
 //! sends a device command. Only events from the host may do that.
 mod bar;
+mod clips;
 mod components;
 mod hub;
 mod interaction;
@@ -49,6 +50,10 @@ pub enum Action {
     Launch(usize, Option<usize>),
     ProgramOptions(usize),
     ProgramBack,
+    ClipSelect(u64),
+    ClipRemove(u64),
+    ClipClear,
+    ClipPrivacy,
     Approval(u64, bool),
     Wifi(usize),
     Submit(usize),
@@ -80,6 +85,8 @@ pub enum Key {
     End,
     PageUp,
     PageDown,
+    TogglePrivacy,
+    ClearHistory,
     Backspace,
     Character(usize),
     Delete,

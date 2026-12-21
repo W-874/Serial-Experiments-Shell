@@ -82,7 +82,7 @@ impl App {
                 .find(|s| s.name == panel.output)?
                 .panel
                 .as_ref()?;
-            Some((seat, layer, text, panel.root == Module::Clipboard))
+            Some((seat, layer, text, self.shell.clipboard_panel()))
         });
         let Some((seat, layer, text, private)) = request else {
             self.ime = None;
@@ -121,7 +121,9 @@ impl App {
         if !editor.entered || !editor.synced || !self.keyboard_focus {
             return;
         }
-        let x = self.shell.search_cursor(layer.rect.w);
+        let x = self
+            .shell
+            .search_cursor(layer.rect.w - if private { 92 } else { 0 });
         let initial = !editor.enabled;
         if initial {
             editor.input.enable();

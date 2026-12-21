@@ -67,7 +67,7 @@ impl Module {
     ];
     pub const COLLECT: &'static [Self] = &[
         Bluetooth, Network, Audio, Brightness, Battery, Power, Nearby, Mic, Night, Display,
-        Keyboard, Lock, Tray,
+        Keyboard, Lock, Tray, Clipboard,
     ];
     pub fn collectable(self) -> bool {
         Self::COLLECT.contains(&self)
@@ -88,6 +88,7 @@ impl Module {
                 | Notifications
                 | Launcher
                 | Tray
+                | Clipboard
         )
     }
     pub fn label(self) -> &'static str {
@@ -333,6 +334,7 @@ impl Default for NotificationConfig {
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct Config {
     pub launcher: crate::launcher::Settings,
+    pub clipboard: crate::clipboard::Settings,
     pub tray: TrayConfig,
     pub notifications: NotificationConfig,
     pub services: Services,
@@ -382,13 +384,13 @@ impl Config {
             .map(|p| p.join("ses/config.toml"))
     }
     pub fn enabled(&self, m: Module) -> bool {
-        if m == Clipboard {
-            return false;
-        }
         if m == Nearby && !self.extensions.nearby.enable {
             return false;
         }
-        self.modules.get(&m).copied().unwrap_or(!matches!(m, Tray))
+        self.modules
+            .get(&m)
+            .copied()
+            .unwrap_or(!matches!(m, Tray | Clipboard))
     }
     pub fn bar_for(&self, name: &str) -> Bar {
         let mut bar = self.bar.clone();
@@ -416,6 +418,7 @@ impl Config {
             return Err("services.volumeLimit must be 1..100".into());
         }
         self.launcher.validate()?;
+        self.clipboard.validate()?;
         if !(1..=16).contains(&self.tray.max_items) {
             return Err("tray.maxItems must be 1..16".into());
         }
@@ -480,7 +483,7 @@ impl Config {
             ("exclude", &c.exclude),
         ] {
             for &id in list {
-                if !id.collectable() && id != Clipboard {
+                if !id.collectable() {
                     return Err(format!(
                         "controlCenter.{field}: {} is not collectable",
                         id.id()
