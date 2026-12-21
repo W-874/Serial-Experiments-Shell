@@ -1,6 +1,7 @@
 //! One calloop dispatch point for Wayland, niri, local control, configuration
 //! changes and the nearest actual deadline. There is no frame timer.
 mod handlers;
+mod ime;
 mod input;
 mod surface;
 mod watch;
@@ -46,6 +47,7 @@ use wayland_client::{
 };
 use wayland_protocols::wp::{
     fractional_scale::v1::client::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+    text_input::zv3::client::zwp_text_input_manager_v3::ZwpTextInputManagerV3,
     viewporter::client::wp_viewporter::WpViewporter,
 };
 
@@ -56,6 +58,7 @@ struct Platform {
     shell: LayerShell,
     shm: Shm,
     viewporter: Option<WpViewporter>,
+    text_input: Option<ZwpTextInputManagerV3>,
     fractional: Option<WpFractionalScaleManagerV1>,
 }
 struct Screen {
@@ -129,6 +132,7 @@ struct App {
     pointer: Option<(WlSeat, ThemedPointer)>,
     keyboard: Option<(WlSeat, WlKeyboard)>,
     keyboard_focus: bool,
+    ime: Option<ime::Editor>,
     hover: Option<Hover>,
     drag: Option<Target>,
     shell: Shell,
@@ -255,6 +259,7 @@ impl App {
             return Ok(());
         }
         self.dirty = false;
+        self.shell.request_icons();
         // A compositor need not deliver leave for a surface we already
         // destroyed. A newly created panel must wait for its own enter.
         if !self.shell.panel.as_ref().is_some_and(|p| {
@@ -262,6 +267,9 @@ impl App {
                 .iter()
                 .any(|s| s.name == p.output && s.panel.is_some())
         }) {
+            // Disable before destroying the focused wl_surface. Some
+            // compositors cannot deliver a late deactivate to the input method.
+            self.ime = None;
             self.keyboard_focus = false;
         }
         for i in 0..self.screens.len() {
@@ -490,6 +498,7 @@ impl App {
         json!({
             "outputs": outputs,
             "services": self.shell.diagnostics(),
+            "launcher": self.shell.launcher_stats(),
             "panel": self.shell.panel.as_ref().map(|p| p.root.id()),
             "panelOutput": self.shell.panel.as_ref().map(|p| &p.output),
             "keyboardFocus": self.keyboard_focus,
@@ -677,6 +686,7 @@ pub fn run(options: Options) -> Result<()> {
         shm: Shm::bind(&globals, &qh).map_err(|e| format!("wl_shm unavailable: {e}"))?,
         fractional: globals.bind(&qh, 1..=1, Silent).ok(),
         viewporter: globals.bind(&qh, 1..=1, Silent).ok(),
+        text_input: globals.bind(&qh, 1..=1, Silent).ok(),
         qh: qh.clone(),
     };
     let server = Server::bind().map_err(|e| e.to_string())?;
@@ -686,7 +696,7 @@ pub fn run(options: Options) -> Result<()> {
         Local::now().naive_local()
     };
     let mut event_loop: EventLoop<App> = EventLoop::try_new().map_err(|e| e.to_string())?;
-    let shell = if options.mock {
+    let mut shell = if options.mock {
         eprintln!("ses: Mock · simulated devices and desktop only");
         Shell::new(cfg.clone(), Mock::default(), now)
     } else {
@@ -698,6 +708,20 @@ pub fn run(options: Options) -> Result<()> {
             .map_err(|e| e.to_string())?;
         Shell::new(cfg.clone(), Native::new(ping, options.read_only), now)
     };
+    if !options.mock {
+        let (wake, source) = smithay_client_toolkit::reexports::calloop::ping::make_ping()
+            .map_err(|e| e.to_string())?;
+        event_loop
+            .handle()
+            .insert_source(source, |_, _, app| {
+                if app.shell.receive_background() {
+                    app.clear_input();
+                    app.dirty = true;
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        shell.wake = Some(wake);
+    }
     let mut app = App {
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),
@@ -707,6 +731,7 @@ pub fn run(options: Options) -> Result<()> {
         pointer: None,
         keyboard: None,
         keyboard_focus: false,
+        ime: None,
         hover: None,
         drag: None,
         renderer: Renderer::new(&cfg.theme, options.icons)?,
@@ -730,7 +755,7 @@ pub fn run(options: Options) -> Result<()> {
         started,
         stats: Counters::default(),
     };
-    WaylandSource::new(conn, queue)
+    WaylandSource::new(conn.clone(), queue)
         .insert(event_loop.handle())
         .map_err(|e| e.to_string())?;
     let ipc = server.socket.try_clone().map_err(|e| e.to_string())?;
@@ -774,6 +799,8 @@ pub fn run(options: Options) -> Result<()> {
     loop {
         let now = Instant::now();
         if app.quitting {
+            app.ime=None;
+            let _=conn.flush();
             return Ok(());
         }
         app.sync_niri(event_loop.handle(), now)?;
@@ -782,6 +809,7 @@ pub fn run(options: Options) -> Result<()> {
         }
         app.timers(now);
         app.paint()?;
+        app.sync_ime();
         let timeout = app.timeout();
         event_loop
             .dispatch(timeout, &mut app)

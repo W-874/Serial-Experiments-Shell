@@ -156,6 +156,16 @@ impl KeyboardHandler for App {
             }
             return;
         }
+        if self.shell.search_text().is_some()
+            && let Some(text) = event.utf8.as_deref()
+            && !text.is_empty()
+            && !text.chars().any(char::is_control)
+        {
+            self.clear_input();
+            self.shell.edit_search(text, "", 0);
+            self.dirty = true;
+            return;
+        }
         let key = match event.keysym {
             Keysym::Escape => Key::Escape,
             Keysym::Tab => Key::Next,
@@ -247,6 +257,7 @@ impl App {
                 self.shell.command(Command::Mute)
             }
             0x111 => match action {
+                Action::Launch(i, None) => self.shell.program_options(*i),
                 Action::TrayItem(i) => self.shell.tray_item(output, *i, true),
                 Action::Entry(Module::Network) => self.shell.radio_power(output, Module::Network),
                 Action::Entry(Module::Bluetooth) => {

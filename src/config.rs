@@ -86,6 +86,7 @@ impl Module {
                 | Nearby
                 | Lock
                 | Notifications
+                | Launcher
                 | Tray
         )
     }
@@ -331,6 +332,7 @@ impl Default for NotificationConfig {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct Config {
+    pub launcher: crate::launcher::Settings,
     pub tray: TrayConfig,
     pub notifications: NotificationConfig,
     pub services: Services,
@@ -413,6 +415,7 @@ impl Config {
         if !(1..=100).contains(&self.services.volume_limit) {
             return Err("services.volumeLimit must be 1..100".into());
         }
+        self.launcher.validate()?;
         if !(1..=16).contains(&self.tray.max_items) {
             return Err("tray.maxItems must be 1..16".into());
         }

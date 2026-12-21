@@ -6,6 +6,7 @@ mod hub;
 mod interaction;
 mod menus;
 mod notices;
+mod search;
 mod services;
 mod tray;
 pub use interaction::Shell;
@@ -45,6 +46,9 @@ pub enum Action {
     ConfirmDevice(Command, u64),
     ShowNotice(u32),
     TrayItem(usize),
+    Launch(usize, Option<usize>),
+    ProgramOptions(usize),
+    ProgramBack,
     Approval(u64, bool),
     Wifi(usize),
     Submit(usize),

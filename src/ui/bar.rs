@@ -167,7 +167,7 @@ impl Shell {
                 .and_then(|sys| Provider::of(m).map(|kind| sys.health(kind)));
             let hint = match m {
                 Power | Lock => m.label().to_owned(),
-                Launcher if !s.is_mock() => "启动器未配置".to_owned(),
+                Launcher => m.label().to_owned(),
                 _ if status.is_some_and(|h| h.status != Status::Ready || h.feedback.failed()) => {
                     format!("{} · {}", m.label(), status.unwrap().label())
                 }
@@ -198,7 +198,6 @@ impl Shell {
                 t.on_accent
             } else {
                 match m {
-                    Launcher if !s.is_mock() => t.disabled,
                     Power | Lock => t.foreground,
                     _ if !s.ready(m) || (m == Audio && !s.has_output()) => t.disabled,
                     Launcher | Battery => t.accent,

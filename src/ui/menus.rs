@@ -29,6 +29,7 @@ impl Shell {
         } else {
             match &p.location.page {
                 Page::Main(Clock) => v.hub(self, p, width),
+                Page::Main(Launcher) => v.launcher(self, height - layout.height),
                 Page::Main(Notifications) => {
                     v.notifications(s, p, width.min(360), false);
                     300

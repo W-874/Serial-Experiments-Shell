@@ -34,6 +34,10 @@ pub struct Shell {
     visibility_until: Option<Instant>,
     external: Option<Provider>,
     tray_pending: Option<(usize, u64)>,
+    pub(crate) wake: Option<smithay_client_toolkit::reexports::calloop::ping::Ping>,
+    pub(super) programs: Option<super::search::Programs>,
+    pub(super) search: super::search::Search,
+    pub(crate) editor_epoch: u64,
     devices: Box<dyn Backend>,
 }
 
@@ -49,6 +53,10 @@ impl Shell {
             visibility_until: None,
             external: None,
             tray_pending: None,
+            wake: None,
+            programs: None,
+            search: Default::default(),
+            editor_epoch: 0,
         }
     }
     pub fn state(&self) -> &State {
@@ -257,7 +265,16 @@ impl Shell {
             return true;
         }
         let page = match module {
-            Launcher => Page::Message("启动器 · 未配置".into()),
+            Launcher if self.state().is_mock() => Page::Message("模拟启动器 · 不启动应用".into()),
+            Launcher => {
+                if let Some(wake) = self.wake.clone() {
+                    self.programs = Some(super::search::Programs::new(
+                        self.cfg.launcher.clone(),
+                        wake,
+                    ));
+                }
+                Page::Main(Launcher)
+            }
             Keyboard => Page::Message("键盘布局 · 由合成器管理".into()),
             Display => Page::Message("显示器排列 · 由合成器管理".into()),
             Lock if self.state().is_mock() => Page::Message("模拟锁定 · 会话未锁定".into()),
@@ -282,6 +299,9 @@ impl Shell {
         self.reject_approval();
         self.devices.revoke_approval();
         self.tray_pending = None;
+        self.programs = None;
+        self.search = Default::default();
+        self.editor_epoch = self.editor_epoch.wrapping_add(1);
         if self.panel.as_ref().is_some_and(|p| p.section() == Tray)
             && self
                 .state()
@@ -462,6 +482,9 @@ impl Shell {
             Action::Close => self.close(),
             Action::Device(cmd) => self.command(cmd),
             Action::TrayItem(i) => self.tray_item(output, i, false),
+            Action::Launch(i, option) => self.launch(i, option),
+            Action::ProgramOptions(i) => self.program_options(i),
+            Action::ProgramBack => self.program_back(),
             Action::ShowNotice(id) => {
                 let Some(sys) = self.state().system.as_ref() else {
                     return;
@@ -768,6 +791,9 @@ impl Shell {
         changed
     }
     pub fn scroll(&mut self, frame: &Frame, delta: i32, position: Option<(f64, f64)>) {
+        if self.scroll_programs(delta) {
+            return;
+        }
         let Some(p) = &mut self.panel else {
             return;
         };
@@ -790,6 +816,9 @@ impl Shell {
     }
 
     pub fn key(&mut self, frame: &Frame, key: Key, now: Instant) {
+        if self.program_key(&key) {
+            return;
+        }
         if let Some(a) = self.approval() {
             let token = a.token;
             match key {

@@ -1,0 +1,50 @@
+# 应用启动器
+
+运行 `ses open launcher` 打开启动器。输入应用名、关键词或有序字符片段，按 Enter 启动当前项。上下键选择，Home 和 End 跳到两端，Page Up 和 Page Down 翻页。Tab 或向右键进入应用操作，向左键或 Esc 返回列表。列表中按 Esc 关闭。
+
+## 配置
+
+```toml
+[modules]
+launcher = true
+
+[launcher]
+terminal = ["foot", "--"]
+history = true
+```
+
+`terminal` 是完整的终端参数前缀，包含终端所需的执行选项。用 Alacritty 时可以写 `["alacritty", "-e"]`。留空或设为 `[]` 时依次查找 xdg-terminal-exec、foot、alacritty、kitty、wezterm、gnome-terminal、konsole、xterm。找不到终端时保留面板并提示错误。普通应用无需终端。
+
+设为 `modules.launcher = false` 可关闭模块。只读模式允许搜索，禁止启动。模拟模式不索引本机应用。
+
+## 索引与匹配
+
+每次打开时在后台读取应用列表。按 [XDG 基础目录规范](https://specifications.freedesktop.org/basedir/latest/) 从 `$XDG_DATA_HOME/applications` 开始，再按 `$XDG_DATA_DIRS` 的顺序查找各自的 `applications` 目录。默认用户目录为 `~/.local/share`，默认系统目录为 `/usr/local/share` 和 `/usr/share`。支持 Nix 配置中的符号链接，按设备号和 inode 避免重复遍历。
+
+采用 [Desktop Entry 规范](https://specifications.freedesktop.org/desktop-entry/latest-single/) 的应用 ID、可见性和本地化规则。子目录分隔符换成连字符后组成 ID，优先级高的文件先占用 ID。因此用户目录里的 `Hidden=true` 可以屏蔽系统条目。仅显示 `Type=Application`，检查 `NoDisplay`、`OnlyShowIn`、`NotShowIn`、`XDG_CURRENT_DESKTOP` 及 `TryExec`。支持 `Name`、`GenericName`、`Comment`、`Keywords` 和 `Icon` 的本地化值。语言依次取自 `LC_ALL`、`LC_MESSAGES`、`LANG`，去除编码后按地区和修饰符逐级回退。
+
+支持中文连续或跳字匹配、英文大小写折叠、全角 ASCII 及多词交集。搜索同时使用本地化名称和原始名称。完整名称优先，其后考虑前缀、单词边界、子串、按顺序出现的字符和关键词。空查询和相关度相同的条目按成功启动次数、最近使用顺序、名称、ID 排序。
+
+## 启动边界
+
+- 文件须为当前用户或 root 所有的普通文件，且不可全局写入。选中后核对设备、inode、大小与状态变更时间。文件被修改时提示重新打开。
+- 按 [Exec 规则](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html) 解析双引号和转义。`%c`、`%k`、`%i`、`%%` 只展开一次。启动器没有文件或网址输入，移除相应的占位符和弃用字段。未知字段码、非法引号、相对程序路径及相对工作目录会使该启动项失效。
+- 只有 `Actions` 声明并具有有效操作组的动作可用。对 `DBusActivatable=true` 的应用，通过本机会话总线发送 [Activate 或 ActivateAction](https://specifications.freedesktop.org/desktop-entry/latest/dbus.html)。当前使用空的平台参数。超时或拒绝时报告错误，不重试执行 `Exec`。
+- 常规应用直接传递参数数组。查询文本只用于匹配，不进入执行参数。应用条目和终端配置本身具有运行程序的能力，应仅安装可信来源的条目。明确配置的程序仍可自行解释其参数。
+- 成功表示系统已创建进程或应用已确认总线请求。SES 不追踪应用随后是否正常运行。子进程使用独立进程组，标准流连接空设备。所有子进程共用一个按需启动的回收线程，最后一个退出后释放。支持 pidfd 的内核使用事件等待，缺少 pidfd 时才启用低频检查。
+
+## 隐私与资源限制
+
+`history` 默认开启。仅在成功启动后写入 `$XDG_STATE_HOME/ses/launcher.json`，默认位于 `~/.local/state/ses/`。文件权限为 0600，最多保留 512 个最近使用的桌面 ID、次数和相对顺序。该文件可以反映应用使用情况。关闭历史后跳过读取和写入，保留已有文件。要清除记录，可关闭历史后删除此文件。查询、执行参数和具体启动时间不会写入历史。
+
+每次扫描最多处理 64 个搜索根、512 个目录、12 层子目录、16384 个路径项和 4096 个可见应用。单文件上限 256 KiB，输入总上限 32 MiB，解析后的直接执行参数预算 16 MiB。每个条目最多 24 个操作。查询上限 256 个字符和 16 个词。
+
+## 隔离验证
+
+在测试开发环境中构建调试版 SES 和 `test-seat` 示例后执行以下命令。
+
+```sh
+python3 scripts/phase3/test_launcher.py --binary target/debug/ses --shots renders/m3/launcher
+```
+
+测试使用独立 Sway、临时数据目录、私有会话总线和记录参数的测试程序。它检查键盘和指针操作、本地图标、启动参数、总线激活、历史文件保护和子进程回收，并覆盖空目录、只读、模拟及禁用状态。中文字符由虚拟键盘生成，输入法的预编辑和提交需要单独验证。
