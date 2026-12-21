@@ -127,6 +127,20 @@ fn selection_and_clock_are_solid_and_flush_at_the_reference_size() {
     }
 }
 
+fn ink_bounds(image: &Pixmap, rect: Rect, threshold: u8) -> Rect {
+    let mut ink: Option<Rect> = None;
+    for y in rect.y..rect.y + rect.h {
+        for x in rect.x..rect.x + rect.w {
+            let pixel = image.pixel(x as u32, y as u32).unwrap();
+            if pixel.red().max(pixel.green()).max(pixel.blue()) > threshold {
+                let point = Rect::new(x, y, 1, 1);
+                ink = Some(ink.map_or(point, |before| before.union(point)));
+            }
+        }
+    }
+    ink.expect("expected visible foreground pixels")
+}
+
 #[test]
 fn bar_percentages_center_the_ink_at_all_widths_and_scales() {
     if !locked_fonts() {
@@ -154,17 +168,7 @@ fn bar_percentages_center_the_ink_at_all_widths_and_scales() {
                     Module::Battery,
                 ] {
                     let rect = scale_rect(layout.slot(module).unwrap(), scale);
-                    let mut ink: Option<Rect> = None;
-                    for y in rect.y..rect.y + rect.h {
-                        for x in rect.x..rect.x + rect.w {
-                            let pixel = image.pixel(x as u32, y as u32).unwrap();
-                            if pixel.red().max(pixel.green()).max(pixel.blue()) > 16 {
-                                let point = Rect::new(x, y, 1, 1);
-                                ink = Some(ink.map_or(point, |before| before.union(point)));
-                            }
-                        }
-                    }
-                    let ink = ink.unwrap();
+                    let ink = ink_bounds(&image, rect, 16);
                     let left = ink.x - rect.x;
                     let right = rect.w - left - ink.w;
                     let label =
@@ -294,27 +298,51 @@ fn full_percentages_fit_the_original_bar_slots() {
     let desk = MockDesktop::default().desktop("eDP-1");
     let layout = s.layout("eDP-1", 1366, &desk);
     let bar = s.bar("eDP-1", 1366, &desk, &layout, None).scene;
-    let mut r = renderer();
-    for module in [Module::Audio, Module::Brightness, Module::Network] {
-        let slot = layout.slot(module).unwrap();
-        assert_eq!(slot.w, 58);
-        let text = Rect::new(slot.x + 27, 0, slot.w - 27, slot.h);
-        let mut reference = Scene::new(bar.w, bar.h, bar.background);
-        // Compare against the unclipped label with plenty of room to spare.
-        reference.text(
-            Rect { w: 80, ..text },
-            "100%",
-            12,
-            s.cfg.theme.foreground,
-            Align::Left,
-        );
+    // Compare every pixel of the label against a separate, unclipped run.
+    // Its position depends on the width of the adjacent icon at this scale.
+    fn crop(image: &Pixmap, rect: Rect) -> Pixmap {
+        image
+            .clone_rect(
+                tiny_skia::IntRect::from_xywh(rect.x, rect.y, rect.w as u32, rect.h as u32)
+                    .unwrap(),
+            )
+            .unwrap()
+    }
+    let mut reference = Scene::new(80, 32, bar.background);
+    reference.text(
+        Rect::new(4, 0, 72, 32),
+        "100%",
+        12,
+        s.cfg.theme.foreground,
+        Align::Left,
+    );
+    for icons in [true, false] {
+        let mut r = Renderer::new(&s.cfg.theme, icons).unwrap();
         for scale in [1., 1.1, 1.25, 1.5, 1.75, 2.] {
-            let region = scale_rect(text, scale);
-            assert_pixels(
-                &r.draw_region(&bar, scale, region).unwrap(),
-                &r.draw_region(&reference, scale, region).unwrap(),
-                &format!("{module:?} @{scale}"),
-            );
+            let full = r.draw(&reference, scale).unwrap();
+            let bounds = ink_bounds(&full, scale_rect(Rect::new(0, 0, 80, 32), scale), 0);
+            let expected = crop(&full, bounds);
+            let image = r.draw(&bar, scale).unwrap();
+            for module in [Module::Audio, Module::Brightness, Module::Network] {
+                let slot = layout.slot(module).unwrap();
+                assert_eq!(slot.w, 58);
+                let rect = scale_rect(slot, scale);
+                let ink = ink_bounds(&image, rect, 0);
+                let start = ink.x + ink.w - bounds.w;
+                assert!(start > ink.x && ink.x + ink.w < rect.x + rect.w);
+                // Require a clear column between the label and the icon.
+                let label = ink_bounds(
+                    &image,
+                    Rect::new(start - 1, rect.y, bounds.w + 1, rect.h),
+                    0,
+                );
+                assert_eq!(label.x, start);
+                assert_pixels(
+                    &crop(&image, label),
+                    &expected,
+                    &format!("{module:?} @{scale} icons={icons}"),
+                );
+            }
         }
     }
 }

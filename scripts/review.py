@@ -100,20 +100,7 @@ def compare_native(shots, panels):
 
 
 def compare_goldens(reference, panels, rendered, native):
-    """Keep Phase 1 files intact and compare the full images, including labels.
-
-    The real nested title screenshot no longer has fake hardware. Other niri
-    captures now select Mock workspace 1 vs. Phase 1's live empty workspace 2.
-    Restrict any differences to precisely those Bar slots at physical scale.
-    """
-    workspace = (37, 0, 101, 26)
-    changed_slots = {
-        "niri-title": (1033, 5, 1288, 22),
-        "niri-150": (46, 0, 126, 33),
-        "niri-240": (74, 0, 202, 52),
-        "niri-240-scroll": (74, 0, 202, 52),
-        **{"niri-" + s: workspace for s in ("hub", "network", "keyboard", "120")},
-    }
+    """Compare the complete images, including labels and every Bar slot."""
     for part, directory in (("panels", panels), ("review", rendered),
                             ("variants", panels.parent / "variants"), ("wayland", native)):
         base = reference / part
@@ -126,15 +113,13 @@ def compare_goldens(reference, panels, rendered, native):
             if new.read_bytes() == old.read_bytes():
                 same += 1
                 continue
-            box = changed_slots.get(old.stem) if part == "wayland" else None
             with Image.open(old) as before, Image.open(new) as after:
                 if before.size != after.size:
                     raise ValueError(f"resized screenshot: {new}")
                 diff = ImageChops.difference(before.convert("RGB"), after.convert("RGB")).getbbox()
-            if diff and (not box or diff[0] < box[0] or diff[1] < box[1] or
-                         diff[2] > box[2] or diff[3] > box[3]):
+            if diff:
                 raise ValueError(f"unexpected pixel difference in {new}: {diff}")
-            print(f"{part}/{new.name} changed pixels: {diff}", file=sys.stderr)
+            print(f"{part}/{new.name} has identical pixels but a different encoding", file=sys.stderr)
         print(f"{part}: {same}/{len(files)} byte-identical, no unexpected pixel differences", file=sys.stderr)
 
 
