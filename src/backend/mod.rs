@@ -62,6 +62,7 @@ impl PowerMode {
 pub enum SessionAction {
     Lock,
     Sleep,
+    Hibernate,
     Logout,
     Reboot,
     Shutdown,
@@ -71,6 +72,7 @@ impl SessionAction {
         match self {
             Self::Lock => "锁定",
             Self::Sleep => "睡眠",
+            Self::Hibernate => "休眠",
             Self::Logout => "注销",
             Self::Reboot => "重启",
             Self::Shutdown => "关机",

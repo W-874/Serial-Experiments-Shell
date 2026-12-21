@@ -68,7 +68,9 @@ impl Shell {
             Controls => {
                 let items = &layout.collection;
                 for &module in items.automatic.iter().chain(&items.pinned) {
-                    demand.request(module, !matches!(module, Audio | Mic));
+                    if !matches!(module, Power | Lock) {
+                        demand.request(module, !matches!(module, Audio | Mic));
+                    }
                 }
             }
             m => demand.request(m, true),
@@ -111,6 +113,15 @@ impl Shell {
             if changed {
                 panel.location.focus = None;
                 panel.error = None;
+                if matches!(panel.location.page, Page::Confirm(_))
+                    && before[Provider::Session as usize].status == Status::Ready
+                {
+                    if !panel.pop() {
+                        panel.location =
+                            Location::new(Page::Message("会话已变化，请重新选择".into()));
+                    }
+                    panel.location.focus = None;
+                }
                 if matches!(
                     panel.location.page,
                     Page::Network(_)
@@ -198,7 +209,8 @@ impl Shell {
     }
     pub fn available(&self, m: Module) -> bool {
         self.cfg.enabled(m)
-            && (self.state().is_mock() || !matches!(m, Lock | Night | Notifications))
+            && (self.state().is_mock() || !matches!(m, Night | Notifications))
+            && (m != Lock || !self.state().read_only())
             && (m != Battery || !self.state().is_mock() || self.state().battery.is_some())
             && (m != Nearby || self.nearby.is_some())
             && (m != Clock
@@ -225,7 +237,8 @@ impl Shell {
             Launcher => Page::Message("启动器 · 未配置".into()),
             Keyboard => Page::Message("键盘布局 · 由合成器管理".into()),
             Display => Page::Message("显示器排列 · 由合成器管理".into()),
-            Lock => Page::Message("模拟锁定 · 会话未锁定".into()),
+            Lock if self.state().is_mock() => Page::Message("模拟锁定 · 会话未锁定".into()),
+            Lock => Page::Confirm(SessionAction::Lock),
             _ if !module.panel() => return false,
             _ => Page::Main(module),
         };
@@ -265,12 +278,29 @@ impl Shell {
         }
     }
     pub fn command(&mut self, cmd: Command) {
+        if let Command::Session(action) = cmd
+            && !self.state().is_mock()
+        {
+            if self.cfg.enabled(if action == SessionAction::Lock {
+                Lock
+            } else {
+                Power
+            }) && !self.state().read_only()
+            {
+                self.push(Page::Confirm(action));
+            }
+            return;
+        }
+        self.dispatch(cmd);
+    }
+    fn dispatch(&mut self, cmd: Command) {
         if let Err(error) = self.devices.send(cmd) {
             self.push(Page::Message(error.into()));
             return;
         }
         if !self.state().is_mock() {
             self.external = match cmd {
+                Command::Session(_) => Some(Provider::Session),
                 Command::Pair(_)
                     if self
                         .state()
@@ -293,6 +323,9 @@ impl Shell {
             };
             if let Some(p) = &mut self.panel {
                 p.error = None;
+                if let Command::Session(action) = cmd {
+                    p.location = Location::new(Page::SessionRequest(action));
+                }
                 if matches!(
                     cmd,
                     Command::Wifi
@@ -378,6 +411,20 @@ impl Shell {
                     return;
                 };
                 let matches_page = match (&panel.location.page, cmd) {
+                    (Page::Confirm(a), Command::Session(b)) => {
+                        *a == b
+                            && self.available(if b == SessionAction::Lock {
+                                Lock
+                            } else {
+                                Power
+                            })
+                            && !self.state().read_only()
+                            && self
+                                .state()
+                                .system
+                                .as_ref()
+                                .is_some_and(|s| s.session.supports(b))
+                    }
                     (Page::RadioPower(Network), Command::Wifi)
                     | (Page::RadioPower(Bluetooth), Command::Bluetooth) => true,
                     (Page::Network(i), Command::Connect(j) | Command::ConnectNew(j))
@@ -393,7 +440,7 @@ impl Shell {
                             && !health.feedback.busy()
                     })
                 {
-                    self.command(cmd);
+                    self.dispatch(cmd);
                 }
             }
             Action::Wifi(i) if !self.state().is_mock() => self.push(Page::Network(i)),

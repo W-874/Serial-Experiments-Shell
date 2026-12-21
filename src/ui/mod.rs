@@ -24,6 +24,7 @@ pub enum Page {
     Device(usize),
     Pair(usize),
     Confirm(SessionAction),
+    SessionRequest(SessionAction),
     RadioPower(Module),
     Message(String),
     Share(String),
@@ -164,6 +165,10 @@ impl Panel {
             .chain(self.history.iter().rev())
             .find_map(|location| match location.page {
                 Page::Main(module) => Some(module),
+                Page::Confirm(SessionAction::Lock) | Page::SessionRequest(SessionAction::Lock) => {
+                    Some(Module::Lock)
+                }
+                Page::Confirm(_) | Page::SessionRequest(_) => Some(Module::Power),
                 _ => None,
             })
             .unwrap_or(self.root)

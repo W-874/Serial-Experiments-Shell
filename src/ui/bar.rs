@@ -46,7 +46,10 @@ impl Shell {
             ..Default::default()
         };
         if let Some(sys) = &self.state().system {
-            caps.unavailable.extend([Lock, Night, Notifications]);
+            caps.unavailable.extend([Night, Notifications]);
+            if sys.read_only {
+                caps.unavailable.insert(Lock);
+            }
             if sys.health(Provider::Battery).status == Status::Unsupported {
                 caps.unavailable.insert(Battery);
             }
@@ -150,7 +153,7 @@ impl Shell {
                 .as_ref()
                 .and_then(|sys| Provider::of(m).map(|kind| sys.health(kind)));
             let hint = match m {
-                Power if !s.is_mock() => "会话操作尚未接入".to_owned(),
+                Power | Lock => m.label().to_owned(),
                 Launcher if !s.is_mock() => "启动器未配置".to_owned(),
                 _ if status.is_some_and(|h| h.status != Status::Ready || h.feedback.failed()) => {
                     format!("{} · {}", m.label(), status.unwrap().label())
@@ -182,7 +185,8 @@ impl Shell {
                 t.on_accent
             } else {
                 match m {
-                    Launcher | Power if !s.is_mock() => t.disabled,
+                    Launcher if !s.is_mock() => t.disabled,
+                    Power | Lock => t.foreground,
                     _ if !s.ready(m) || (m == Audio && !s.has_output()) => t.disabled,
                     Launcher | Battery => t.accent,
                     Bluetooth if s.bluetooth_on => t.accent,

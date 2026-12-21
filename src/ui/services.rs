@@ -50,6 +50,56 @@ impl View<'_> {
             return Some(58);
         }
         let height = match panel.location.page {
+            Page::Confirm(action) => {
+                use crate::backend::SessionAction::*;
+                self.back_heading(action.label());
+                if sys.read_only || !sys.session.supports(action) {
+                    self.message(67, "当前会话无法执行此操作");
+                    return Some(96);
+                }
+                self.message(
+                    67,
+                    match action {
+                        Lock => "请求当前会话的锁屏器锁定屏幕",
+                        Sleep => "电脑将进入睡眠状态",
+                        Hibernate => "将会话保存到磁盘并休眠",
+                        Logout => "将结束本次会话，未保存的工作会丢失",
+                        Reboot => "将重新启动电脑，请先保存工作",
+                        Shutdown => "将关闭电脑，请先保存工作",
+                    },
+                );
+                self.choice(
+                    112,
+                    Action::ConfirmDevice(Cmd::Session(action), health.revision),
+                    &format!("确认{}", action.label()),
+                    true,
+                );
+                142
+            }
+            Page::SessionRequest(action) => {
+                self.back_heading(action.label());
+                let text = match health.feedback {
+                    Feedback::Success => "请求已被系统接受",
+                    Feedback::Timeout if action == crate::backend::SessionAction::Lock => {
+                        "未确认锁定，请检查会话锁屏器"
+                    }
+                    Feedback::Idle => "会话状态已变化",
+                    other => other.label(),
+                };
+                self.message(67, text);
+                96
+            }
+            Page::Main(Power) if sys.read_only || !sys.session.active => {
+                self.message(
+                    29,
+                    if sys.read_only {
+                        "只读模式"
+                    } else {
+                        "当前会话未激活"
+                    },
+                );
+                58
+            }
             Page::Main(Audio) => self.live_audio(s, sys, shell.cfg.enabled(Mic)),
             Page::Main(Brightness) => {
                 self.slider(29, Slider::Brightness, Leading::Icon(Icon::Sun), s);

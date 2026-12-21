@@ -74,7 +74,16 @@ impl Module {
     pub fn panel(self) -> bool {
         matches!(
             self,
-            Clock | Bluetooth | Network | Audio | Brightness | Battery | Controls | Power | Nearby
+            Clock
+                | Bluetooth
+                | Network
+                | Audio
+                | Brightness
+                | Battery
+                | Controls
+                | Power
+                | Nearby
+                | Lock
         )
     }
     pub fn label(self) -> &'static str {
@@ -103,6 +112,9 @@ impl Module {
         }
     }
     pub fn from_panel(id: &str) -> Option<Self> {
+        if id == "session" {
+            return Some(Power);
+        }
         if id == "hub" {
             return Some(Clock);
         }

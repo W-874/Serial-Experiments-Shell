@@ -208,7 +208,7 @@ impl App {
             let bar = self.shell.cfg.bar_for(name);
             if bar.enable {
                 for m in bar.right {
-                    if self.shell.cfg.enabled(m) {
+                    if self.shell.cfg.enabled(m) && !matches!(m, Module::Power | Module::Lock) {
                         demand.request(m, false);
                     }
                 }

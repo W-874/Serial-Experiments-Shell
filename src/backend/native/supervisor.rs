@@ -2,10 +2,10 @@
 //! latest demand for each adapter, including across rapid configuration edits.
 use super::{
     AudioSnapshot, BacklightSnapshot, BatterySnapshot, BluetoothSnapshot, Bus, Feedback, Inbox,
-    MediaSnapshot, NetworkSnapshot, Plan, Provider, Publisher, Request, Result, Service, Signals,
-    Snapshot, Status, art, audio, backlight, bluetooth,
+    MediaSnapshot, NetworkSnapshot, Plan, Provider, Publisher, Request, Result, Service,
+    SessionSnapshot, Signals, Snapshot, Status, art, audio, backlight, bluetooth,
     bus::{self, Arg, Backoff, Kind, LOGIN, LOGIN_PATH, Link, Login, OBJECTS, PROPS, Pool},
-    media, network, power, revision,
+    media, network, power, revision, session,
 };
 use dbus::message::MatchRule;
 use std::{
@@ -32,7 +32,7 @@ struct Adapter {
 }
 
 pub(super) struct Driver {
-    pub endpoints: [Endpoint; 6],
+    pub endpoints: [Endpoint; Provider::ALL.len()],
     pub counts: Arc<bus::Counts>,
     pub art: watch::Sender<Option<art::Job>>,
 }
@@ -92,6 +92,9 @@ impl Driver {
                                 }
                                 Provider::Bluetooth => {
                                     run::<BluetoothSnapshot>(adapter, plans, links).await
+                                }
+                                Provider::Session => {
+                                    run::<SessionSnapshot>(adapter, plans, links).await
                                 }
                                 Provider::Media => {
                                     run::<MediaSnapshot>(adapter, plans, links).await
@@ -240,6 +243,7 @@ remote!(BatterySnapshot, Battery, Some(UPOWER), power);
 remote!(BluetoothSnapshot, Bluetooth, Some(BLUEZ), bluetooth);
 remote!(NetworkSnapshot, Network, Some(NM), network);
 remote!(MediaSnapshot, Media, None, media);
+remote!(SessionSnapshot, Session, Some(LOGIN), session);
 
 async fn listen<T: Remote>(service: &mut Service<T>, mut link: Link) -> Result<()> {
     loop {
@@ -316,6 +320,7 @@ async fn connected<T: Remote>(service: &mut Service<T>, bus: &Bus) -> Result<()>
 async fn subscribe(bus: &Bus, name: &str, owner: &str) -> Result<Signals> {
     let mut events = Signals::new(bus);
     let (root, objects) = match name {
+        LOGIN => return Ok(events),
         NM => ("/org/freedesktop/NetworkManager", Some("/org/freedesktop")),
         BLUEZ => ("/org/bluez", Some("/")),
         UPOWER => ("/org/freedesktop/UPower", None),

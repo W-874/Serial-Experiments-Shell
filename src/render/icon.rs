@@ -25,6 +25,7 @@ pub enum Icon {
     Mic,
     MicOff,
     Moon,
+    Hibernate,
     Logout,
     Restart,
     Bolt,
@@ -72,6 +73,7 @@ impl Icon {
             Self::Mic => ('\u{ec12}', "Mi"),           // cod-mic
             Self::MicOff => ('\u{f036d}', "M-"),       // md-microphone_off
             Self::Moon => ('\u{f4ee}', "Z"),           // oct-moon
+            Self::Hibernate => ('\u{f0a0}', "HD"),        // fa-hard_drive
             Self::Logout => ('\u{f0343}', "->"),       // md-logout
             Self::Restart => ('\u{f0450}', "R"),       // md-refresh
             Self::Bolt => ('\u{f140c}', "!"),          // md-lightning_bolt_outline

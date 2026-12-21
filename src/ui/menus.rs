@@ -48,10 +48,6 @@ impl Shell {
                     }
                 }
                 Page::Main(Battery) => v.battery(s),
-                Page::Main(Power) if !s.is_mock() => {
-                    v.message(28, "会话操作尚未接入");
-                    56
-                }
                 Page::Main(Power) => v.power(self),
                 Page::Main(Nearby) => v.extension(self, p),
                 Page::Network(i) => v.network_details(s, *i),
@@ -79,7 +75,7 @@ impl Shell {
                     v.message(102, &format!("性能模式   {}", s.mode.label()));
                     132
                 }
-                Page::Confirm(a) => {
+                Page::Confirm(a) if s.is_mock() => {
                     v.back_heading(a.label());
                     v.message(67, "仅模拟 · 不会执行系统操作");
                     v.choice(
@@ -342,31 +338,51 @@ impl View<'_> {
     fn power(&mut self, shell: &Shell) -> i32 {
         use SessionAction as S;
         let w = self.w();
+        let sys = shell.state().system.as_deref();
         let actions = [
             (S::Lock, Icon::Lock),
             (S::Sleep, Icon::Moon),
+            (S::Hibernate, Icon::Hibernate),
             (S::Logout, Icon::Logout),
             (S::Reboot, Icon::Restart),
             (S::Shutdown, Icon::Power),
         ];
-        let count = if shell.cfg.enabled(Lock) { 5 } else { 4 };
-        for (i, (act, icon)) in actions.into_iter().skip(5 - count).enumerate() {
+        let actions: Vec<_> = actions
+            .into_iter()
+            .filter(|(action, _)| match action {
+                S::Lock => shell.cfg.enabled(Lock),
+                S::Hibernate => sys.is_some_and(|sys| sys.session.hibernate),
+                _ => true,
+            })
+            .collect();
+        let count = actions.len();
+        for (i, (act, icon)) in actions.into_iter().enumerate() {
             let x = w * i as i32 / count as i32;
             let rect = Rect::new(x, 0, w * (i + 1) as i32 / count as i32 - x, 106);
             let action = match act {
-                S::Lock | S::Sleep => Action::Device(Cmd::Session(act)),
+                S::Lock | S::Sleep if sys.is_none() => Action::Device(Cmd::Session(act)),
                 _ => Action::Page(Page::Confirm(act)),
             };
-            let focused = self.target(rect, action, act.label());
+            let enabled = sys.is_none_or(|sys| !sys.read_only && sys.session.supports(act));
+            let focused = enabled && self.target(rect, action, act.label());
             let fg = self.color(
                 focused,
-                if act == S::Shutdown {
+                if !enabled {
+                    self.theme.disabled
+                } else if act == S::Shutdown {
                     self.theme.danger
                 } else {
                     self.theme.foreground
                 },
             );
-            let dim = self.color(focused, self.theme.secondary);
+            let dim = self.color(
+                focused,
+                if enabled {
+                    self.theme.secondary
+                } else {
+                    self.theme.disabled
+                },
+            );
             self.frame.scene.icon(rect.cx(), 37, icon, 20, fg);
             self.frame.scene.text(
                 Rect::new(x, 61, rect.w, 24),
@@ -388,6 +404,7 @@ impl View<'_> {
             let condition = s
                 .system
                 .as_ref()
+                .filter(|_| !matches!(m, Power | Lock))
                 .and_then(|sys| Provider::of(m).map(|provider| sys.health(provider)));
             let missing =
                 condition.is_some_and(|h| h.status != Status::Ready || h.feedback.failed());

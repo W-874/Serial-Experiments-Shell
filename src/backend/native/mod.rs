@@ -12,6 +12,7 @@ mod media;
 mod network;
 mod power;
 mod radio;
+mod session;
 mod supervisor;
 
 use super::*;
@@ -111,6 +112,7 @@ enum Snapshot {
     Network(NetworkSnapshot),
     Bluetooth(BluetoothSnapshot),
     Media(MediaSnapshot),
+    Session(SessionSnapshot),
 }
 
 impl Snapshot {
@@ -122,6 +124,7 @@ impl Snapshot {
             Provider::Network => Self::Network(Default::default()),
             Provider::Bluetooth => Self::Bluetooth(Default::default()),
             Provider::Media => Self::Media(Default::default()),
+            Provider::Session => Self::Session(Default::default()),
         }
     }
 }
@@ -133,8 +136,8 @@ struct Update {
 
 #[derive(Default)]
 struct Pending {
-    epochs: [u64; 6],
-    updates: [Option<Update>; 6],
+    epochs: [u64; Provider::ALL.len()],
+    updates: [Option<Update>; Provider::ALL.len()],
     artwork: Option<(u64, Artwork)>,
     resumed: bool,
 }
@@ -184,6 +187,7 @@ fn provider(command: Command) -> Option<Provider> {
         Mute | Mic | SelectOutput(_) | SelectInput(_) | Set(Slider::Volume | Slider::App(_), _) => {
             Some(Provider::Audio)
         }
+        Session(_) => Some(Provider::Session),
         Set(Slider::Brightness, _) => Some(Provider::Backlight),
         PlayPause | Skip(_) | Seek(_) | CyclePlayer => Some(Provider::Media),
         Wifi | Connect(_) | ConnectNew(_) | Scan(Module::Network) | Cancel(Module::Network) => {
@@ -365,6 +369,7 @@ impl Native {
                 s.bluetooth_on = data.bluetooth_on;
                 s.devices = data.devices;
             }
+            Snapshot::Session(data) => sys.session = data,
             Snapshot::Media(mut data) => {
                 if data.art != sys.media.art || health.revision != previous.revision {
                     sys.artwork = None;
@@ -473,6 +478,11 @@ impl Backend for Native {
         if health.status != Status::Ready {
             return Err(health.label());
         }
+        if let Command::Session(action) = command
+            && (!self.system().session.supports(action) || health.feedback.busy())
+        {
+            return Err("当前会话无法执行此操作");
+        }
         if matches!(command, Command::Pair(_) | Command::ConnectNew(_))
             && !self.system().external_agents
             && self.system().agent != Some(kind)
@@ -522,7 +532,10 @@ impl Backend for Native {
                 revision: health.revision,
             },
         )?;
-        if matches!(command, Command::Pair(_) | Command::ConnectNew(_)) {
+        if matches!(
+            command,
+            Command::Pair(_) | Command::ConnectNew(_) | Command::Session(_)
+        ) {
             self.system_mut().health[kind as usize].feedback = Feedback::Applying;
         }
         Ok(())
@@ -625,6 +638,13 @@ impl Backend for Native {
                         "count":s.devices.len(), "powered":s.bluetooth_on,
                         "connected":s.devices.iter().any(|d| d.connected),
                         "paired":s.devices.iter().filter(|d| d.paired).count(),
+                    }),
+                ),
+                Provider::Session => (
+                    "session",
+                    json!({
+                        "active":sys.session.active,"suspend":sys.session.suspend,
+                        "hibernate":sys.session.hibernate,"reboot":sys.session.reboot,"shutdown":sys.session.shutdown,
                     }),
                 ),
                 Provider::Media => (

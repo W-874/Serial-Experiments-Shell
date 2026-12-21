@@ -106,15 +106,17 @@ pub enum Provider {
     Network,
     Bluetooth,
     Media,
+    Session,
 }
 impl Provider {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Battery,
         Self::Backlight,
         Self::Audio,
         Self::Network,
         Self::Bluetooth,
         Self::Media,
+        Self::Session,
     ];
     pub fn module(self) -> Module {
         match self {
@@ -124,11 +126,13 @@ impl Provider {
             Self::Network => Module::Network,
             Self::Bluetooth => Module::Bluetooth,
             Self::Media => Module::Media,
+            Self::Session => Module::Power,
         }
     }
     pub fn of(module: Module) -> Option<Self> {
         match module {
             Module::Mic => Some(Self::Audio),
+            Module::Lock => Some(Self::Session),
             _ => Self::ALL.into_iter().find(|p| p.module() == module),
         }
     }
@@ -266,8 +270,32 @@ impl PartialEq for Artwork {
 }
 impl Eq for Artwork {}
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SessionSnapshot {
+    pub active: bool,
+    pub suspend: bool,
+    pub hibernate: bool,
+    pub reboot: bool,
+    pub shutdown: bool,
+}
+
+impl SessionSnapshot {
+    pub fn supports(self, action: super::SessionAction) -> bool {
+        use super::SessionAction::*;
+        self.active
+            && match action {
+                Lock | Logout => true,
+                Sleep => self.suspend,
+                Hibernate => self.hibernate,
+                Reboot => self.reboot,
+                Shutdown => self.shutdown,
+            }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct System {
+    pub session: SessionSnapshot,
     pub health: [Health; Provider::ALL.len()],
     pub read_only: bool,
     pub external_agents: bool,
