@@ -246,6 +246,12 @@ def exercise_privacy(s, shots):
     panel = open_panel(s)
     s.click(panel["x"] + panel["width"] - 24, panel["y"] + 77)
     expect(s, count=3)
+    # The capture worker publishes the new count before the resized panel
+    # can commit. SES deliberately ignores presses on obsolete row targets.
+    # Wait for that frame, then hit the visible clear button exactly once.
+    state = s.wait(lambda st: (st["outputs"][0]["panel"] or {}).get("height", 0)
+                   == panel["height"] - 50, "three visible clipboard rows after deletion")
+    panel = state["outputs"][0]["panel"]
     s.click(panel["x"] + panel["width"] - 24, panel["y"] + 24)
     expect(s, count=0)
     s.ses("close")
