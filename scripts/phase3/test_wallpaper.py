@@ -235,7 +235,7 @@ def backdrop(s, shots):
     s.start("--mock", "--fixed-time", config=scene("solid"))
     s.wait(lambda st: st["outputs"][0]["wallpaper"], "nested background")
     wrapper = s.root / "with-background.kdl"
-    rule = Path(__file__).resolve().parents[2] / "docs/phase3/wallpaper.kdl"
+    rule = Path(__file__).resolve().parents[2] / "docs/phase3/niri.kdl"
     wrapper.write_text(f'include "niri.kdl"\ninclude "{rule}"\n')
     s.run("niri", "validate", "-c", wrapper)
     image = s.root / "overview.png"
@@ -257,6 +257,40 @@ def backdrop(s, shots):
         shutil.copyfile(image, shots / "wallpaper-backdrop.png")
     s.run("niri", "msg", "action", "close-overview")
     s.wait(lambda st: not st["keyboardFocus"], "background does not take focus")
+    for n in range(2):
+        s.spawn("foot", "--title", f"Fixture {n}", "sleep", "45")
+        until(lambda: len(s.niri_msg("windows")) == n + 1, message="nested fixture windows")
+
+    def squares():
+        s.run("grim", "-t", "png", image)
+        with Image.open(image) as frame:
+            frame = frame.convert("RGB")
+            accent, gray = (125, 207, 255), (119, 119, 119)
+            # Some clients size in character cells. Measure window boundaries
+            # from the composited pixels instead of assuming half-screen widths.
+            def stripe(x, y):
+                return frame.getpixel((x, y))
+            middle = frame.height // 2
+            edges = [x for x in range(1, frame.width) if stripe(x, middle) in (accent, gray)
+                     and stripe(x - 1, middle) != stripe(x, middle)]
+            if len(edges) != 4 or edges[0] != 2 or edges[2] - edges[1] != 4:
+                return False
+            a, b, c, d = edges
+            for start, end, color in [(a, b, gray), (c, d, accent)]:
+                for x in [start, end]:
+                    for y in (28, 29, 40, middle):
+                        if any(stripe(x + i, y) != color for i in (0, 1)):
+                            return False
+                    if stripe(x - 1, middle) == color or stripe(x + 2, middle) == color:
+                        return False
+                if any(stripe(start + 10, y) != c for y, c in
+                       [(26, BACKGROUND), (27, BACKGROUND), (28, color), (29, color)]):
+                    return False
+            return all(stripe(b + i, middle) == BACKGROUND for i in (2, 3))
+
+    until(squares, message="2px square niri borders and gaps")
+    if shots:
+        shutil.copyfile(image, shots / "niri-borders.png")
     s.stop()
     print("niri backdrop rule covers workspace gaps and overview margins")
 
