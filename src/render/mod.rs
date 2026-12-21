@@ -207,6 +207,10 @@ fn sk(c: Color) -> tiny_skia::Color {
     tiny_skia::Color::from_rgba8(r, g, b, 255)
 }
 
+pub(crate) fn valid_buffer(size: Rect) -> bool {
+    size.w > 0 && size.h > 0 && i64::from(size.w) * i64::from(size.h) <= 32 * 1024 * 1024
+}
+
 pub fn scale_rect(rect: Rect, scale: f32) -> Rect {
     let px = |v: i32| (v as f32 * scale).round() as i32;
     Rect::new(
@@ -272,10 +276,7 @@ impl Renderer {
             return Err("invalid scale".into());
         }
         let frame = Rect::new(0, 0, region.w, region.h);
-        if frame.w <= 0
-            || frame.h <= 0
-            || i64::from(frame.w) * i64::from(frame.h) > 32 * 1024 * 1024
-        {
+        if !valid_buffer(frame) {
             return Err(format!("invalid buffer {}×{}", frame.w, frame.h));
         }
         let mut image =

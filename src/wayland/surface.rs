@@ -89,7 +89,7 @@ struct Buffers {
 impl Buffers {
     fn new(shm: &Shm, size: Rect) -> Result<Self, String> {
         let pixels = i64::from(size.w) * i64::from(size.h);
-        if size.w <= 0 || size.h <= 0 || pixels > 32 * 1024 * 1024 {
+        if !crate::render::valid_buffer(size) {
             return Err("invalid wl_shm dimensions".into());
         }
         // SlotPool rounds slots up to 64 bytes. Starting a few bytes short
