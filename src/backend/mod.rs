@@ -2,7 +2,9 @@ pub mod compositor;
 mod mock;
 mod model;
 mod native;
+mod shortcut;
 pub use native::{Approval, Native};
+pub use shortcut::Shortcut;
 
 use crate::config::Module;
 pub use mock::Mock;
@@ -238,6 +240,17 @@ pub enum Command {
 pub trait Backend {
     fn state(&self) -> &State;
     fn send(&mut self, command: Command) -> Result<(), &'static str>;
+    /// A native adapter may complete asynchronously. Keep the consumer
+    /// alive until it returns the corresponding ticket, even without a Bar.
+    fn shortcut(&mut self, key: Shortcut, limit: u8) -> Result<Option<u64>, &'static str> {
+        if let Some(command) = key.command(self.state(), limit)? {
+            self.send(command)?;
+        }
+        Ok(None)
+    }
+    fn result(&self, _provider: Provider, _ticket: u64) -> Option<Feedback> {
+        None
+    }
     fn demand(&mut self, _demand: Demand) {}
     fn approval(&self) -> Option<Approval<'_>> {
         None

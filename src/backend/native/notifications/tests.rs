@@ -28,6 +28,7 @@ fn example() -> Submission {
 
 fn request(store: &Store, command: Command) -> Request {
     Request {
+        ticket: 0,
         command,
         revision: store.revision,
     }

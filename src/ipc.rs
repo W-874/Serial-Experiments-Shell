@@ -1,7 +1,7 @@
-//! Small, session-local v1 command surface. Streams carry only allowlisted
-//! observations. Neither socket exposes general execution or credentials.
+//! Session-local v1 IPC. Streams carry observations and fixed hardware keys.
+//! Neither socket exposes general execution or credentials.
 pub(crate) mod observe;
-pub use observe::observe;
+pub use observe::{observe, shortcut};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{

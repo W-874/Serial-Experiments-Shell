@@ -230,6 +230,7 @@ pub(super) async fn run(
     let mut last = None;
     let mut feedback = Feedback::Idle;
     let mut pending: Option<Request> = None;
+    let mut reply = None;
     loop {
         let settings = *service.settings.borrow_and_update();
         let (current, mut data) = match detect(root)? {
@@ -245,13 +246,15 @@ pub(super) async fn run(
             feedback = Feedback::Idle;
         }
         data.writable = target.is_some() && !settings.read_only && login.is_some();
-        if last.as_ref() != Some(&(data.clone(), feedback, identity)) {
+        if reply.is_some() || last.as_ref() != Some(&(data.clone(), feedback, identity)) {
             let status = if target.is_some() {
                 Status::Ready
             } else {
                 Status::Unsupported
             };
-            service.tx.publish(identity, status, data.clone(), feedback);
+            service
+                .tx
+                .publish_reply(identity, status, data.clone(), feedback, reply.take());
             last = Some((data.clone(), feedback, identity));
         }
         if let Some(req) = pending.take() {
@@ -272,6 +275,7 @@ pub(super) async fn run(
                 }
                 _ => Feedback::Stale,
             };
+            reply = Some((req.ticket, feedback));
             continue;
         }
         tokio::select! {
@@ -292,7 +296,9 @@ pub(super) async fn run(
             req = service.commands.recv() => {
                 let Some(mut latest) = req else { return Ok(()); };
                 // Only one write in flight. Collapse the tail while logind replies.
-                while let Ok(newer) = service.commands.try_recv() { latest = newer; }
+                while latest.ticket == 0 && let Ok(newer) = service.commands.try_recv() {
+                    latest = newer;
+                }
                 pending = Some(latest);
             }
         }

@@ -601,12 +601,34 @@ pub(super) async fn run(
     let mut registry = Registry::default();
     registry.discover(bus).await?;
     let mut publish = true;
+    let mut shortcut: Option<(u64, String)> = None;
+    let mut reply = None;
     loop {
         if publish {
+            let skipping = registry
+                .pending
+                .as_ref()
+                .is_some_and(|p| p.started && matches!(p.command, Command::Skip(_)));
             let (status, snapshot, feedback) = registry.snapshot(settings.read_only);
+            if registry.pending.is_none()
+                && let Some((id, owner)) = shortcut.take()
+            {
+                // Some players send the new track before replying to Next.
+                // Only accept that change from the same selected owner.
+                let changed =
+                    skipping && registry.selected().is_some_and(|(name, ..)| name == owner);
+                reply = Some((
+                    id,
+                    match feedback {
+                        Feedback::Idle if changed => Feedback::Success,
+                        Feedback::Idle => Feedback::Stale,
+                        f => f,
+                    },
+                ));
+            }
             service
                 .tx
-                .publish(registry.revision, status, snapshot, feedback);
+                .publish_reply(registry.revision, status, snapshot, feedback, reply.take());
         }
         publish = true;
         tokio::select! {
@@ -627,6 +649,15 @@ pub(super) async fn run(
             },
             result = command_reply(&mut registry.pending) => registry.sent(bus, result, settings.read_only),
             request = service.commands.recv() => match request {
+                Some(req) if req.ticket != 0 => {
+                    if registry.pending.is_none() && registry.revision == req.revision
+                        && let Some((owner, ..)) = registry.selected() {
+                        shortcut = Some((req.ticket, owner.to_owned()));
+                        registry.command(bus, req, settings.read_only);
+                    } else {
+                        reply = Some((req.ticket, Feedback::Stale));
+                    }
+                }
                 Some(req) => registry.command(bus, req, settings.read_only),
                 None => return Ok(()),
             },
@@ -721,6 +752,7 @@ mod tests {
         registry.snapshot(false);
         let first = registry.revision;
         let latest = Request {
+            ticket: 0,
             command: Command::Seek(75),
             revision: first,
         };

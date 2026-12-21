@@ -1,9 +1,12 @@
-//! Read-only IPC uses bounded, nonblocking stream clients. The socket itself
-//! tracks client lifetime, so a disconnected reader immediately loses demand.
+//! Bounded, nonblocking stream clients. The socket tracks client lifetime,
+//! so a disconnected reader or key binding immediately loses demand.
 use super::{
     App, Demand, Generic, Interest, LoopHandle, Mode, Module, PostAction, RegistrationToken, Shell,
 };
-use crate::ipc::observe::{LIMIT, Operation, Query, TIMEOUT};
+use crate::{
+    backend::{Feedback, Provider, Shortcut, Status},
+    ipc::observe::{LIMIT, Operation, Query, TIMEOUT},
+};
 use rustix::net::sockopt::{set_socket_send_buffer_size, socket_peercred};
 use serde_json::{Value, json};
 use std::{
@@ -28,6 +31,7 @@ struct Client {
     input: Vec<u8>,
     query: Option<(Query, Module)>,
     last: Option<Value>,
+    ticket: Option<(u64, u64)>,
 }
 
 fn send(mut stream: &UnixStream, id: u64, data: Value) -> bool {
@@ -133,7 +137,76 @@ impl Client {
         true
     }
 
-    fn update(&mut self, shell: &Shell, now: Instant) -> bool {
+    fn key(&mut self, shell: &mut Shell, key: Shortcut, busy: &mut bool) -> bool {
+        let query = &self.query.as_ref().unwrap().0;
+        let id = query.request_id;
+        let state = shell.state();
+        if state.read_only() || shell.cfg.services.read_only {
+            return reject(&self.stream, id, "read-only");
+        }
+        if *busy {
+            return true;
+        }
+        let sys = state.system.as_deref();
+        let health = sys.map(|sys| sys.health(key.provider()));
+        let result = if let Some((ticket, generation)) = self.ticket {
+            match shell.shortcut_result(key, ticket) {
+                Some(Feedback::Success) => "acknowledged",
+                Some(Feedback::Denied) => return reject(&self.stream, id, "denied"),
+                Some(Feedback::Timeout) => return reject(&self.stream, id, "timeout"),
+                Some(Feedback::Cancelled | Feedback::Stale) => {
+                    return reject(&self.stream, id, "stale");
+                }
+                Some(_) => return reject(&self.stream, id, "failed"),
+                None if health
+                    .is_some_and(|h| h.revision == generation && h.status == Status::Ready) =>
+                {
+                    *busy = true;
+                    return true;
+                }
+                None => return reject(&self.stream, id, "stale"),
+            }
+        } else {
+            // On a cold start the sysfs snapshot can precede discovery of logind.
+            if let Some(health) = health {
+                match health.status {
+                    Status::Ready
+                        if key.provider() == Provider::Backlight
+                            && sys.is_some_and(|s| !s.backlight.writable) =>
+                    {
+                        return true;
+                    }
+                    Status::Ready => {}
+                    Status::Loading => return true,
+                    Status::Unsupported => return reject(&self.stream, id, "unsupported"),
+                    _ => return reject(&self.stream, id, "unavailable"),
+                }
+            }
+            match shell.shortcut(key) {
+                Err(reason) => return reject(&self.stream, id, reason),
+                Ok(Some(ticket)) => {
+                    self.ticket = Some((ticket, health.unwrap().revision));
+                    *busy = true;
+                    return true;
+                }
+                Ok(None) if health.is_none() => "simulated",
+                Ok(None) => "unchanged",
+            }
+        };
+        send(
+            &self.stream,
+            id,
+            json!({"ok":true,"result":{"key":query.topic,"status":result}}),
+        );
+        false
+    }
+
+    fn update(
+        &mut self,
+        shell: &mut Shell,
+        now: Instant,
+        busy: &mut [bool; Provider::ALL.len()],
+    ) -> bool {
         if self.deadline.is_some_and(|d| d <= now) {
             let id = self.query.as_ref().map_or(0, |(q, _)| q.request_id);
             return reject(&self.stream, id, "timeout");
@@ -144,6 +217,10 @@ impl Client {
         let id = query.request_id;
         if !allowed(shell, *kind) {
             return reject(&self.stream, id, "disabled");
+        }
+        if query.op == Operation::Key {
+            let key = Shortcut::parse(&query.topic).expect("validated key");
+            return self.key(shell, key, &mut busy[key.provider() as usize]);
         }
         let value = snapshot(shell, *kind, &query.topic);
         if self.last.is_none() && value["status"] == "loading" {
@@ -226,6 +303,7 @@ impl Readers {
                                     input: Vec::new(),
                                     query: None,
                                     last: None,
+                                    ticket: None,
                                 },
                             );
                         }
@@ -239,8 +317,10 @@ impl Readers {
 
     pub(super) fn demand(&self, shell: &Shell, demand: &mut Demand) {
         for client in self.clients.values() {
-            if let Some((_, kind)) = &client.query
+            if let Some((query, kind)) = &client.query
                 && allowed(shell, *kind)
+                && !(query.op == Operation::Key
+                    && (shell.state().read_only() || shell.cfg.services.read_only))
             {
                 demand.request(*kind, false);
             }
@@ -248,25 +328,34 @@ impl Readers {
     }
     pub(super) fn publish(
         &mut self,
-        shell: &Shell,
+        shell: &mut Shell,
         handle: LoopHandle<'_, App>,
         now: Instant,
     ) -> bool {
         let mut removed = false;
-        self.clients.retain(|_, client| {
-            if client.update(shell, now) {
-                return true;
-            }
-            handle.remove(client.token);
-            removed |= client.query.is_some();
-            false
-        });
+        // Finish submitted keys before accepting any more for that device.
+        // A burst of relative volume changes must use the acknowledged levels.
+        let mut busy = [false; Provider::ALL.len()];
+        for submitted in [true, false] {
+            self.clients.retain(|_, client| {
+                if client.ticket.is_some() != submitted || client.update(shell, now, &mut busy) {
+                    return true;
+                }
+                handle.remove(client.token);
+                removed |= client.query.is_some();
+                false
+            });
+        }
         removed
     }
     pub(super) fn close(&self) {
         for client in self.clients.values() {
             if let Some((q, _)) = &client.query {
-                send(&client.stream, q.request_id, json!({"ok":true,"end":true}));
+                if q.op == Operation::Subscribe {
+                    send(&client.stream, q.request_id, json!({"ok":true,"end":true}));
+                } else {
+                    reject(&client.stream, q.request_id, "cancelled");
+                }
             }
         }
     }

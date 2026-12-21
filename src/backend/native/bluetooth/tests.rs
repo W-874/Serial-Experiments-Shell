@@ -72,6 +72,7 @@ fn battery_change_preserves_actions_but_connection_change_rejects_a_stale_toggle
     let (ids, data) = snapshot(&cache(false, 53), &view.targets, true);
     assert!(view.update(ids, data, Status::Ready, Feedback::Idle));
     let request = Request {
+        ticket: 0,
         command: Command::ToggleDevice(0),
         revision: view.revision,
     };
@@ -109,6 +110,7 @@ fn pairing_requires_an_opt_in_and_read_only_blocks_every_write() {
         ..Default::default()
     };
     let request = |command| Request {
+        ticket: 0,
         command,
         revision: view.revision,
     };
@@ -196,6 +198,7 @@ fn remove(view: &View<BluetoothSnapshot, Targets>, panel: bool) -> Result<Operat
             ..Default::default()
         },
         Request {
+            ticket: 0,
             command: Command::Remove(0),
             revision: view.revision,
         },

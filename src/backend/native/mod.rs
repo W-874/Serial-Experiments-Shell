@@ -41,6 +41,9 @@ fn revision() -> u64 {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Request {
+    // Zero denotes normal panel input. Hardware key clients wait for
+    // adapter acknowledgement independently of coalesced observations.
+    ticket: u64,
     command: Command,
     revision: u64,
 }
@@ -87,6 +90,16 @@ impl<T> Publisher<T> {
         }
     }
     fn publish(&self, revision: u64, status: Status, data: T, feedback: Feedback) {
+        self.publish_reply(revision, status, data, feedback, None);
+    }
+    fn publish_reply(
+        &self,
+        revision: u64,
+        status: Status,
+        data: T,
+        feedback: Feedback,
+        reply: Option<(u64, Feedback)>,
+    ) {
         let update = Update {
             health: Health {
                 revision,
@@ -99,6 +112,11 @@ impl<T> Publisher<T> {
             let mut pending = self.inbox.lock();
             if pending.epochs[self.kind as usize] != self.epoch {
                 return;
+            }
+            if let Some((ticket, result)) = reply
+                && ticket != 0
+            {
+                pending.replies[self.kind as usize] = Some((ticket, result));
             }
             pending.updates[self.kind as usize]
                 .replace(update)
@@ -145,8 +163,11 @@ struct Update {
     data: Snapshot,
 }
 
+type Replies = [Option<(u64, Feedback)>; Provider::ALL.len()];
+
 #[derive(Default)]
 struct Pending {
+    replies: Replies,
     epochs: [u64; Provider::ALL.len()],
     updates: [Option<Update>; Provider::ALL.len()],
     artwork: Option<(u64, Artwork)>,
@@ -170,6 +191,7 @@ impl Inbox {
         let mut pending = self.lock();
         pending.epochs[kind as usize] = epoch;
         pending.updates[kind as usize] = None;
+        pending.replies[kind as usize] = None;
         if kind == Provider::Media {
             pending.artwork = None;
         }
@@ -178,6 +200,7 @@ impl Inbox {
 
 pub struct Native {
     state: State,
+    replies: Replies,
     force_read_only: bool,
     demand: Demand,
     inbox: Arc<Inbox>,
@@ -232,6 +255,7 @@ impl Native {
         let state = State::unobserved(force_read_only);
         Self {
             state,
+            replies: Default::default(),
             force_read_only,
             demand: Demand::default(),
             prompts: Arc::new(prompt::Prompts::new(ping.clone())),
@@ -259,6 +283,7 @@ impl Native {
 
     fn reset(&mut self, kind: Provider, status: Status, epoch: u64) {
         self.inbox.activate(kind, epoch);
+        self.replies[kind as usize] = None;
         self.apply(
             kind,
             Update {
@@ -499,10 +524,11 @@ impl Backend for Native {
     }
 
     fn drain(&mut self) -> bool {
-        let (updates, art, resumed) = {
+        let (updates, replies, art, resumed) = {
             let mut inbox = self.inbox.lock();
             (
                 std::mem::take(&mut inbox.updates),
+                std::mem::take(&mut inbox.replies),
                 inbox.artwork.take(),
                 std::mem::take(&mut inbox.resumed),
             )
@@ -511,6 +537,11 @@ impl Backend for Native {
             self.resume = revision();
             self.configure(self.demand.clone(), true);
             return true;
+        }
+        for (slot, incoming) in self.replies.iter_mut().zip(replies) {
+            if incoming.is_some() {
+                *slot = incoming;
+            }
         }
         let mut changed = self.prompts.sync(&mut self.form);
         for (kind, item) in Provider::ALL.into_iter().zip(updates) {
@@ -527,6 +558,45 @@ impl Backend for Native {
             changed = true;
         }
         changed
+    }
+
+    fn shortcut(
+        &mut self,
+        key: Shortcut,
+        limit: u8,
+    ) -> std::result::Result<Option<u64>, &'static str> {
+        let Some(command) =
+            key.command(&self.state, limit.min(self.demand.services.volume_limit))?
+        else {
+            return Ok(None);
+        };
+        let kind = key.provider();
+        let health = self.system().health(kind);
+        // A hardware key never supersedes an outstanding drag or transport action.
+        if health.feedback.busy()
+            || self
+                .system()
+                .preview
+                .is_some_and(|(s, _)| provider(Command::Set(s, 0)) == Some(kind))
+        {
+            return Err("busy");
+        }
+        let ticket = revision();
+        self.dispatch(
+            kind,
+            Request {
+                ticket,
+                command,
+                revision: health.revision,
+            },
+        )
+        .map_err(|_| "busy")?;
+        Ok(Some(ticket))
+    }
+
+    fn result(&self, provider: Provider, ticket: u64) -> Option<Feedback> {
+        let (id, feedback) = self.replies[provider as usize]?;
+        (ticket == id).then_some(feedback)
     }
 
     fn send(&mut self, mut command: Command) -> std::result::Result<(), &'static str> {
@@ -573,6 +643,7 @@ impl Backend for Native {
                 self.next_level,
                 kind,
                 Request {
+                    ticket: 0,
                     command,
                     revision: health.revision,
                 },
@@ -588,6 +659,7 @@ impl Backend for Native {
         self.dispatch(
             kind,
             Request {
+                ticket: 0,
                 command,
                 revision: health.revision,
             },

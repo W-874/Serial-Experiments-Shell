@@ -92,6 +92,7 @@ fn coalescing_keeps_last_value_and_never_retargets_after_hotplug() {
     assert_eq!(
         requests.try_recv().unwrap(),
         Request {
+            ticket: 0,
             command: Command::Set(Slider::Volume, 62),
             revision: 10
         }
@@ -186,4 +187,44 @@ fn stale_art_cannot_overwrite_current_owner_or_survive_close() {
     assert!(!native.diagnostics().to_string().contains("private-marker"));
     native.demand(Demand::default());
     assert!(native.system().artwork.is_none());
+}
+
+#[test]
+fn shortcut_acknowledgement_survives_newer_device_data_but_not_reconfiguration() {
+    let (mut native, mut requests) = isolated(Provider::Audio, false);
+    let source = publisher(&native);
+    source.publish(42, Status::Ready, audio(60), Feedback::Idle);
+    native.drain();
+    let id = native.shortcut(Shortcut::Louder, 100).unwrap().unwrap();
+    let request = requests.try_recv().unwrap();
+    assert_eq!(request.ticket, id);
+    assert_eq!(request.command, Command::Set(Slider::Volume, 62));
+    assert_eq!(native.result(Provider::Audio, id), None);
+    source.publish_reply(
+        42,
+        Status::Ready,
+        audio(62),
+        Feedback::Success,
+        Some((id, Feedback::Success)),
+    );
+    source.publish(42, Status::Ready, audio(23), Feedback::Idle);
+    native.drain();
+    assert_eq!(native.state().volume, 23);
+    assert_eq!(native.result(Provider::Audio, id), Some(Feedback::Success));
+    assert_eq!(native.result(Provider::Media, id), None);
+    assert_eq!(native.result(Provider::Audio, id + 1), None);
+    let mut disabled = native.demand.clone();
+    disabled.services.read_only = true;
+    native.demand(disabled);
+    source.publish_reply(
+        42,
+        Status::Ready,
+        audio(31),
+        Feedback::Success,
+        Some((id, Feedback::Success)),
+    );
+    assert!(!native.drain());
+    assert_eq!(native.result(Provider::Audio, id), None);
+    assert_eq!(native.shortcut(Shortcut::Mute, 100), Err("read-only"));
+    assert!(requests.try_recv().is_err());
 }

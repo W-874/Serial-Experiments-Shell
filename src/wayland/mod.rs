@@ -904,7 +904,10 @@ pub fn run(options: Options) -> Result<()> {
             app.sync_devices();
         }
         app.timers(now);
-        if app.readers.publish(&app.shell, event_loop.handle(), now) {
+        if app
+            .readers
+            .publish(&mut app.shell, event_loop.handle(), now)
+        {
             app.sync_devices();
         }
         app.paint()?;

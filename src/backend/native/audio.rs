@@ -68,9 +68,10 @@ enum Destination {
 }
 
 impl Destination {
-    fn publish(&mut self, rev: u64, data: AudioSnapshot, feedback: Feedback) {
+    fn publish(&mut self, rev: u64, data: AudioSnapshot, reply: Option<(u64, Feedback)>) {
+        let feedback = reply.map_or(Feedback::Idle, |(_, f)| f);
         match self {
-            Self::Ui(tx) => tx.publish(rev, Status::Ready, data, feedback),
+            Self::Ui(tx) => tx.publish_reply(rev, Status::Ready, data, feedback, reply),
             #[cfg(test)]
             Self::Test(send) => send(rev, data, feedback),
         }
@@ -116,6 +117,8 @@ impl Pending {
         // Only replace consecutive changes to the same target. Never cross a
         // mute, a route switch, or a change of device identity.
         if let Some(last) = self.requests.back_mut()
+            && last.ticket == 0
+            && request.ticket == 0
             && last.revision == request.revision
             && let (Command::Set(a, _), Command::Set(b, _)) = (last.command, request.command)
             && a == b
@@ -436,7 +439,7 @@ impl Session<'_> {
                 }
                 let view = devices.snapshot();
                 if answer.is_some() || previous.as_ref() != Some(&view) {
-                    destination.publish(rev, view.clone(), answer.take().unwrap_or(Feedback::Idle));
+                    destination.publish(rev, view.clone(), answer.take());
                     previous = Some(view);
                 }
                 // Reconcile events that arrived during these requests before
@@ -478,7 +481,7 @@ impl Session<'_> {
                     Some((flight, refresh))
                 }
                 Err(error) => {
-                    answer = Some(error);
+                    answer = Some((request.ticket, error));
                     None
                 }
             };
@@ -490,11 +493,14 @@ impl Session<'_> {
                 // A rejected write still leaves a usable connection. A
                 // transport error or timeout must discard this session.
                 let result = self.receive(flight)?;
-                answer = Some(if result.done == Some(true) {
-                    Feedback::Success
-                } else {
-                    self.failure()
-                });
+                answer = Some((
+                    request.ticket,
+                    if result.done == Some(true) {
+                        Feedback::Success
+                    } else {
+                        self.failure()
+                    },
+                ));
                 self.dirty.set(self.dirty.get() | refresh);
             }
         }

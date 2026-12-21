@@ -9,7 +9,11 @@ use std::{
 };
 
 fn request(revision: u64, command: Command) -> Request {
-    Request { command, revision }
+    Request {
+        ticket: 0,
+        command,
+        revision,
+    }
 }
 
 fn level(percent: u8) -> Command {

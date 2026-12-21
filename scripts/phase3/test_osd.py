@@ -75,7 +75,7 @@ margin={margin}
 """
 
 
-def sandbox(s, sysfs):
+def sandbox(s, sysfs, *, cli_peer=False):
     audio.private_server(s)
     display = s.root / s.env["WAYLAND_DISPLAY"]
     if (display.parent != s.root or not display.is_socket()
@@ -83,8 +83,13 @@ def sandbox(s, sysfs):
             or s.env["DBUS_SYSTEM_BUS_ADDRESS"] != f"unix:path={s.root}/test-system-bus"
             or s.env["DBUS_SESSION_BUS_ADDRESS"] != f"unix:path={s.root}/media-bus"):
         raise RuntimeError("expected a fully private Session")
-    cmd = ["bwrap", "--unshare-all", "--die-with-parent", "--clearenv",
-           "--ro-bind", "/nix/store", "/nix/store", "--dev", "/dev", "--proc", "/proc",
+    # Stream CLI peers require a PID visible to SO_PEERCRED. Keep the PID
+    # namespace only for that test, and do not mount the host's procfs.
+    isolation = (["--unshare-user", "--unshare-ipc", "--unshare-net", "--unshare-uts"]
+                 if cli_peer else ["--unshare-all"])
+    cmd = ["bwrap", *isolation, "--die-with-parent", "--clearenv",
+           "--ro-bind", "/nix/store", "/nix/store", "--dev", "/dev",
+           "--dir" if cli_peer else "--proc", "/proc",
            "--tmpfs", "/tmp", "--bind", s.root, s.root, "--chdir", s.root,
            "--ro-bind", sysfs, "/sys/class/backlight", "--ro-bind", s.binary, "/ses",
            "--setenv", "LANG", "C.UTF-8"]

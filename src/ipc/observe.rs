@@ -1,7 +1,7 @@
-//! Versioned line protocol for read-only observations. The command datagram
-//! socket never gains a generic execution or device-mutation operation.
+//! Stream requests observe a topic or issue one allowlisted hardware key.
+//! Only established read-only subscriptions are safe to retry.
 use super::{directory, request_id};
-use crate::config::Module;
+use crate::{backend::Shortcut, config::Module};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -19,6 +19,7 @@ pub(crate) const TIMEOUT: Duration = Duration::from_secs(5);
 pub(crate) enum Operation {
     Get,
     Subscribe,
+    Key,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -33,6 +34,9 @@ impl Query {
     pub fn module(&self) -> Result<Module, &'static str> {
         if self.v != 1 {
             return Err("unsupported-version");
+        }
+        if self.op == Operation::Key {
+            return Shortcut::parse(&self.topic).map(Shortcut::module);
         }
         use Module::*;
         match self.topic.as_str() {
@@ -109,7 +113,7 @@ fn read(query: &Query, established: &mut bool) -> Result<(), End> {
         if reply["v"] != 1 || reply["requestId"] != query.request_id {
             return Err(End::Failed("invalid response".into()));
         }
-        if reply["end"] == true {
+        if reply["end"] == true && query.op == Operation::Subscribe {
             return Ok(());
         }
         if reply["ok"] != true {
@@ -125,7 +129,7 @@ fn read(query: &Query, established: &mut bool) -> Result<(), End> {
                 End::Failed(error.to_string())
             });
         }
-        if query.op == Operation::Get {
+        if query.op != Operation::Subscribe {
             return Ok(());
         }
         first = false;
@@ -136,15 +140,26 @@ fn read(query: &Query, established: &mut bool) -> Result<(), End> {
 /// A daemon restart invalidates every previous observation. Reconnect with
 /// bounded backoff, and emit a new initial snapshot even if values coincide.
 pub fn observe(topic: String, subscribe: bool) -> Result<(), String> {
-    let mut query = Query {
-        v: 1,
-        request_id: 0,
+    exchange(
         topic,
-        op: if subscribe {
+        if subscribe {
             Operation::Subscribe
         } else {
             Operation::Get
         },
+    )
+}
+
+pub fn shortcut(key: String) -> Result<(), String> {
+    exchange(key, Operation::Key)
+}
+
+fn exchange(topic: String, op: Operation) -> Result<(), String> {
+    let mut query = Query {
+        v: 1,
+        request_id: 0,
+        topic,
+        op,
     };
     query.module()?;
     let mut retries = 0;
@@ -160,7 +175,7 @@ pub fn observe(topic: String, subscribe: bool) -> Result<(), String> {
                     started = true;
                     retries = 0;
                 }
-                if !subscribe || !started || retries == 7 {
+                if op != Operation::Subscribe || !started || retries == 7 {
                     return Err(format!("SES IPC: {error}"));
                 }
                 std::thread::sleep(Duration::from_millis(100 << retries.min(5)));

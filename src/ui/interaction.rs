@@ -1,6 +1,9 @@
 use super::{Action, Frame, Key, Location, Page, Panel};
 use crate::{
-    backend::{Backend, Command, Demand, Provider, SessionAction, Slider, State, Status},
+    backend::{
+        Backend, Command, Demand, Feedback, Provider, SessionAction, Shortcut, Slider, State,
+        Status,
+    },
     config::{Config, Module, Module::*},
 };
 use chrono::{Datelike, Months, NaiveDateTime};
@@ -63,6 +66,12 @@ impl Shell {
     }
     pub fn state(&self) -> &State {
         self.devices.state()
+    }
+    pub(crate) fn shortcut(&mut self, key: Shortcut) -> Result<Option<u64>, &'static str> {
+        self.devices.shortcut(key, self.cfg.services.volume_limit)
+    }
+    pub(crate) fn shortcut_result(&self, key: Shortcut, ticket: u64) -> Option<Feedback> {
+        self.devices.result(key.provider(), ticket)
     }
     pub(crate) fn demand(&mut self, demand: Demand) {
         self.devices.demand(demand);

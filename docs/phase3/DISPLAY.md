@@ -65,3 +65,25 @@ python3 scripts/phase3/test_osd.py --binary target/debug/ses --shots renders/m3/
 ```
 
 两项测试只在临时 Sway 中操作虚拟输入设备和输出。壁纸测试检查生成的 PNG、JPEG 的实际显示像素，覆盖同名替换、异常恢复和 1.25 倍缩放的显示器热插拔。OSD 测试要求可运行 bubblewrap 并能使用 Nix 商店中的系统字体。它在隔离的挂载和网络命名空间内运行只读 SES，使用私有 PulseAudio 虚拟设备、私有总线和只读挂载的模拟背光目录。测试由外部更改这些模拟值，验证显示位置、超时、输入穿透和模块开关。`--shots` 可省略。
+
+## 硬件键
+
+没有常驻音量工具时可将合成器按键绑定到 `ses key`。下面是一段可选的 niri 配置，合并到自己的 `binds` 中即可。若已有按键处理程序或由固件直接改亮度，可保留原有方式，OSD 自动响应状态变化。避免在同一个键上重复调节。
+
+```kdl
+binds {
+    XF86AudioRaiseVolume { spawn "ses" "key" "volume-up"; }
+    XF86AudioLowerVolume { spawn "ses" "key" "volume-down"; }
+    XF86AudioMute repeat=false { spawn "ses" "key" "mute"; }
+    XF86AudioMicMute repeat=false { spawn "ses" "key" "mic-mute"; }
+    XF86MonBrightnessUp { spawn "ses" "key" "brightness-up"; }
+    XF86MonBrightnessDown { spawn "ses" "key" "brightness-down"; }
+    XF86AudioPlay repeat=false { spawn "ses" "key" "play-pause"; }
+    XF86AudioPrev repeat=false { spawn "ses" "key" "previous"; }
+    XF86AudioNext repeat=false { spawn "ses" "key" "next"; }
+}
+```
+
+每次加减 5 个百分点，尊重 `services.volumeLimit` 和背光 5% 的可见下限。外部音量已经超过上限时按加号保持原值。切换静音与改音量相互独立。按键只要求相应模块已启用，无需显示顶栏或 OSD。播放器按当前 MPRIS 能力决定可用操作。
+
+每次命令只执行一次。在服务已确认请求、已到上下限、使用模拟后端时，输出的 JSON 中 `status` 分别为 `acknowledged`、`unchanged`、`simulated`。最终设备值以服务实际回报为准。只读模式、模块已禁用、服务忙或无设备时返回非零值。不自动重发失败或超时的按键。可在测试环境用 `python3 scripts/phase3/test_keys.py --binary target/debug/ses` 测试，所有写入都发往私有服务。
