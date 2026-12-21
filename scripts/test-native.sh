@@ -23,12 +23,17 @@ passed=0
 run_suite() {
     local stage=$1 name=$2
     local -a args=(--binary "$binary")
+    local script="scripts/$stage/test_${name}.py"
+    if [[ $name == daily-niri ]]; then
+        script="scripts/$stage/test_daily.py"
+        args+=(--nested)
+    fi
     case "$name" in
         agents|network_details|lifecycle|observe|keys) ;;
         *) if [[ -n $shots ]]; then args+=(--shots "$shots/$name"); fi ;;
     esac
     printf '\n--- %s / %s ---\n' "$stage" "$name"
-    if python3 -u "scripts/$stage/test_$name.py" "${args[@]}"; then
+    if python3 -u "$script" "${args[@]}"; then
         passed=$((passed + 1))
     else
         failures+=("$stage/$name")
@@ -37,7 +42,7 @@ run_suite() {
 for name in power profiles audio media radios agents network_details bluetooth_details lifecycle; do
     run_suite phase2 "$name"
 done
-for name in observe panels keys session notifications tray launcher ime clipboard wallpaper osd daily; do
+for name in observe panels keys session notifications tray launcher ime clipboard wallpaper osd daily daily-niri; do
     run_suite phase3 "$name"
 done
 printf '\n%d private integration suites passed.\n' "$passed"

@@ -1,4 +1,4 @@
-"""Compose the daily TOML on one private seat with two outputs and both buses.
+"""Compose the daily TOML in a private Sway or nested niri session with both buses.
 
 No access to the login seat or its clipboard, notification service, tray, Pulse
 server or device controllers. Only synthetic fixtures are used for input.
@@ -8,6 +8,7 @@ import asyncio
 import json
 from pathlib import Path
 import sys
+import tomllib
 
 from dbus_next import Variant
 from PIL import Image, ImageDraw
@@ -88,12 +89,14 @@ def install_apps(s):
         symbol(i, color).save(icons / f"daily{i}.png")
 
 
-async def compose(s, shots):
+async def compose(s, shots, config, nested):
     private_system_bus(s)
     media.private_session_bus(s)
     pulse.start(s)
     pulse.add_devices(s)
     s.seat()
+    if nested:
+        s.nest_niri()
     s.check_seat()
     s.swaymsg("seat seat0 cursor set 100 600")
     install_apps(s)
@@ -120,7 +123,7 @@ async def compose(s, shots):
             shots.mkdir(parents=True, exist_ok=True)
             await asyncio.to_thread(s.shot, shots / f"daily-{name}.png")
 
-    async def show(panel, output="HEADLESS-1"):
+    async def show(panel, output="winit" if nested else "HEADLESS-1"):
         await asyncio.to_thread(s.ses, "open", panel, "--output", output)
         return await wait(lambda st: st["keyboardFocus"] and st["panel"] == panel
                           and st["panelOutput"] == output
@@ -128,7 +131,10 @@ async def compose(s, shots):
                           f"active {panel} on {output}")
 
     try:
-        await asyncio.to_thread(s.start, "--fixed-time", config=DAILY)
+        await asyncio.to_thread(s.start, "--fixed-time", config=config)
+        if nested:
+            await wait(lambda st: st["niri"] and st["outputs"][0]["activeWorkspace"] is not None,
+                       "live niri workspace and output")
         for service in ("battery", "audio", "network", "bluetooth", "notifications", "tray"):
             await expect(s, service, status="ready")
         await tray.rpc(item.bus, tray.REGISTER, "s", [item.path])
@@ -185,15 +191,20 @@ async def compose(s, shots):
         await asyncio.to_thread(s.ses, "close")
         state = await wait(lambda st: st["panel"] is None and not st["keyboardFocus"],
                            "dismiss without session action")
-        shared = state["services"]["subscriptions"]
-        await asyncio.to_thread(s.add_monitor)
-        state = await show("launcher", "HEADLESS-2")
-        assert state["services"]["subscriptions"] == shared
-        assert state["services"]["connections"] == 2 and state["services"]["tray"]["count"] == 1
-        await wait(lambda st: all(o["wallpaper"] for o in st["outputs"]), "hotplug background")
-        await asyncio.to_thread(s.unplug)
-        await wait(lambda st: not st["keyboardFocus"] and st["launcher"] is None,
-                   "unplug tears down focused editor")
+        if not nested:
+            shared = state["services"]["subscriptions"]
+            await asyncio.to_thread(s.add_monitor)
+            state = await show("launcher", "HEADLESS-2")
+            assert state["services"]["subscriptions"] == shared
+            assert state["services"]["connections"] == 2 and state["services"]["tray"]["count"] == 1
+            await wait(lambda st: all(o["wallpaper"] for o in st["outputs"]), "hotplug background")
+            await asyncio.to_thread(s.unplug)
+            await wait(lambda st: not st["keyboardFocus"] and st["launcher"] is None,
+                       "unplug tears down focused editor")
+        else:
+            # winit has one output. The workspace feed should stay live with
+            # no panels, then go away once all consumers are disabled.
+            assert state["niriListening"] and state["services"]["connections"] == 2
         for key in (pulse.MARKER, media.MARKER, "示例笔记", "文件已送达", "远方的灯", "Notes"):
             assert key not in json.dumps(state, ensure_ascii=False)
         await asyncio.to_thread(s.change, OFF)
@@ -206,6 +217,7 @@ async def compose(s, shots):
                     and not any(sv[k] for k in ("subscriptions", "matches", "connections", "calls"))
                     and not st["wallpaper"]["loading"] and not any(st["timers"].values())
                     and out["surfaces"] == 1 and out["bar"] and not st["readers"]
+                    and not st["niriListening"]
                     and len(list(tasks.iterdir())) == 1)
 
         await wait(detached, "only the static Bar remains after disabling services")
@@ -228,7 +240,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path, default=Path("target/release/ses"))
     parser.add_argument("--shots", type=Path)
+    parser.add_argument("--nested", action="store_true", help="run in a nested niri on private Sway")
+    parser.add_argument("--generated", type=Path, help="Nix-generated equivalent of examples/daily.toml")
     args = parser.parse_args()
+    config = args.generated.read_text() if args.generated else DAILY
+    if tomllib.loads(config) != tomllib.loads(DAILY):
+        parser.error("only an exact TOML equivalent of examples/daily.toml is accepted")
     with PrivateSession(args.binary) as session:
-        asyncio.run(compose(session, args.shots))
-    print("Daily config, two outputs, simultaneous roles, focus routing, redaction and teardown OK")
+        asyncio.run(compose(session, args.shots, config, args.nested))
+    display = "nested niri" if args.nested else "two Sway outputs"
+    print(f"Daily config, {display}, simultaneous roles, focus routing, redaction and teardown OK")
