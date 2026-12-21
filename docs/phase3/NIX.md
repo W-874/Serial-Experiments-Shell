@@ -68,6 +68,12 @@ modules = [ ./configuration.nix ses.nixosModules.default ];
 
 Home Manager 只管理一份 `xdg.configFile."ses/config.toml"`。即使 `settings = { };` 也会创建该文件，以便使用程序内置默认值。如果手写文件已存在，先把需要的内容移入声明式配置，避免同一路径有多个来源。也可直接用 `settings = builtins.fromTOML (builtins.readFile ./ses.toml);` 复用已有 TOML。
 
+要从[独立会话示例](../../examples/daily.toml)起步，在能访问 flake 输入 `ses` 的模块里，把上述 `settings` 整段换成以下一行。启用前先查看其中的剪贴板监听、托盘、壁纸和通知开关。它会把整份示例转成 Nix 值，Home Manager 仍只生成一份运行时配置。
+
+```nix
+settings = builtins.fromTOML (builtins.readFile "${ses}/examples/daily.toml");
+```
+
 | 选项 | 默认值与用途 |
 | --- | --- |
 | `programs.ses.enable` | 默认关闭。启用后安装 SES |
@@ -136,7 +142,7 @@ dbus-update-activation-environment --systemd \
 
 图形会话已有用户总线时，沿用其地址，避免为 SES 单独启动另一条总线。如果当前会话使用自定义总线，且用户管理器尚未获得该地址，可以在上面的变量列表中加入 `DBUS_SESSION_BUS_ADDRESS`。不要将临时测试总线地址导入日常桌面。若服务因为环境尚未就绪而跳过，环境就绪后可运行 `systemctl --user start ses.service`。
 
-修改声明后按原有流程应用 Nix 配置。服务读取安装后的链接，配置更新可用 `ses reload` 或 `systemctl --user reload ses.service` 重新载入。[Home Manager 单元](https://github.com/nix-community/home-manager/blob/master/modules/systemd.nix)也声明了配置重载触发器。运行中的 SES 在校验失败时保留上一份可用配置。切换可执行文件或会话环境后需要重新启动服务。
+修改声明后按原有流程应用 Nix 配置。服务读取安装后的链接，配置更新可用 `ses reload` 或 `systemctl --user reload ses.service` 重新载入。[Home Manager 单元](https://github.com/nix-community/home-manager/blob/master/modules/systemd.nix)也声明了配置重载触发器。SES 监听启动时选定的配置路径。原子替换、移除后重建的链接和普通文件写完都会触发读取。断链、管道或内容无效时，运行中的 SES 保留上一份可用配置。首次启动遇到损坏链接会报错。若要改用另一个配置路径，重新启动实例。切换可执行文件或会话环境后需要重新启动服务。
 
 ## 离线检查
 
@@ -146,9 +152,10 @@ dbus-update-activation-environment --systemd \
 # 依赖已缓存时，在仓库根目录运行。按架构替换 x86_64-linux。
 out=$(nix build --offline --no-write-lock-file --no-link --print-out-paths .#checks.x86_64-linux.modules)
 nix run --offline --no-write-lock-file . -- check-config --config "$out/config.toml"
+nix run --offline --no-write-lock-file . -- check-config --config "$out/daily.toml"
 ```
 
-另用 [Home Manager 26.11 发行分支的 9119e111](https://github.com/nix-community/home-manager/tree/9119e111003c5f7bacaf5c51e554f93d8c32f1f1) 和仓库锁定的 nixpkgs 对合成账号做了隔离求值。禁用、手动启动和用户服务三种配置均通过检查。本文的 Home Manager 样例也通过了 TOML 往返及 CLI 校验。已有 `home-manager` 输入的 flake 可复用同一检查。
+另用 [Home Manager 26.11 发行分支的 9119e111](https://github.com/nix-community/home-manager/tree/9119e111003c5f7bacaf5c51e554f93d8c32f1f1) 和仓库锁定的 nixpkgs 对合成账号做了隔离求值。禁用、手动启动和用户服务三种配置均通过检查。本文的 Home Manager 样例也通过了 TOML 往返及 CLI 校验。模块生成的 `daily.toml` 与示例按 TOML 值一一核对，再在隔离的双屏 Sway 与嵌套 niri 上执行[日用组合测试](../../scripts/phase3/test_daily.py)。已有 `home-manager` 输入的 flake 可复用同一检查。
 
 ```nix
 checks.${system}.ses-home-manager = import "${ses}/nix/check.nix" {
@@ -157,6 +164,14 @@ checks.${system}.ses-home-manager = import "${ses}/nix/check.nix" {
   nixpkgs = ses.inputs.nixpkgs;
   homeManager = home-manager;
 };
+```
+
+传入真实 Home Manager 后，检查输出还会包含两份用于静态校验的 `ses.service`。它们使用合成的会话目标，不应安装。采用上面的 `checks` 声明后，可对同一份检查输出执行以下命令。示例使用 x86_64-linux。
+
+```sh
+out=$(nix build --no-link --print-out-paths .#checks.x86_64-linux.ses-home-manager)
+systemd-analyze --user --man=no --generators=no verify "$out/home/ses.service"
+systemd-analyze --user --man=no --generators=no verify "$out/nixos/ses.service"
 ```
 
 模块在构建平台可以执行目标程序时，还会自动校验用户自己的生成文件。无法执行目标二进制的交叉构建只生成 TOML，可在目标机器上用 `ses check-config` 补做校验。

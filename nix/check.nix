@@ -189,4 +189,13 @@ pkgs.runCommand "ses-nix-modules"
     mkdir "$out"
     cp ${file} "$out/config.toml"
     cp ${dailyFile} "$out/daily.toml"
+    ${lib.optionalString (homeManager != null) ''
+      # Export the rendered test units for offline systemd-analyze verify.
+      # Never install these or activate the synthetic Home Manager account.
+      mkdir "$out/home" "$out/nixos"
+      cp ${user.xdg.configFile."systemd/user/ses.service".source} "$out/home/ses.service"
+      cp ${
+        pkgs.writeText "ses-system-unit" machine.systemd.user.units."ses.service".text
+      } "$out/nixos/ses.service"
+    ''}
   ''
