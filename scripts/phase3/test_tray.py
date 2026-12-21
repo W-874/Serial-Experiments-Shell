@@ -336,6 +336,36 @@ async def external(s, app, other, shots):
     print("Existing watcher, unique owners, status, bounded icons, mouse and keyboard actions OK")
 
 
+async def per_output(s):
+    # No manual limit. The second output has room for two cells, so only one
+    # app is shown there alongside an arrow. Its wide peer still shows all three.
+    third = await Peer.start(s, path="/ExtraApp")
+    third.props.update(Menu=V("o", MENU_PATH))
+    await rpc(third.bus, REGISTER, "s", [third.path])
+    await status(s, count=3)
+    await asyncio.to_thread(s.change, CONFIG.split("[tray]")[0].replace("center=[]", 'center=["clock"]'))
+    await asyncio.to_thread(s.add_monitor)
+
+    async def resize(width, visible):
+        s.swaymsg(f"output HEADLESS-2 mode {width}x480 position 1366 0 scale 1")
+        await asyncio.to_thread(s.wait, lambda st: {
+            o["name"]: (o["width"], o["trayVisible"]) for o in st["outputs"]
+        } == {"HEADLESS-1": (1366, 3), "HEADLESS-2": (width, visible)}, "per-output tray layout")
+
+    await resize(200, 1)
+    await asyncio.to_thread(s.click, 1366 + 186, 12)
+    await asyncio.to_thread(s.wait, lambda st: st["keyboardFocus"] and any(
+        o["name"] == "HEADLESS-2" and (o["panel"] or {}).get("height") == 139
+        for o in st["outputs"]), "two folded items on narrow output")
+    await resize(480, 3)
+    await asyncio.to_thread(s.wait, lambda st: st["panel"] is None and not st["keyboardFocus"],
+                            "empty overflow closes on resize")
+    await asyncio.to_thread(s.unplug)
+    await third.close()
+    await status(s, count=2, icons=2)
+    print("Independent wide and narrow trays, overflow resize and output removal OK")
+
+
 async def local(s, app, other, shots):
     peer = await Peer.start(s, path="/MyTray")
     peer.props.update(ItemIsMenu=V("b", True), Menu=V("o", MENU_PATH))
@@ -439,6 +469,7 @@ async def local(s, app, other, shots):
     peer.layout()
     await asyncio.sleep(0.15)
     assert peer.calls["GetLayout"] == reads
+    await per_output(s)
     await peer.close()
     await status(s, count=1)
     # An alias can disappear while its unique connection still has a delayed
