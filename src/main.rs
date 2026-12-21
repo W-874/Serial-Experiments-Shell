@@ -1,5 +1,6 @@
 use ses::{
-    config::Config,
+    backend::Shortcut,
+    config::{Config, Module},
     ipc::{self, Op, Request},
     preview, wayland,
 };
@@ -110,7 +111,24 @@ fn run() -> Result<(), String> {
         }
         "help" | "-h" | "--help" => {
             println!(
-                "SES · Serial Experiments Shell\n  ses daemon [--config FILE] [--mock] [--read-only] [--fixed-time] [--no-icons]\n  ses open|toggle PANEL [--output NAME]\n  ses close|reload|stats|quit\n  ses get|subscribe TOPIC [--json]\n  ses key volume-up|volume-down|mute|mic-mute|brightness-up|brightness-down|play-pause|previous|next\n  ses render [SCENE|all|review] [--out PATH] [--config FILE] [--width N --height N --scale N --no-icons]\n  ses check-config [--config FILE]\n{}",
+                "SES · Serial Experiments Shell
+  ses daemon [--config FILE] [--mock] [--read-only] [--fixed-time] [--no-icons]
+  ses open|toggle PANEL [--output NAME]
+  ses close|reload|stats|quit
+  ses get|subscribe TOPIC [--json]
+  ses key KEY [--json]
+  ses render [SCENE|all|review] [--out PATH] [--config FILE] [--width N --height N --scale N --no-icons]
+  ses check-config [--config FILE]
+
+PANEL  {}
+TOPIC  {}
+KEY    {}
+SCENE  {}
+
+Use --read-only to inspect native services or --mock for simulated devices.",
+                Module::panel_names().collect::<Vec<_>>().join(", "),
+                ipc::topics().collect::<Vec<_>>().join(", "),
+                Shortcut::names().collect::<Vec<_>>().join(", "),
                 preview::SCENES.join(", ")
             );
             Ok(())

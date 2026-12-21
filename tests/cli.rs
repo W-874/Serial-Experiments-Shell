@@ -210,3 +210,45 @@ fn xdg_selects_one_config_and_only_validates_enabled_assets() {
     expected(&user);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn help_lists_the_public_panel_topic_and_key_sets_without_a_session() {
+    let out = ses().arg("--help").output().unwrap();
+    assert!(out.status.success());
+    let help = String::from_utf8(out.stdout).unwrap();
+    let names = |label: &str| {
+        help.lines()
+            .find_map(|line| line.strip_prefix(label))
+            .unwrap()
+            .trim()
+            .split(", ")
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let panels = names("PANEL ");
+    for name in [
+        "launcher",
+        "clipboard",
+        "hub",
+        "session",
+        "power",
+        "clock",
+        "tray",
+        "media",
+    ] {
+        assert!(panels.contains(name));
+    }
+    for panel in panels {
+        assert!(ses::config::Module::from_panel(panel).is_some());
+    }
+    let topics = names("TOPIC ");
+    assert!(topics.contains("session") && topics.contains("power-profiles"));
+    assert!(
+        !topics.contains("clipboard") && !topics.contains("launcher") && !topics.contains("power")
+    );
+    let keys = names("KEY ");
+    assert!(keys.contains("mic-mute") && keys.contains("play-pause"));
+    assert!(!keys.contains("reboot"));
+    for key in keys {
+        ses::backend::Shortcut::parse(key).unwrap();
+    }
+}

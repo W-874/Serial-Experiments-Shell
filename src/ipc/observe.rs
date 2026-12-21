@@ -38,28 +38,33 @@ impl Query {
         if self.op == Operation::Key {
             return Shortcut::parse(&self.topic).map(Shortcut::module);
         }
-        use Module::*;
-        match self.topic.as_str() {
-            "session" => Ok(Power),
-            id => Module::parse(id)
-                .filter(|kind| {
-                    matches!(
-                        kind,
-                        Audio
-                            | Mic
-                            | Battery
-                            | PowerProfiles
-                            | Brightness
-                            | Network
-                            | Bluetooth
-                            | Media
-                            | Notifications
-                            | Tray
-                    )
-                })
-                .ok_or("invalid-topic"),
-        }
+        readable()
+            .find_map(|(id, module)| (self.topic == id).then_some(module))
+            .ok_or("invalid-topic")
     }
+}
+
+fn readable() -> impl Iterator<Item = (&'static str, Module)> {
+    use Module::*;
+    [
+        Audio,
+        Mic,
+        Battery,
+        PowerProfiles,
+        Brightness,
+        Network,
+        Bluetooth,
+        Media,
+        Notifications,
+        Tray,
+    ]
+    .into_iter()
+    .map(|module| (module.id(), module))
+    .chain([("session", Power)])
+}
+
+pub fn topics() -> impl Iterator<Item = &'static str> {
+    readable().map(|(name, _)| name)
 }
 
 enum End {

@@ -141,14 +141,21 @@ impl Module {
             PowerProfiles => "电源模式",
         }
     }
+    const PANEL_ALIASES: &[(&str, Self)] = &[("session", Power), ("hub", Clock)];
+    pub fn panel_names() -> impl Iterator<Item = &'static str> {
+        Self::ALL
+            .iter()
+            .copied()
+            .filter(|m| m.panel())
+            .map(Self::id)
+            .chain(Self::PANEL_ALIASES.iter().map(|&(name, _)| name))
+    }
     pub fn from_panel(id: &str) -> Option<Self> {
-        if id == "session" {
-            return Some(Power);
-        }
-        if id == "hub" {
-            return Some(Clock);
-        }
-        Self::parse(id).filter(|m| m.panel())
+        Self::parse(id).filter(|m| m.panel()).or_else(|| {
+            Self::PANEL_ALIASES
+                .iter()
+                .find_map(|&(name, target)| (id == name).then_some(target))
+        })
     }
 }
 

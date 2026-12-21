@@ -16,20 +16,27 @@ pub enum Shortcut {
 }
 
 impl Shortcut {
+    const BINDINGS: &[(&str, Self)] = &[
+        ("volume-up", Self::Louder),
+        ("volume-down", Self::Quieter),
+        ("mute", Self::Mute),
+        ("mic-mute", Self::MicMute),
+        ("brightness-up", Self::Brighter),
+        ("brightness-down", Self::Dimmer),
+        ("play-pause", Self::PlayPause),
+        ("previous", Self::Previous),
+        ("next", Self::Next),
+    ];
+
+    pub fn names() -> impl Iterator<Item = &'static str> {
+        Self::BINDINGS.iter().map(|&(name, _)| name)
+    }
+
     pub fn parse(id: &str) -> Result<Self, &'static str> {
-        use Shortcut::*;
-        match id {
-            "volume-up" => Ok(Louder),
-            "volume-down" => Ok(Quieter),
-            "mute" => Ok(Mute),
-            "mic-mute" => Ok(MicMute),
-            "brightness-up" => Ok(Brighter),
-            "brightness-down" => Ok(Dimmer),
-            "play-pause" => Ok(PlayPause),
-            "previous" => Ok(Previous),
-            "next" => Ok(Next),
-            _ => Err("invalid-key"),
-        }
+        Self::BINDINGS
+            .iter()
+            .find_map(|&(name, key)| (name == id).then_some(key))
+            .ok_or("invalid-key")
     }
 
     pub fn module(self) -> Module {
