@@ -80,6 +80,7 @@ pub struct Layout {
 #[derive(Clone, Debug, Default)]
 pub struct Capabilities {
     pub workspaces: usize,
+    pub tray_items: usize,
     // An offline radio is still an available capability.
     pub unavailable: BTreeSet<Module>,
 }
@@ -139,7 +140,18 @@ fn right_slots(
         .copied()
         .filter(|&m| (m != Controls || controls) && caps.allows(cfg, m))
         .collect::<Vec<_>>();
-    let mut sizes = right.iter().map(|&m| width(m, true)).collect::<Vec<i32>>();
+    let mut sizes = right
+        .iter()
+        .map(|&m| {
+            if m == Tray {
+                let count = caps.tray_items.min(cfg.tray.max_items)
+                    + usize::from(caps.tray_items > cfg.tray.max_items);
+                (28 * count as i32).max(35)
+            } else {
+                width(m, true)
+            }
+        })
+        .collect::<Vec<i32>>();
     let mut need = sizes.iter().sum::<i32>();
     // Shrink values before dropping entire actions. Keep connection and panel
     // navigation reachable for as long as the physical space permits.
@@ -152,8 +164,8 @@ fn right_slots(
         *size = compact;
     }
     for m in [
-        Nearby, Mic, Night, Display, Keyboard, Lock, Bluetooth, Brightness, Battery, Power, Audio,
-        Network, Controls,
+        Nearby, Mic, Night, Display, Keyboard, Lock, Tray, Bluetooth, Brightness, Battery, Power,
+        Audio, Network, Controls,
     ] {
         if need <= limit {
             break;

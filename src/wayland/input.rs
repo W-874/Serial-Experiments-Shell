@@ -233,6 +233,11 @@ impl App {
         let action = &target.action;
         self.clear_input();
         match button {
+            0x112 if matches!(action, Action::TrayItem(_)) => {
+                if let Action::TrayItem(i) = action {
+                    self.shell.command(Command::TraySecondary(*i));
+                }
+            }
             0x112
                 if matches!(
                     action,
@@ -242,6 +247,7 @@ impl App {
                 self.shell.command(Command::Mute)
             }
             0x111 => match action {
+                Action::TrayItem(i) => self.shell.tray_item(output, *i, true),
                 Action::Entry(Module::Network) => self.shell.radio_power(output, Module::Network),
                 Action::Entry(Module::Bluetooth) => {
                     self.shell.radio_power(output, Module::Bluetooth)
@@ -418,7 +424,9 @@ impl PointerHandler for App {
                     } else {
                         continue;
                     };
-                    if role == Role::Bar {
+                    if let Some(Action::TrayItem(i)) = target.map(|t| &t.action) {
+                        self.shell.command(Command::TrayScroll(*i, -delta * 120));
+                    } else if role == Role::Bar {
                         match target.map(|t| &t.action) {
                             Some(Action::Entry(Module::Audio)) => {
                                 self.shell.adjust(Slider::Volume, -delta * 2)

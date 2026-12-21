@@ -1,0 +1,414 @@
+"""StatusNotifier and DBusMenu through a disposable bus and headless Sway.
+
+Run in the test shell after building SES and test-seat. All services, icons,
+clicks, menus, owner transfers and optional screenshots are synthetic.
+"""
+import argparse
+import asyncio
+from collections import Counter
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+
+from dbus_next import Message, MessageType, Variant as V
+from dbus_next.aio import MessageBus
+from dbus_next.constants import MessageFlag, NameFlag, RequestNameReply
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "phase2"))
+from private_bus import MARKER, PROPS, calls, expect, open_panel
+from test_media import private_session_bus
+from headless import Session, until
+
+KDE = "org.kde.StatusNotifier"
+FDO = "org.freedesktop.StatusNotifier"
+DBUS = "org.freedesktop.DBus"
+BUS_PATH = "/org/freedesktop/DBus"
+WATCH = KDE + "Watcher"
+WATCH_PATH = "/StatusNotifierWatcher"
+DEFAULT = "/StatusNotifierItem"
+MENU = "com.canonical.dbusmenu"
+MENU_PATH = "/MenuBar"
+ITEMS = "RegisteredStatusNotifierItems"
+REGISTER = "RegisterStatusNotifierItem"
+CONFIG = """
+[bar]
+left=[]
+center=[]
+right=["tray"]
+[modules]
+tray=true
+audio=false
+microphone=false
+brightness=false
+network=false
+bluetooth=false
+battery=false
+notifications=false
+media=false
+"""
+OFF = CONFIG.replace('right=["tray"]', 'right=[]').replace("tray=true", "tray=false")
+
+
+async def rpc(bus, member, signature="", body=(), *, interface=WATCH, name=WATCH, error=False):
+    daemon = interface == DBUS
+    request = Message(destination=DBUS if daemon else name, path=BUS_PATH if daemon else WATCH_PATH,
+                      interface=interface, member=member, signature=signature, body=list(body),
+                      flags=MessageFlag.NO_AUTOSTART)
+    result = await asyncio.wait_for(bus.call(request), 5)
+    assert result.message_type == (MessageType.ERROR if error else MessageType.METHOD_RETURN), member
+    return result.body
+
+
+async def owners(bus, name=WATCH):
+    active, = await rpc(bus, "NameHasOwner", "s", [name], interface=DBUS)
+    if not active:
+        return []
+    values, = await rpc(bus, "ListQueuedOwners", "s", [name], interface=DBUS)
+    return values
+
+
+async def wait_owner(bus, name, *, present):
+    for _ in range(150):
+        values = await owners(bus, name)
+        if bool(values) == present:
+            return values
+        await asyncio.sleep(0.03)
+    raise RuntimeError("watcher ownership did not settle")
+
+
+def row(number, label, **extra):
+    return V("(ia{sv}av)", [number, {"label": V("s", label), **extra}, []])
+
+
+class Peer:
+    """One independently disconnectable app or watcher on the test bus."""
+
+    def __init__(self, bus, api, path):
+        self.bus = bus
+        self.api = api
+        self.path = path
+        self.calls = Counter()
+        self.errors = []
+        self.actions = []
+        self.events = []
+        self.host = self.hold = None
+        self.held = []
+        self.listing = []
+        self.props = {
+            "Status": V("s", "Active"), "Title": V("s", "通信 · 端末"),
+            "Id": V("s", MARKER), "IconName": V("s", "network-transmit-receive"),
+            "IconPixmap": V("a(iiay)", [[16, 16, bytes([255, 122, 204, 231]) * 256]]),
+            "Menu": V("o", "/NO_DBUSMENU"), "ItemIsMenu": V("b", False),
+        }
+        self.pages = {
+            0: [
+                row(11, "_More", **{"children-display": V("s", "submenu")}),
+                row(12, "通知", **{"toggle-type": V("s", "checkmark"), "toggle-state": V("i", 1)}),
+                row(13, "hidden", visible=V("b", False)),
+                row(14, "", type=V("s", "separator")),
+                row(15, "Unavailable", enabled=V("b", False)),
+            ],
+            11: [row(21, "Open__window")],
+        }
+        self.version = 1
+        bus.add_message_handler(self.receive)
+
+    @classmethod
+    async def start(cls, s, *, api=KDE, path=DEFAULT, name=None):
+        socket = s.root / "media-bus"
+        address = f"unix:path={socket}"
+        if (s.root != Path(s.tempdir.name) or s.env["XDG_RUNTIME_DIR"] != str(s.root)
+                or s.env["DBUS_SESSION_BUS_ADDRESS"] != address or not socket.is_socket()):
+            raise RuntimeError("a private headless Session bus is required")
+        peer = cls(await MessageBus(bus_address=address).connect(), api, path)
+        if name:
+            assert await peer.bus.request_name(name, NameFlag.DO_NOT_QUEUE) == RequestNameReply.PRIMARY_OWNER
+        return peer
+
+    def receive(self, msg):
+        if msg.message_type != MessageType.METHOD_CALL:
+            return None
+        self.calls[msg.member] += 1
+        try:
+            assert msg.destination == self.bus.unique_name
+            response = self.dispatch(msg)
+            if self.hold == msg.member:
+                self.held.append(response)
+                return True
+            return response
+        except Exception as error:
+            self.errors.append((msg.interface, msg.member, repr(error)))
+            return Message.new_error(msg, DBUS + ".Error.InvalidArgs", "fixture mismatch")
+
+    def dispatch(self, msg):
+        if msg.path == WATCH_PATH:
+            if msg.member == "RegisterStatusNotifierHost":
+                assert msg.interface == self.api + "Watcher" and msg.signature == "s"
+                self.host = msg.body[0], msg.sender
+                return Message.new_method_return(msg)
+            assert msg.interface == PROPS and msg.member == "Get" and msg.body == [self.api + "Watcher", ITEMS]
+            return Message.new_method_return(msg, "v", [V("as", self.listing)])
+        if msg.path == MENU_PATH:
+            assert msg.interface == MENU
+            if msg.member == "AboutToShow":
+                assert msg.signature == "i" and msg.body[0] in self.pages
+                return Message.new_method_return(msg, "b", [True])
+            if msg.member == "GetLayout":
+                parent, depth, fields = msg.body
+                assert msg.signature == "iias" and depth == 1
+                assert "label" in fields and "icon-data" not in fields
+                return Message.new_method_return(msg, "u(ia{sv}av)", [self.version, [parent, {}, self.pages[parent]]])
+            assert msg.member == "Event" and msg.signature == "isvu"
+            item, operation, data, stamp = msg.body
+            assert operation == "clicked" and item in (12, 21)
+            assert data.signature == "i" and data.value == 0 and isinstance(stamp, int)
+            self.events.append(item)
+            return Message.new_method_return(msg)
+        assert msg.path == self.path
+        if msg.interface == PROPS:
+            assert msg.member == "GetAll" and msg.signature == "s"
+            if msg.body != [self.api + "Item"]:
+                return Message.new_error(msg, DBUS + ".Error.UnknownInterface", "fallback")
+            return Message.new_method_return(msg, "a{sv}", [self.props.copy()])
+        assert msg.interface == self.api + "Item"
+        if msg.member == "Scroll":
+            assert msg.signature == "is" and msg.body[0] and msg.body[1] == "vertical"
+        else:
+            assert msg.member in ("Activate", "SecondaryActivate", "ContextMenu")
+            assert msg.signature == "ii" and msg.body == [0, 0]
+        self.actions.append(msg.member)
+        return Message.new_method_return(msg)
+
+    def flush(self):
+        self.hold = None
+        for reply in self.held:
+            self.bus.send(reply)
+        self.held.clear()
+
+    def signal(self, member, signature="", body=(), *, interface=None, path=None):
+        self.bus.send(Message.new_signal(path or self.path, interface or self.api + "Item",
+                                         member, signature, list(body)))
+
+    def status(self, value):
+        self.props["Status"] = V("s", value)
+        self.signal("NewStatus", "s", [value])
+
+    def change(self, **props):
+        self.props.update(props)
+        self.signal("PropertiesChanged", "sa{sv}as", [self.api + "Item", props, []], interface=PROPS)
+
+    def announce(self, name, *, remove=False):
+        self.signal("StatusNotifierItem" + ("Unregistered" if remove else "Registered"), "s", [name],
+                    interface=self.api + "Watcher", path=WATCH_PATH)
+
+    def layout(self):
+        self.version += 1
+        self.signal("LayoutUpdated", "ui", [self.version, 0], interface=MENU, path=MENU_PATH)
+
+    def update(self, child, key, value):
+        node = next(candidate for candidate in self.pages[0] if candidate.value[0] == child)
+        node.value[1][key] = value
+        self.signal("ItemsPropertiesUpdated", "a(ia{sv})a(ias)", [[[child, {key: value}]], []],
+                    interface=MENU, path=MENU_PATH)
+
+    async def close(self):
+        self.bus.disconnect()
+        await self.bus.wait_for_disconnect()
+        assert not self.errors, self.errors
+
+
+async def status(s, **fields):
+    return await expect(s, "tray", **fields)
+
+
+async def keys(s, *sequence):
+    await asyncio.to_thread(s.key, *sequence)
+
+
+def shot(s, shots, name):
+    if shots:
+        shots.mkdir(parents=True, exist_ok=True)
+        s.shot(shots / f"private-tray-{name}.png")
+
+
+async def external(s, app, other, shots):
+    first = await Peer.start(s)
+    replacement = await Peer.start(s)
+    flags = NameFlag.ALLOW_REPLACEMENT | NameFlag.DO_NOT_QUEUE
+    assert await first.bus.request_name(WATCH, flags) == RequestNameReply.PRIMARY_OWNER
+    first.listing = ["org.example.Note" + DEFAULT]
+    s.start("--fixed-time", config=CONFIG)
+    await status(s, status="ready", count=1, icons=1, attention=0)
+    assert await owners(app.bus) == [first.bus.unique_name] and not await owners(app.bus, FDO + "Watcher")
+    host, sender = first.host
+    assert host.startswith(KDE + "Host-") and await owners(app.bus, host) == [sender]
+    # Only the watcher is authoritative. Neither a fake announcement nor
+    # another application with the right path may update its peers.
+    other.announce("org.example.Other")
+    await asyncio.sleep(0.1)
+    assert not other.calls["GetAll"]
+    first.announce("org.example.Other")
+    await status(s, count=2)
+    first.announce("org.example.Other", remove=True)
+    await status(s, count=1)
+    app.status("Passive")
+    await status(s, count=0)
+    app.status("NeedsAttention")
+    await status(s, count=1, attention=1)
+    app.change(IconPixmap=V("a(iiay)", [[2147483647, 42, b""]]), IconName=V("s", "../untrusted"))
+    await status(s, icons=0)
+    app.change(IconPixmap=V("a(iiay)", [[32, 32, bytes([240, 62, 159, 126]) * 1024]]))
+    await status(s, icons=1)
+    await open_panel(s, "tray")
+    shot(s, shots, "item")
+    await keys(s, "Home", "Return")
+    await calls(app, "Activate", 1)
+    await open_panel(s, "tray")
+    await keys(s, "Home", "Right")
+    await calls(app, "ContextMenu", 1)
+    for button, method in ((2, "SecondaryActivate"), (4, "Scroll"), (3, "ContextMenu")):
+        await open_panel(s, "tray")
+        state = await status(s, count=1)
+        panel = state["outputs"][0]["panel"]
+        previous = app.calls[method]
+        x, y = panel["x"] + panel["width"] // 2, panel["y"] + 68
+        if button == 4:
+            # Sway turns both cursor press and cursor release of button4
+            # into wheel events. Emit exactly one step.
+            s.swaymsg(f"seat seat0 cursor set {x} {y}")
+            s.swaymsg("seat seat0 cursor press button4")
+        else:
+            await asyncio.to_thread(s.click, x, y, button)
+        await calls(app, method, previous + 1)
+    s.ses("close")
+    # Transfer directly to another external watcher. SES must never queue.
+    replacement.listing = ["org.example.Other"]
+    assert await replacement.bus.request_name(WATCH) == RequestNameReply.IN_QUEUE
+    assert await owners(app.bus) == [first.bus.unique_name, replacement.bus.unique_name]
+    await first.bus.release_name(WATCH)
+    await calls(replacement, "RegisterStatusNotifierHost", 1)
+    await status(s, count=1, attention=0)
+    await wait_owner(app.bus, host, present=False)
+    first.announce("org.example.Note")
+    await asyncio.sleep(0.1)
+    await status(s, count=1)
+    assert await owners(app.bus) == [replacement.bus.unique_name]
+    await replacement.bus.release_name(WATCH)
+    await status(s, status="ready", count=0)
+    local = await wait_owner(app.bus, WATCH, present=True)
+    assert len(local) == 1 and local == await wait_owner(app.bus, FDO + "Watcher", present=True)
+    await first.close()
+    await replacement.close()
+    print("Existing watcher, unique owners, status, bounded icons, mouse and keyboard actions OK")
+
+
+async def local(s, app, other, shots):
+    peer = await Peer.start(s, path="/MyTray")
+    peer.props.update(ItemIsMenu=V("b", True), Menu=V("o", MENU_PATH))
+    xml, = await rpc(app.bus, "Introspect", interface=DBUS + ".Introspectable")
+    interfaces = {node.attrib["name"] for node in ET.fromstring(xml).findall("interface")}
+    assert {WATCH, FDO + "Watcher", PROPS} <= interfaces
+    fields, = await rpc(app.bus, "GetAll", "s", [WATCH], interface=PROPS)
+    assert fields[ITEMS].value == [] and fields["IsStatusNotifierHostRegistered"].value
+    assert fields["ProtocolVersion"].value == 0
+    await rpc(app.bus, REGISTER, "s", ["not registered"], error=True)
+    await rpc(app.bus, REGISTER, "s", ["org.example.DoesNotExist"], error=True)
+    await rpc(peer.bus, REGISTER, "s", [peer.path])
+    await rpc(peer.bus, REGISTER, "s", [peer.path])
+    await rpc(other.bus, REGISTER, "s", ["org.example.Other"], interface=FDO + "Watcher", name=FDO + "Watcher")
+    await status(s, count=2)
+    items, = await rpc(app.bus, "Get", "ss", [WATCH, ITEMS], interface=PROPS)
+    assert set(items.value) == {peer.bus.unique_name + peer.path, "org.example.Other" + DEFAULT}
+    assert peer.calls["GetAll"] == 1
+    await open_panel(s, "tray")
+    await keys(s, "Home", "Return")
+    await status(s, menu=True, entries=4, canBack=False)
+    await calls(peer, "AboutToShow", 1)
+    shot(s, shots, "menu")
+    other.layout()
+    await asyncio.sleep(0.12)
+    assert peer.calls["GetLayout"] == 1
+    peer.pages[0].append(row(16, "Status"))
+    peer.layout()
+    await status(s, entries=5)
+    peer.update(16, "visible", V("b", False))
+    await status(s, entries=4)
+    await keys(s, "Home", "Tab", "Return")
+    await status(s, entries=1, canBack=True)
+    shot(s, shots, "submenu")
+    await keys(s, "Left")
+    await status(s, entries=4, canBack=False)
+    await keys(s, "Home", "Tab", "Tab", "Return")
+    await calls(peer, "Event", 1)
+    assert peer.events == [12]
+    reads = peer.calls["GetLayout"]
+    peer.update(12, "toggle-state", V("i", 0))
+    await calls(peer, "GetLayout", reads + 1)
+    await status(s, menu=True, entries=4, feedback="success")
+    await keys(s, "Home", "Tab", "Return")
+    await status(s, canBack=True, entries=1)
+    await keys(s, "Home", "Tab", "Return")
+    await calls(peer, "Event", 2)
+    assert peer.events == [12, 21]
+    await status(s, menu=False)
+    await open_panel(s, "tray")
+    await keys(s, "Home", "Right")
+    await status(s, entries=4)
+    s.ses("close")
+    await status(s, menu=False, entries=0)
+    reads = peer.calls["GetLayout"]
+    peer.layout()
+    await asyncio.sleep(0.15)
+    assert peer.calls["GetLayout"] == reads
+    await peer.close()
+    await status(s, count=1)
+    # An alias can disappear while its unique connection still has a delayed
+    # read. No late reply may change the item now owning that spelling.
+    other.hold = "GetAll"
+    other.signal("NewTitle")
+    await asyncio.to_thread(until, lambda: bool(other.held), message="held old tray read")
+    await other.bus.release_name("org.example.Other")
+    await status(s, count=0)
+    takeover = await Peer.start(s, name="org.example.Other")
+    takeover.props["Status"] = V("s", "NeedsAttention")
+    await rpc(takeover.bus, REGISTER, "s", ["org.example.Other"])
+    await status(s, count=1, attention=1)
+    other.flush()
+    await asyncio.sleep(0.1)
+    await status(s, count=1, attention=1)
+    await takeover.close()
+    await status(s, count=0)
+    print("Fallback registrations, live DBusMenu, submenus, toggles and stale replies OK")
+
+
+async def exercise(s, shots):
+    private_session_bus(s)
+    s.seat()
+    s.swaymsg("seat seat0 cursor set 100 500")
+    app = await Peer.start(s, name="org.example.Note")
+    other = await Peer.start(s, name="org.example.Other", api=FDO)
+    await external(s, app, other, shots)
+    await local(s, app, other, shots)
+    await asyncio.to_thread(s.change, OFF)
+    await status(s, status="disabled", count=0)
+    for name in (WATCH, FDO + "Watcher"):
+        await wait_owner(app.bus, name, present=False)
+    await asyncio.to_thread(s.stop)
+    for option in ("--read-only", "--mock"):
+        s.spawn("wtype", "-s", "3600000", "-k", "Shift_L")
+        s.start(option, "--fixed-time", config=CONFIG)
+        await asyncio.sleep(0.15)
+        assert not await owners(app.bus) and not await owners(app.bus, FDO + "Watcher")
+        await asyncio.to_thread(s.stop)
+    await other.close()
+    await app.close()
+    print("Disable, read-only and mock leave the session registry alone")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--binary", type=Path, default=Path("target/release/ses"))
+    parser.add_argument("--shots", type=Path)
+    args = parser.parse_args()
+    with Session(args.binary) as session:
+        asyncio.run(exercise(session, args.shots))

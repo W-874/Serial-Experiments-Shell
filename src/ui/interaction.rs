@@ -33,6 +33,7 @@ pub struct Shell {
     pub nearby: Option<Session>,
     visibility_until: Option<Instant>,
     external: Option<Provider>,
+    tray_pending: Option<(usize, u64)>,
     devices: Box<dyn Backend>,
 }
 
@@ -47,6 +48,7 @@ impl Shell {
             nearby,
             visibility_until: None,
             external: None,
+            tray_pending: None,
         }
     }
     pub fn state(&self) -> &State {
@@ -54,6 +56,16 @@ impl Shell {
     }
     pub(crate) fn demand(&mut self, demand: Demand) {
         self.devices.demand(demand);
+        if let Some((index, revision)) = self.tray_pending.take()
+            && self.panel.as_ref().is_some_and(|p| p.section() == Tray)
+            && self
+                .state()
+                .system
+                .as_ref()
+                .is_some_and(|s| s.health(Provider::Tray).revision == revision)
+        {
+            self.command(Command::TrayMenu(index));
+        }
     }
 
     pub(crate) fn panel_demand(&self, layout: &crate::layout::Layout, demand: &mut Demand) {
@@ -220,6 +232,7 @@ impl Shell {
                 || self.state().is_mock()
                 || (self.cfg.modules.get(&Notifications) == Some(&true)
                     && !self.state().read_only()))
+            && (m != Tray || !self.state().is_mock() && !self.state().read_only())
             && (m != Lock || !self.state().read_only())
             && (m != Battery || !self.state().is_mock() || self.state().battery.is_some())
             && (m != Nearby || self.nearby.is_some())
@@ -268,6 +281,16 @@ impl Shell {
     pub fn close(&mut self) {
         self.reject_approval();
         self.devices.revoke_approval();
+        self.tray_pending = None;
+        if self.panel.as_ref().is_some_and(|p| p.section() == Tray)
+            && self
+                .state()
+                .system
+                .as_ref()
+                .is_some_and(|s| s.tray.menu.is_some())
+        {
+            let _ = self.devices.send(Command::TrayClose);
+        }
         if let Some(ext) = &mut self.nearby {
             ext.cancel();
         }
@@ -275,6 +298,16 @@ impl Shell {
         self.panel = None;
     }
     fn back(&mut self) {
+        if self.panel.as_ref().is_some_and(|p| p.section() == Tray)
+            && self
+                .state()
+                .system
+                .as_ref()
+                .is_some_and(|s| s.tray.menu.is_some())
+        {
+            self.command(Command::TrayBack);
+            return;
+        }
         if let Some(ext) = &mut self.nearby {
             ext.cancel();
         }
@@ -390,6 +423,31 @@ impl Shell {
             ));
         }
     }
+    pub(crate) fn tray_item(&mut self, output: &str, index: usize, menu: bool) {
+        let Some(sys) = self.state().system.as_deref() else {
+            return;
+        };
+        let Some(item) = sys.tray.items.get(index) else {
+            return;
+        };
+        if menu || item.is_menu {
+            if self
+                .panel
+                .as_ref()
+                .is_some_and(|p| p.output == output && p.section() == Tray)
+            {
+                self.command(Command::TrayMenu(index));
+            } else {
+                let version = sys.health(Provider::Tray).revision;
+                if self.open(output, Tray, false) {
+                    self.tray_pending = Some((index, version));
+                }
+            }
+        } else {
+            self.command(Command::TrayActivate(index));
+        }
+    }
+
     pub fn activate(&mut self, output: &str, action: Action, value: Option<u8>, now: Instant) {
         match action {
             Action::Entry(module) if self.available(module) => match module {
@@ -403,6 +461,7 @@ impl Shell {
             Action::Back => self.back(),
             Action::Close => self.close(),
             Action::Device(cmd) => self.command(cmd),
+            Action::TrayItem(i) => self.tray_item(output, i, false),
             Action::ShowNotice(id) => {
                 let Some(sys) = self.state().system.as_ref() else {
                     return;
@@ -754,6 +813,33 @@ impl Shell {
         let Some(p) = &mut self.panel else {
             return;
         };
+        if p.section() == Tray {
+            match (key.clone(), p.focused()) {
+                (Key::Right, Some(Action::TrayItem(i))) => {
+                    let i = *i;
+                    self.command(Command::TrayMenu(i));
+                    return;
+                }
+                (Key::Right, Some(Action::Device(Command::TraySelect(i))))
+                    if self
+                        .devices
+                        .state()
+                        .system
+                        .as_ref()
+                        .and_then(|s| s.tray.entries.get(*i))
+                        .is_some_and(|item| item.submenu) =>
+                {
+                    let i = *i;
+                    self.command(Command::TraySelect(i));
+                    return;
+                }
+                (Key::Left, _) => {
+                    self.back();
+                    return;
+                }
+                _ => {}
+            }
+        }
         if key == Key::Escape {
             self.back();
             return;

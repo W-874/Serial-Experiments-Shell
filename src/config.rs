@@ -56,6 +56,7 @@ modules! {
     Power => "power", Mic => "microphone", Night => "night-light", Display => "display",
     Keyboard => "keyboard", Lock => "lock", Nearby => "nearby", Calendar => "calendar",
     Media => "media", Notifications => "notifications", Clipboard => "clipboard",
+    Tray => "tray",
 }
 
 use Module::*;
@@ -66,7 +67,7 @@ impl Module {
     ];
     pub const COLLECT: &'static [Self] = &[
         Bluetooth, Network, Audio, Brightness, Battery, Power, Nearby, Mic, Night, Display,
-        Keyboard, Lock,
+        Keyboard, Lock, Tray,
     ];
     pub fn collectable(self) -> bool {
         Self::COLLECT.contains(&self)
@@ -85,6 +86,7 @@ impl Module {
                 | Nearby
                 | Lock
                 | Notifications
+                | Tray
         )
     }
     pub fn label(self) -> &'static str {
@@ -110,6 +112,7 @@ impl Module {
             Media => "媒体",
             Notifications => "通知",
             Clipboard => "剪贴板",
+            Tray => "系统托盘",
         }
     }
     pub fn from_panel(id: &str) -> Option<Self> {
@@ -297,6 +300,17 @@ impl Default for Services {
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+pub struct TrayConfig {
+    pub max_items: usize,
+}
+impl Default for TrayConfig {
+    fn default() -> Self {
+        Self { max_items: 6 }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct NotificationConfig {
     pub history_limit: usize,
     pub timeout_ms: u32,
@@ -317,6 +331,7 @@ impl Default for NotificationConfig {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct Config {
+    pub tray: TrayConfig,
     pub notifications: NotificationConfig,
     pub services: Services,
     pub theme: Theme,
@@ -371,7 +386,7 @@ impl Config {
         if m == Nearby && !self.extensions.nearby.enable {
             return false;
         }
-        self.modules.get(&m).copied().unwrap_or(true)
+        self.modules.get(&m).copied().unwrap_or(!matches!(m, Tray))
     }
     pub fn bar_for(&self, name: &str) -> Bar {
         let mut bar = self.bar.clone();
@@ -397,6 +412,9 @@ impl Config {
     fn validate(&self) -> Result<(), String> {
         if !(1..=100).contains(&self.services.volume_limit) {
             return Err("services.volumeLimit must be 1..100".into());
+        }
+        if !(1..=16).contains(&self.tray.max_items) {
+            return Err("tray.maxItems must be 1..16".into());
         }
         if !(1..=200).contains(&self.notifications.history_limit)
             || !(500..=60000).contains(&self.notifications.timeout_ms)

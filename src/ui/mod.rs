@@ -7,6 +7,7 @@ mod interaction;
 mod menus;
 mod notices;
 mod services;
+mod tray;
 pub use interaction::Shell;
 
 use crate::{
@@ -43,6 +44,7 @@ pub enum Action {
     Device(Command),
     ConfirmDevice(Command, u64),
     ShowNotice(u32),
+    TrayItem(usize),
     Approval(u64, bool),
     Wifi(usize),
     Submit(usize),

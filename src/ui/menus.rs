@@ -122,7 +122,7 @@ impl Shell {
         v.frame.scene.h = h;
         if v.back_to_controls
             && let Page::Main(m) = p.location.page
-            && !matches!(m, Bluetooth | Network | Nearby)
+            && !matches!(m, Bluetooth | Network | Nearby | Tray)
         {
             // Direct Bar panels have no redundant title. A nested panel must
             // still offer a pointer path back to the collection.

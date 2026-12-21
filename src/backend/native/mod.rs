@@ -15,6 +15,7 @@ mod power;
 mod radio;
 mod session;
 mod supervisor;
+mod tray;
 
 use super::*;
 use bus::{Bus, Signals};
@@ -47,6 +48,7 @@ struct Request {
 struct Settings {
     panel: bool,
     notifications: crate::config::NotificationConfig,
+    tray_limit: usize,
     read_only: bool,
     external_agents: bool,
     native_agent: bool,
@@ -116,6 +118,7 @@ enum Snapshot {
     Media(MediaSnapshot),
     Session(SessionSnapshot),
     Notifications(NotificationsSnapshot),
+    Tray(TraySnapshot),
 }
 
 impl Snapshot {
@@ -129,6 +132,7 @@ impl Snapshot {
             Provider::Media => Self::Media(Default::default()),
             Provider::Session => Self::Session(Default::default()),
             Provider::Notifications => Self::Notifications(Default::default()),
+            Provider::Tray => Self::Tray(Default::default()),
         }
     }
 }
@@ -192,6 +196,13 @@ fn provider(command: Command) -> Option<Provider> {
             Some(Provider::Audio)
         }
         Session(_) => Some(Provider::Session),
+        TrayActivate(_)
+        | TraySecondary(_)
+        | TrayMenu(_)
+        | TrayScroll(_, _)
+        | TraySelect(_)
+        | TrayBack
+        | TrayClose => Some(Provider::Tray),
         Quiet | Clear | Dismiss(_) | InvokeNotice(_, _) => Some(Provider::Notifications),
         Set(Slider::Brightness, _) => Some(Provider::Backlight),
         PlayPause | Skip(_) | Seek(_) | CyclePlayer => Some(Provider::Media),
@@ -256,6 +267,7 @@ impl Native {
         demand.services.read_only |= self.force_read_only;
         if demand.services.read_only {
             demand.modules[Provider::Notifications as usize] = None;
+            demand.modules[Provider::Tray as usize] = None;
         }
         if !force && !self.scope_dirty && self.demand == demand {
             return;
@@ -300,6 +312,7 @@ impl Native {
             let sender = driver.endpoints[index].plan.clone();
             let settings = Settings {
                 panel,
+                tray_limit: if kind == Provider::Tray {demand.tray_limit.clamp(1,16)} else {6},
                 notifications: if kind == Provider::Notifications {
                     demand.notifications
                 } else {
@@ -313,7 +326,7 @@ impl Native {
             };
             let old = *sender.borrow();
             let epoch = if let Some(plan) = old
-                && (kind == Provider::Notifications
+                && (matches!(kind, Provider::Notifications | Provider::Tray)
                     || (Settings {
                         panel,
                         ..plan.settings
@@ -383,6 +396,7 @@ impl Native {
                 s.bluetooth_on = data.bluetooth_on;
                 s.devices = data.devices;
             }
+            Snapshot::Tray(data) => sys.tray = data,
             Snapshot::Notifications(data) => {
                 s.quiet = data.quiet;
                 s.notifications = data
@@ -669,6 +683,14 @@ impl Backend for Native {
                         "count":s.devices.len(), "powered":s.bluetooth_on,
                         "connected":s.devices.iter().any(|d| d.connected),
                         "paired":s.devices.iter().filter(|d| d.paired).count(),
+                    }),
+                ),
+                Provider::Tray => (
+                    "tray",
+                    json!({"count":sys.tray.items.len(), "menu":sys.tray.menu.is_some(),
+                        "entries":sys.tray.entries.len(), "canBack":sys.tray.can_back,
+                        "icons":sys.tray.items.iter().filter(|item|item.icon.is_some()).count(),
+                        "attention":sys.tray.items.iter().filter(|item|item.attention).count(),
                     }),
                 ),
                 Provider::Notifications => (

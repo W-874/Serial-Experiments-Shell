@@ -104,6 +104,7 @@ impl View<'_> {
                 );
                 58
             }
+            Page::Main(Tray) => self.tray(sys),
             Page::Main(Audio) => self.live_audio(s, sys, shell.cfg.enabled(Mic)),
             Page::Main(Brightness) => {
                 self.slider(29, Slider::Brightness, Leading::Icon(Icon::Sun), s);

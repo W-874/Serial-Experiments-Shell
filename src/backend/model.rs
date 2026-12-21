@@ -108,9 +108,10 @@ pub enum Provider {
     Media,
     Session,
     Notifications,
+    Tray,
 }
 impl Provider {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Battery,
         Self::Backlight,
         Self::Audio,
@@ -119,6 +120,7 @@ impl Provider {
         Self::Media,
         Self::Session,
         Self::Notifications,
+        Self::Tray,
     ];
     pub fn module(self) -> Module {
         match self {
@@ -130,6 +132,7 @@ impl Provider {
             Self::Media => Module::Media,
             Self::Session => Module::Power,
             Self::Notifications => Module::Notifications,
+            Self::Tray => Module::Tray,
         }
     }
     pub fn of(module: Module) -> Option<Self> {
@@ -316,7 +319,32 @@ pub struct NotificationsSnapshot {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TrayItem {
+    pub title: String,
+    pub icon_name: String,
+    pub icon: Option<Artwork>,
+    pub attention: bool,
+    pub is_menu: bool,
+}
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TrayEntry {
+    pub label: String,
+    pub enabled: bool,
+    pub submenu: bool,
+    pub checked: Option<bool>,
+    pub separator: bool,
+}
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TraySnapshot {
+    pub items: Vec<TrayItem>,
+    pub menu: Option<usize>,
+    pub entries: Vec<TrayEntry>,
+    pub can_back: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct System {
+    pub tray: TraySnapshot,
     pub notices: NotificationsSnapshot,
     pub session: SessionSnapshot,
     pub health: [Health; Provider::ALL.len()],
@@ -405,6 +433,7 @@ pub struct Demand {
     pub approval: Option<Provider>,
     pub services: crate::config::Services,
     pub notifications: crate::config::NotificationConfig,
+    pub tray_limit: usize,
     pub modules: [Option<bool>; Provider::ALL.len()],
 }
 

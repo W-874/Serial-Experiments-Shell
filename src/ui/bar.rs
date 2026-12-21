@@ -45,7 +45,11 @@ impl Shell {
             workspaces: desktop.workspaces.len(),
             ..Default::default()
         };
+        if !self.available(Tray) {
+            caps.unavailable.insert(Tray);
+        }
         if let Some(sys) = &self.state().system {
+            caps.tray_items = sys.tray.items.len();
             caps.unavailable.insert(Night);
             if !self.available(Notifications) {
                 caps.unavailable.insert(Notifications);
@@ -129,6 +133,12 @@ impl Shell {
                         color,
                     );
                 }
+                continue;
+            }
+            if m == Tray
+                && let Some(sys) = s.system.as_deref()
+            {
+                v.tray_bar(sys, r, self.cfg.tray.max_items);
                 continue;
             }
             if m == Title {

@@ -207,6 +207,7 @@ impl App {
         let mut demand = Demand {
             services: self.shell.cfg.services,
             notifications: self.shell.cfg.notifications,
+            tray_limit: self.shell.cfg.tray.max_items,
             ..Default::default()
         };
         for screen in &self.screens {
@@ -229,6 +230,9 @@ impl App {
             demand.request(Module::Notifications, false);
         } else {
             demand.modules[crate::backend::Provider::Notifications as usize] = None;
+        }
+        if self.shell.cfg.enabled(Module::Tray) {
+            demand.request(Module::Tray, false);
         }
         self.shell.demand(demand);
     }

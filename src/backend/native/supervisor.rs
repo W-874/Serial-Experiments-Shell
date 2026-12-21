@@ -3,9 +3,10 @@
 use super::{
     AudioSnapshot, BacklightSnapshot, BatterySnapshot, BluetoothSnapshot, Bus, Feedback, Inbox,
     MediaSnapshot, NetworkSnapshot, NotificationsSnapshot, Plan, Provider, Publisher, Request,
-    Result, Service, SessionSnapshot, Signals, Snapshot, Status, art, audio, backlight, bluetooth,
+    Result, Service, SessionSnapshot, Signals, Snapshot, Status, TraySnapshot, art, audio,
+    backlight, bluetooth,
     bus::{self, Arg, Backoff, Kind, LOGIN, LOGIN_PATH, Link, Login, OBJECTS, PROPS, Pool},
-    media, network, notifications, power, revision, session,
+    media, network, notifications, power, revision, session, tray,
 };
 use dbus::message::MatchRule;
 use std::{
@@ -96,6 +97,7 @@ impl Driver {
                                 Provider::Session => {
                                     run::<SessionSnapshot>(adapter, plans, links).await
                                 }
+                                Provider::Tray => run::<TraySnapshot>(adapter, plans, links).await,
                                 Provider::Notifications => {
                                     run::<NotificationsSnapshot>(adapter, plans, links).await
                                 }
@@ -247,6 +249,7 @@ remote!(BluetoothSnapshot, Bluetooth, Some(BLUEZ), bluetooth);
 remote!(NetworkSnapshot, Network, Some(NM), network);
 remote!(MediaSnapshot, Media, None, media);
 remote!(NotificationsSnapshot, Notifications, None, notifications);
+remote!(TraySnapshot, Tray, None, tray);
 remote!(SessionSnapshot, Session, Some(LOGIN), session);
 
 async fn listen<T: Remote>(service: &mut Service<T>, mut link: Link) -> Result<()> {
