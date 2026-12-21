@@ -1,0 +1,83 @@
+# Standalone session. Enables background roles including clipboard history.
+# For coexistence with an existing desktop see read-only.toml / standalone.toml.
+[theme]
+font = "JetBrains Mono"
+cjkFont = "Noto Sans CJK SC"
+iconFont = "JetBrainsMono Nerd Font"
+accent = "#7dcfff"
+background = "#000000"
+radius = 0
+
+[bar]
+height = 26
+left = ["launcher", "workspaces", "window-title"]
+center = ["clock"]
+right = ["tray", "bluetooth", "network", "audio", "brightness", "battery", "control-center", "power"]
+
+[controlCenter]
+autoCollect = true
+pinned = ["microphone", "clipboard", "lock"]
+exclude = ["keyboard", "display"]
+
+[modules]
+wallpaper = true
+launcher = true
+osd = true
+clipboard = true
+notifications = true
+tray = true
+calendar = true
+media = true
+power = true
+lock = true
+power-profiles = true
+night-light = false
+nearby = false
+
+[wallpaper]
+mode = "solid"
+color = "#232f49"
+
+[osd]
+output = "active"
+position = "bottom"
+margin = 48
+timeoutMs = 1500
+
+[launcher]
+# Set e.g. terminal = ["foot", "--"] to override terminal discovery.
+history = true
+
+[clipboard]
+historyLimit = 50
+maxBytes = 16777216
+filterSensitive = true
+privacy = false
+
+[notifications]
+historyLimit = 50
+timeoutMs = 5000
+quiet = false
+popups = true
+
+[tray]
+maxItems = 6
+
+[services]
+volumeLimit = 100
+readOnly = false
+# Use existing credentials for saved networks and ask existing system agents
+# for temporary connections / pairing. SES agents are independently opt-in.
+externalAgents = true
+networkAgent = false
+bluetoothAgent = false
+
+[outputs.eDP-1.osd]
+position = "bottom"
+
+# A disabled Bar leaves the other per-output roles and CLI panels available.
+# [outputs.HDMI-A-1]
+# enable = false
+# [outputs.HDMI-A-1.wallpaper]
+# mode = "fill"
+# image = "/absolute/path/to/background.jpg"

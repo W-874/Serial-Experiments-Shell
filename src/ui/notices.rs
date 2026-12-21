@@ -10,7 +10,17 @@ use unicode_segmentation::UnicodeSegmentation;
 
 impl Shell {
     pub(crate) fn popup(&self, width: i32, hover: Option<&Action>) -> Option<Frame> {
-        if self.panel.is_some() {
+        use crate::config::Module::*;
+        // Suppress duplicates in history, and never overlay prompts or
+        // private data. On other pages the host also checks actual overlap.
+        if self.panel.as_ref().is_some_and(|panel| {
+            matches!(
+                panel.section(),
+                Clock | Notifications | Power | Lock | Clipboard | Network | Bluetooth
+            )
+        }) || self.external_prompt()
+            || self.approval().is_some()
+        {
             return None;
         }
         let notifications = &self.state().system.as_ref()?.notices;

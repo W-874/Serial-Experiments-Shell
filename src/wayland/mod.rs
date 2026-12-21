@@ -335,18 +335,23 @@ impl App {
                 Some((rect, frame))
             });
             let bounds = panel.as_ref().map(|(rect, _)| *rect);
+            let popup = (i == self.active_screen())
+                .then(|| self.shell.popup(w, self.hover_action(&name, Role::Popup)))
+                .flatten()
+                .and_then(|frame| {
+                    let rect = Rect::new(w - frame.scene.w, bar, frame.scene.w, frame.scene.h);
+                    (rect.h <= h - bar && bounds.and_then(|r| r.intersect(rect)).is_none())
+                        .then_some((rect, frame))
+                });
             if open.is_some() && h > bar && !self.shell.external_prompt() {
                 let r = Rect::new(0, bar, w, h - bar);
                 let outside = self.screens[i].layer(&self.wl, Role::Outside, r)?;
-                if outside.outside(&self.wl, r, bounds)? {
+                if outside.outside(&self.wl, r, [bounds, popup.as_ref().map(|(rect, _)| *rect)])? {
                     self.stats.auxiliary += 1;
                 }
             } else {
                 self.screens[i].outside = None;
             }
-            let popup = (i == self.active_screen())
-                .then(|| self.shell.popup(w, self.hover_action(&name, Role::Popup)))
-                .flatten();
             let tip = self.tooltip(&name, &layout, w, h, panel.as_ref());
             if let Some((r, frame)) = panel {
                 self.show(i, Role::Panel, r, frame.scene)?;
@@ -356,8 +361,7 @@ impl App {
             } else {
                 self.screens[i].panel = None;
             }
-            if let Some(frame) = popup {
-                let rect = Rect::new(w - frame.scene.w, bar, frame.scene.w, frame.scene.h);
+            if let Some((rect, frame)) = popup {
                 self.show(i, Role::Popup, rect, frame.scene)?;
             } else {
                 self.screens[i].popup = None;

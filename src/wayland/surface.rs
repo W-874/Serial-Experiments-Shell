@@ -197,7 +197,7 @@ pub(super) struct Surface {
     viewport: Option<WpViewport>,
     fractional: Option<WpFractionalScaleV1>,
     buffers: Option<Buffers>,
-    cutout: Option<Rect>,
+    cutout: [Option<Rect>; 2],
     keyboard: bool,
 }
 
@@ -245,7 +245,7 @@ impl Surface {
             queued: false,
             stale_targets: false,
             buffers: None,
-            cutout: None,
+            cutout: [None; 2],
             keyboard: role == Role::Panel,
         };
         result.layer.set_anchor(if role == Role::Bar {
@@ -361,7 +361,7 @@ impl Surface {
         &mut self,
         wl: &Platform,
         rect: Rect,
-        cutout: Option<Rect>,
+        cutout: [Option<Rect>; 2],
     ) -> Result<bool, String> {
         if !self.configured {
             return Ok(false);
@@ -381,7 +381,7 @@ impl Surface {
         }
         let region = Region::new(&wl.compositor).map_err(|e| e.to_string())?;
         region.add(0, 0, rect.w, rect.h);
-        if let Some(p) = cutout {
+        for p in cutout.into_iter().flatten() {
             region.subtract(p.x - rect.x, p.y - rect.y, p.w, p.h);
         }
         self.surface().set_input_region(Some(region.wl_region()));

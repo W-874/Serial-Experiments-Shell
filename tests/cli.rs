@@ -21,6 +21,7 @@ fn examples_and_invalid_commands() {
         "example.toml",
         "examples/compact.toml",
         "examples/full.toml",
+        "examples/daily.toml",
         "examples/standalone.toml",
         "examples/media.toml",
         "examples/read-only.toml",
