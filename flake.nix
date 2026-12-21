@@ -1,5 +1,5 @@
 {
-  description = "Serial Experiments Shell — Phase 2";
+  description = "Serial Experiments Shell — native Wayland desktop shell";
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
   outputs = { self, nixpkgs, ... }:
