@@ -138,6 +138,13 @@ impl Events {
         Ok(Self::Files(owned_reader(fd)?))
     }
 
+    async fn wait(watcher: &Option<Self>) -> io::Result<()> {
+        match watcher {
+            Some(source) => source.changed().await,
+            None => std::future::pending().await,
+        }
+    }
+
     async fn changed(&self) -> io::Result<()> {
         let mut buf = [0u8; 4096];
         match self {
@@ -210,9 +217,13 @@ pub(super) async fn run(
     mut link: watch::Receiver<Option<Login>>,
 ) -> Result<()> {
     let root = Path::new(ROOT);
-    let mut events = Events::kernel()
-        .or_else(|_| Events::files(root))
-        .map_err(|_| Feedback::Denied)?;
+    // A hardware hotkey can produce only a uevent, while an external
+    // program writing brightness can produce only a file notification.
+    let mut kernel = Events::kernel().ok();
+    let mut files = Events::files(root).ok();
+    if kernel.is_none() && files.is_none() {
+        return Err(Feedback::Denied);
+    }
     let mut identity = revision();
     let mut target = None;
     let mut session = None;
@@ -267,11 +278,16 @@ pub(super) async fn run(
             biased;
             changed = service.settings.changed() => { if changed.is_err() { return Ok(()); } }
             changed = link.changed() => { changed.map_err(|_| Feedback::Stale)?; }
-            event = events.changed() => {
-                event.map_err(|_| Feedback::Failed)?;
-                if matches!(events, Events::Files(_)) {
-                    events = Events::files(root).map_err(|_| Feedback::Failed)?;
+            event = Events::wait(&kernel) => {
+                if event.is_err() {
+                    kernel = None;
+                    if files.is_none() { return Err(Feedback::Failed); }
                 }
+            }
+            event = Events::wait(&files) => {
+                // Refresh directory watches for new/replaced backlight devices.
+                files = event.ok().and_then(|_| Events::files(root).ok());
+                if files.is_none() && kernel.is_none() { return Err(Feedback::Failed); }
             }
             req = service.commands.recv() => {
                 let Some(mut latest) = req else { return Ok(()); };
