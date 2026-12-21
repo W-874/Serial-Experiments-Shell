@@ -742,6 +742,8 @@ pub fn run(options: Options) -> Result<()> {
         .or_else(Config::default_path)
         .ok_or("no XDG_CONFIG_HOME or HOME")?;
     let config = std::path::absolute(path).map_err(|e| e.to_string())?;
+    // Cover changes during initial font loading and Wayland setup.
+    let config_watch = watch::watch(&config);
     let cfg = Config::load(&config, optional)?;
     let named_display = std::env::var_os("WAYLAND_SOCKET").is_none();
     let conn = Connection::connect_to_env().map_err(|e| {
@@ -865,7 +867,7 @@ pub fn run(options: Options) -> Result<()> {
             },
         )
         .map_err(|e| e.to_string())?;
-    match watch::watch(&app.config) {
+    match config_watch {
         Ok((fd, mut watcher)) => {
             event_loop
                 .handle()

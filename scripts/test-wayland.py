@@ -332,14 +332,26 @@ def declarative_links(s):
     height(31)
     # A renamed directory remains alive. Changes under the former directory
     # must no longer affect the active configuration.
-    stale = s.root / "stale"
-    s.config.parent.rename(stale)
-    s.config.parent.mkdir()
-    s.config.symlink_to(second)
-    old = height(32)
+    for i, (target, size) in enumerate([(second, 32), (first, 31)] * 4):
+        stale = s.root / f"stale{i}"
+        s.config.parent.rename(stale)
+        s.config.parent.mkdir()
+        s.config.symlink_to(target)
+        height(size)
+        # Keep all previous generations on disk. The one inotify watch must
+        # refer to the new directory, even when mkdir raced re-registration.
+        watches = []
+        for fd in Path(f"/proc/{s.daemon.pid}/fdinfo").iterdir():
+            try:
+                watches.extend(line for line in fd.read_text().splitlines()
+                               if line.startswith("inotify wd:"))
+            except FileNotFoundError:
+                continue
+        assert len(watches) == 1 and f"ino:{s.config.parent.stat().st_ino:x} " in watches[0]
+    old = s.ses("stats")
     (stale / "config.toml").unlink()
     s.ses("reload")
-    assert height(32)["reloads"] == old["reloads"] + 1
+    assert height(31)["reloads"] == old["reloads"] + 1
     s.stop()
     print("Home Manager style symlink creation, gap, broken target and directory replacement OK")
 
