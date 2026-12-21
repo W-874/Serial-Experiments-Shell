@@ -1,0 +1,15 @@
+binds {
+    Mod+Space repeat=false { spawn "ses" "toggle" "launcher"; }
+    Mod+V repeat=false { spawn "ses" "toggle" "clipboard"; }
+    Mod+N repeat=false { spawn "ses" "toggle" "hub"; }
+    Mod+Comma repeat=false { spawn "ses" "toggle" "control-center"; }
+    XF86AudioRaiseVolume { spawn "ses" "key" "volume-up"; }
+    XF86AudioLowerVolume { spawn "ses" "key" "volume-down"; }
+    XF86AudioMute repeat=false { spawn "ses" "key" "mute"; }
+    XF86AudioMicMute repeat=false { spawn "ses" "key" "mic-mute"; }
+    XF86MonBrightnessUp { spawn "ses" "key" "brightness-up"; }
+    XF86MonBrightnessDown { spawn "ses" "key" "brightness-down"; }
+    XF86AudioPlay repeat=false { spawn "ses" "key" "play-pause"; }
+    XF86AudioPrev repeat=false { spawn "ses" "key" "previous"; }
+    XF86AudioNext repeat=false { spawn "ses" "key" "next"; }
+}

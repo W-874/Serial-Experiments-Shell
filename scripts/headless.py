@@ -168,13 +168,13 @@ output * bg #232f49 solid_color
         time.sleep(0.12)
         self.run("grim", "-t", "png", str(Path(path).resolve()))
 
-    def nest_niri(self):
+    def nest_niri(self, *, bindings=""):
         self.outer_display = self.env["WAYLAND_DISPLAY"]
         conf = self.root / "niri.kdl"
         conf.write_text("""animations { off; }
 hotkey-overlay { skip-at-startup; }
 xwayland-satellite { off; }
-""")
+""" + bindings)
         egl = Path("/run/opengl-driver/share/glvnd/egl_vendor.d/50_mesa.json")
         if egl.is_file():
             self.env["__EGL_VENDOR_LIBRARY_FILENAMES"] = str(egl)

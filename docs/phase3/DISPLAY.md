@@ -66,23 +66,11 @@ python3 scripts/phase3/test_osd.py --binary target/debug/ses --shots renders/m3/
 
 两项测试只在临时 Sway 中操作虚拟输入设备和输出。壁纸测试检查生成的 PNG、JPEG 的实际显示像素，覆盖同名替换、异常恢复和 1.25 倍缩放的显示器热插拔。OSD 测试要求可运行 bubblewrap 并能使用 Nix 商店中的系统字体。它在隔离的挂载和网络命名空间内运行只读 SES，使用私有 PulseAudio 虚拟设备、私有总线和只读挂载的模拟背光目录。测试由外部更改这些模拟值，验证显示位置、超时、输入穿透和模块开关。`--shots` 可省略。
 
-## 硬件键
+## niri 快捷键
 
-没有常驻音量工具时可将合成器按键绑定到 `ses key`。下面是一段可选的 niri 配置，合并到自己的 `binds` 中即可。若已有按键处理程序或由固件直接改亮度，可保留原有方式，OSD 自动响应状态变化。避免在同一个键上重复调节。
+独立运行日用示例时，可以直接绑定面板和硬件键。以下片段用 Mod 加空格打开启动器，Mod 加 V 查看剪贴板，Mod 加 N 打开信息中心，Mod 加逗号打开控制中心。只把需要的绑定合并到现有 `binds` 中。如快捷键已由输入法或其他组件使用，先换成空闲组合。若已有按键处理程序或由固件直接改亮度，可保留原有方式，OSD 自动响应状态变化。避免在同一个键上重复调节。
 
-```kdl
-binds {
-    XF86AudioRaiseVolume { spawn "ses" "key" "volume-up"; }
-    XF86AudioLowerVolume { spawn "ses" "key" "volume-down"; }
-    XF86AudioMute repeat=false { spawn "ses" "key" "mute"; }
-    XF86AudioMicMute repeat=false { spawn "ses" "key" "mic-mute"; }
-    XF86MonBrightnessUp { spawn "ses" "key" "brightness-up"; }
-    XF86MonBrightnessDown { spawn "ses" "key" "brightness-down"; }
-    XF86AudioPlay repeat=false { spawn "ses" "key" "play-pause"; }
-    XF86AudioPrev repeat=false { spawn "ses" "key" "previous"; }
-    XF86AudioNext repeat=false { spawn "ses" "key" "next"; }
-}
-```
+[查看日用按键示例](bindings.kdl)。可用 `niri validate -c docs/phase3/bindings.kdl` 单独校验语法。仓库中的[按键测试](../../scripts/phase3/test_bindings.py)会在嵌套 niri 中加载该文件，验证四组面板按键及虚拟设备的音量增减和 OSD。
 
 每次加减 5 个百分点，尊重 `services.volumeLimit` 和背光 5% 的可见下限。外部音量已经超过上限时按加号保持原值。切换静音与改音量相互独立。按键只要求相应模块已启用，无需显示顶栏或 OSD。播放器按当前 MPRIS 能力决定可用操作。
 

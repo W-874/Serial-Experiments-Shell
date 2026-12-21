@@ -97,18 +97,35 @@ fn keys(
     let mut state = Input::default();
     queue.roundtrip(&mut state)?;
     for line in io::stdin().lock().lines() {
-        let keys: &[u32] = match line?.as_str() {
-            "pinyin" => &[49, 23, 35, 30, 24],
-            "select" => &[57],
-            "erase" => &[14],
+        // In a nested niri session Mod is Alt. Supply actual evdev events
+        // through the outer headless Sway, including the modifier state.
+        let (alt, keys): (bool, &[u32]) = match line?.as_str() {
+            "pinyin" => (false, &[49, 23, 35, 30, 24]),
+            "select" => (false, &[57]),
+            "erase" => (false, &[14]),
+            "mod-space" => (true, &[57]),
+            "mod-v" => (true, &[47]),
+            "mod-n" => (true, &[49]),
+            "mod-comma" => (true, &[51]),
+            "volume-up" => (false, &[115]),
+            "volume-down" => (false, &[114]),
+            "escape" => (false, &[1]),
             _ => return Err("unknown private input command".into()),
         };
+        if alt {
+            keyboard.key(start.elapsed().as_millis() as u32, 56, 1);
+            keyboard.modifiers(1 << 3, 0, 0, 0);
+        }
         for key in keys {
             for pressed in [1, 0] {
                 keyboard.key(start.elapsed().as_millis() as u32, *key, pressed);
                 conn.flush()?;
                 std::thread::sleep(std::time::Duration::from_millis(23));
             }
+        }
+        if alt {
+            keyboard.key(start.elapsed().as_millis() as u32, 56, 0);
+            keyboard.modifiers(0, 0, 0, 0);
         }
         queue.roundtrip(&mut state)?;
         println!("sent");

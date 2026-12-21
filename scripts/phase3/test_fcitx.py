@@ -28,6 +28,26 @@ def check_private(s):
         raise RuntimeError("private Wayland display, home and session bus required")
 
 
+def physical_keyboard(s, nested, stack):
+    check_private(s)
+    sender = Path("target/debug/examples/test-ime").resolve(strict=True)
+    target = s.root / (s.outer_display if nested else s.env["WAYLAND_DISPLAY"])
+    keyboard = stack.enter_context(subprocess.Popen(
+        [sender, target, "--physical"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        env=s.env, cwd=s.root, text=True,
+    ))
+    stack.callback(keyboard.stdin.close)
+
+    def send(word):
+        check_private(s)
+        print(word, file=keyboard.stdin, flush=True)
+        ready, _, _ = select.select([keyboard.stdout], [], [], 4)
+        if not ready or keyboard.stdout.readline().strip() != "sent":
+            raise RuntimeError("private key sender failed")
+
+    return keyboard, send
+
+
 def profile(s):
     for key in list(s.env):
         if key.startswith(("FCITX", "RIME", "IBUS")):
@@ -103,22 +123,7 @@ def exercise(s, fcitx, shots, nested, stack):
     until(lambda: control("-n") == "rime", message="private input method")
     control("-o")
     until(lambda: control() == "2", message="active private Rime")
-    check_private(s)
-    sender = Path("target/debug/examples/test-ime").resolve(strict=True)
-    target = s.root / (s.outer_display if nested else s.env["WAYLAND_DISPLAY"])
-    keyboard = stack.enter_context(subprocess.Popen(
-        [sender, target, "--physical"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-        env=s.env, cwd=s.root, text=True,
-    ))
-    stack.callback(keyboard.stdin.close)
-
-    def send(word):
-        check_private(s)
-        print(word, file=keyboard.stdin, flush=True)
-        ready, _, _ = select.select([keyboard.stdout], [], [], 4)
-        if not ready or keyboard.stdout.readline().strip() != "sent":
-            raise RuntimeError("private key sender failed")
-
+    keyboard, send = physical_keyboard(s, nested, stack)
     initial = matches(5)
     send("pinyin")
     if shots:
