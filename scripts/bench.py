@@ -100,6 +100,8 @@ def measure(args, session, number, case):
     assert elapsed >= args.duration * 1_000_000_000
     for check in (initial, final):
         assert len(check["outputs"]) == (2 if case == "dual" else 1)
+        assert check["keyboardFocus"] == (case in ("playing", "paused"))
+        assert (check["panel"] == "clock") == (case in ("playing", "paused"))
         assert check["playing"] == (case == "playing")
         assert check["niri"] == (case == "niri")
         assert check["timers"]["minute"] == (case != "empty")
@@ -135,13 +137,19 @@ def stress(args, s, number):
 
 def sway_round(args, number):
     with Session(args.binary) as s:
+        s.seat()
+        s.swaymsg("seat seat0 cursor set 100 600")
         s.start("--mock", config=EMPTY)
         measure(args, s, number, "empty")
         s.change("")
         measure(args, s, number, "full")
         s.ses("open", "hub")
-        s.wait(lambda st: st["playing"] and st["outputs"][0]["panel"], "playing hub")
+        s.wait(lambda st: st["playing"] and st["keyboardFocus"] and st["outputs"][0]["panel"], "playing hub")
         measure(args, s, number, "playing")
+        s.click(608, 65)
+        s.swaymsg("seat seat0 cursor set 100 600")
+        s.wait(lambda st: not st["timers"]["progress"] and st["panel"] == "clock", "paused hub")
+        measure(args, s, number, "paused")
         s.ses("close")
         s.wait(lambda st: st["outputs"][0]["surfaces"] == 1, "close")
         measure(args, s, number, "closed")
@@ -154,6 +162,8 @@ def sway_round(args, number):
 
 def niri_round(args, number):
     with Session(args.binary) as s:
+        s.seat()
+        s.swaymsg("seat seat0 cursor set 100 600")
         s.nest_niri()
         s.spawn("foot", "--config=/dev/null", "--title=SES-Idle", "sleep", "infinity")
         s.start()
