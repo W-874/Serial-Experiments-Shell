@@ -1,0 +1,47 @@
+{
+  "kernel": "6.18.68",
+  "arch": "x86_64",
+  "cpu": "Intel(R) Core(TM) i7-9700KF CPU @ 3.60GHz",
+  "cpus": 8,
+  "memTotalKiB": 32793984,
+  "os": "26.11.20261219.278fc09",
+  "sway": "sway version 1.12",
+  "niri": "niri 26.04 (Nixpkgs)",
+  "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13) (built from a source tarball)",
+  "cargo": "cargo 1.99.0 (5f94df478 2026-08-27)",
+  "revision": "9828d5720de55418508922aaa96fe74cc6d65735",
+  "sourceChanges": "",
+  "binaryBytes": 5449280,
+  "binarySha256": "0b8258128f0fb1a6a3ece5df2c94d2fdb60c5361c372d3e0dc38a88aea2de940",
+  "scriptSha256": {
+    "bench.py": "2c15d9f9e8ae56a044d7599957a352c45000268d588e48ceaec9ec80eed50475",
+    "headless.py": "3d3b6205efe73dff392cf0815c4a445b4feb94e9aa8409c689d7c3d2ef69e4df"
+  },
+  "flags": {
+    "binary": "target/release/ses-9828d57",
+    "warmup": "60",
+    "duration": "300",
+    "rounds": "3",
+    "cycles": "100"
+  },
+  "start": "2026-12-21T10:05:15+00:00",
+  "round": 1,
+  "batch": "outputs",
+  "fonts": {
+    "JetBrains Mono": {
+      "file": "JetBrainsMono-Regular.otf",
+      "source": "fc-match",
+      "sha256": "1d848b58d5834f3ad4689580a977cf6384fe0ad653f134bb7274b3ab908c5ebc"
+    },
+    "Noto Sans CJK SC": {
+      "file": "NotoSansCJK-VF.otf.ttc",
+      "source": "fc-match",
+      "sha256": "d3d8256cdec8dbcb3552284bc6b20c734dd60c2ee9df83b5758e34807c4bac32"
+    },
+    "JetBrainsMono Nerd Font": {
+      "file": "JetBrainsMonoNerdFont-Regular.ttf",
+      "source": "fc-match",
+      "sha256": "1767e08e6b207eb57c114e833b817e26c6a7625bbcf474e3b4dd0f73c10e5bdc"
+    }
+  }
+}

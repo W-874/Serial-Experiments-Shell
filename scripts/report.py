@@ -82,12 +82,14 @@ def validate_run(r, points, duration):
     return mean(memory)
 
 
-def load(raw, startup):
+def load(raw, startup, first_round=False):
     meta = json.loads((raw / "1-bar/meta.json").read_text())
     flags = meta["flags"]
     warm, duration, count, cycles = (int(flags[k]) for k in ("warmup", "duration", "rounds", "cycles"))
     require(warm >= 60 and duration >= 300 and count >= 3 and cycles >= 100,
             "DESIGN §09 needs 60 s warmup, 300 s measurement, 3 rounds and 100 cycles")
+    if first_round:
+        count = 1
     require(not meta["sourceChanges"], "benchmark source had local changes")
     runs, stress = [], []
     groups = {"bar": ["empty", "full", "niri"], "hub": ["playing", "paused", "closed"],
@@ -156,8 +158,10 @@ def table(header, rows, *, last=False):
 
 def report(meta, runs, cycles, starts, helpers):
     flags = meta["flags"]
-    count, duration = int(flags["rounds"]), int(flags["duration"])
+    count, duration = len({r["round"] for r in runs}), int(flags["duration"])
     print("# Phase 1 测量明细\n")
+    if count < 3:
+        print("**单轮记录**。采样已停止，未满足设计文档 §09 的三轮门槛。仅汇总第一轮完整窗口。\n")
     print(f'测量自 {meta["start"]} 开始。构建对应提交 `{meta["revision"][:12]}`。'
           f'每个场景先预热 {flags["warmup"]} 秒，再记录 {duration} 秒，共 {count} 轮。'
           f'下表根据 {len(runs) * (duration + 1)} 个采样点、{len(cycles)} 条开关记录'
@@ -192,7 +196,8 @@ def report(meta, runs, cycles, starts, helpers):
             for a, b in [("full", "empty"), ("playing", "paused"), ("closed", "paused"),
                          ("dual", "single"), ("unplugged", "single")]
         ] + [pool(data["dual"]) - pool(data["single"])])
-    paired.append([mean(column) for column in zip(*paired)])
+    if count > 1:
+        paired.append([mean(column) for column in zip(*paired)])
     table(["轮次", "完整 − 空", "播放 − 暂停", "关闭 − 暂停", "双屏 − 加屏前", "拔屏 − 加屏前", "池容量差"],
           [[str(i) if i <= count else "平均", *(f"{v:+.2f}" for v in row)]
            for i, row in enumerate(paired, 1)])
@@ -244,5 +249,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--raw", type=Path, default=Path("docs/performance/raw"))
     parser.add_argument("--startup", type=Path, default=Path("docs/performance/startup.jsonl"))
+    parser.add_argument("--first-round", action="store_true",
+                        help="report only the first complete round as preliminary data")
     args = parser.parse_args()
-    report(*load(args.raw, args.startup))
+    report(*load(args.raw, args.startup, args.first_round))
