@@ -47,4 +47,18 @@ history = true
 python3 scripts/phase3/test_launcher.py --binary target/debug/ses --shots renders/m3/launcher
 ```
 
-测试使用独立 Sway、临时数据目录、私有会话总线和记录参数的测试程序。它检查键盘和指针操作、本地图标、启动参数、总线激活、历史文件保护和子进程回收，并覆盖空目录、只读、模拟及禁用状态。中文字符由虚拟键盘生成，输入法的预编辑和提交需要单独验证。
+测试使用独立 Sway、临时数据目录、私有会话总线和记录参数的测试程序。它检查键盘和指针操作、本地图标、启动参数、总线激活、历史文件保护和子进程回收，并覆盖空目录、只读、模拟及禁用状态。这组测试的中文字符由虚拟键盘直接生成。
+
+## 中文输入
+
+支持合成器的 text-input-v3。启动器只在搜索框获得键盘焦点时启用输入法。预编辑串与已提交的检索词分开，候选上屏才改变搜索结果。切换到其他页面或关闭编辑器会释放输入法。剪贴板的搜索词不作为上下文发给输入法，网络密码和配对码页面不启用这个接口。输入法仍会收到编辑时的按键，请使用可信的输入法。没有相应协议时仍可用普通键盘输入。
+
+在 `nix develop .#test` 中先构建 `cargo build --locked --examples` 和 `cargo build --locked --release`。以下第一条使用测试对端覆盖 UTF-8 替换、页面切换、焦点释放及剪贴板隐私。后两条可选，需要系统上已经可用的 Fcitx5、同目录的 fcitx5-remote、Rime 插件、朙月拼音简化字方案和 Wayland 前端。
+
+```sh
+python3 scripts/phase3/test_ime.py
+python3 scripts/phase3/test_fcitx.py --fcitx "$(command -v fcitx5)" --shots renders/fcitx-sway
+python3 scripts/phase3/test_fcitx.py --fcitx "$(command -v fcitx5)" --nested --shots renders/fcitx-niri
+```
+
+实际在 Sway 及其内嵌的 niri 中验证了 Fcitx5 5.1.23 和 Rime 5.1.16。测试新建会话总线、显示、用户目录、词库和五个中文桌面项，等待 Rime 初次部署完成。固定键码输入 nihao 时列表仍有五项，选中“你好”只剩两项，连续两次退格依次恢复三项和五项。该测试不会复用登录会话的输入法或应用索引。

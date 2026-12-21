@@ -1,7 +1,9 @@
 //! Tiny scripted input method for the private Sway regression. Never connects
 //! to the ambient display or accepts an arbitrary string to type.
 use std::{
-    io::{self, BufRead, Write},
+    fs::File,
+    io::{self, BufRead, Seek, Write},
+    os::fd::AsFd,
     os::unix::net::UnixStream,
     path::PathBuf,
 };
@@ -13,6 +15,10 @@ use wayland_client::{
 use wayland_protocols_misc::zwp_input_method_v2::client::{
     zwp_input_method_manager_v2::ZwpInputMethodManagerV2 as Manager,
     zwp_input_method_v2::{Event, ZwpInputMethodV2 as Method},
+};
+use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
+    zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1 as KeyboardManager,
+    zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1 as Keyboard,
 };
 
 #[derive(Default)]
@@ -36,6 +42,8 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Input {
 }
 delegate_noop!(Input: ignore Manager);
 delegate_noop!(Input: ignore WlSeat);
+delegate_noop!(Input: ignore KeyboardManager);
+delegate_noop!(Input: ignore Keyboard);
 impl Dispatch<Method, ()> for Input {
     fn event(
         state: &mut Self,
@@ -64,6 +72,53 @@ impl Dispatch<Method, ()> for Input {
     }
 }
 
+// wtype allocates keycodes dynamically. A nested compositor consumes physical
+// evdev codes from its parent, so use a fixed, small test vocabulary instead.
+fn keys(
+    conn: Connection,
+    mut queue: wayland_client::EventQueue<Input>,
+    manager: KeyboardManager,
+    seat: WlSeat,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use rustix::fs::{MemfdFlags, memfd_create};
+    let keyboard = manager.create_virtual_keyboard(&seat, &queue.handle(), ());
+    let layout = br#"xkb_keymap {
+        xkb_keycodes { include "evdev+aliases(qwerty)" };
+        xkb_types { include "complete" };
+        xkb_compatibility { include "complete" };
+        xkb_symbols { include "pc+us+inet(evdev)" };
+    };"#;
+    let mut file = File::from(memfd_create("ses-private-test", MemfdFlags::CLOEXEC)?);
+    file.write_all(layout)?;
+    file.write_all(&[0])?;
+    file.rewind()?;
+    keyboard.keymap(1, file.as_fd(), layout.len() as u32 + 1);
+    let start = std::time::Instant::now();
+    let mut state = Input::default();
+    queue.roundtrip(&mut state)?;
+    for line in io::stdin().lock().lines() {
+        let keys: &[u32] = match line?.as_str() {
+            "pinyin" => &[49, 23, 35, 30, 24],
+            "select" => &[57],
+            "erase" => &[14],
+            _ => return Err("unknown private input command".into()),
+        };
+        for key in keys {
+            for pressed in [1, 0] {
+                keyboard.key(start.elapsed().as_millis() as u32, *key, pressed);
+                conn.flush()?;
+                std::thread::sleep(std::time::Duration::from_millis(23));
+            }
+        }
+        queue.roundtrip(&mut state)?;
+        println!("sent");
+        io::stdout().flush()?;
+    }
+    keyboard.destroy();
+    conn.flush()?;
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").ok_or("missing runtime dir")?);
     let path = PathBuf::from(
@@ -81,8 +136,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let conn = Connection::from_socket(UnixStream::connect(path)?)?;
     let (globals, mut queue) = registry_queue_init::<Input>(&conn)?;
     let qh = queue.handle();
-    let manager: Manager = globals.bind(&qh, 1..=1, ())?;
     let seat: WlSeat = globals.bind(&qh, 1..=7, ())?;
+    if std::env::args().nth(2).as_deref() == Some("--physical") {
+        let manager: KeyboardManager = globals.bind(&qh, 1..=1, ())?;
+        return keys(conn, queue, manager, seat);
+    }
+    let manager: Manager = globals.bind(&qh, 1..=1, ())?;
     let ime = manager.get_input_method(&seat, &qh, ());
     let mut state = Input::default();
     for line in io::stdin().lock().lines() {
