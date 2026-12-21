@@ -34,12 +34,13 @@ serde_json.workspace = true
 toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
 smithay-client-toolkit = "0.21.1"
 wayland-client = "0.31.14"
-wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 tiny-skia = "0.12"
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
 unicode-segmentation = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-rustix = { version = "1", features = ["fs", "process", "net", "rand"] }
+rustix = { version = "1", features = ["fs", "process", "net", "rand", "event", "pipe"] }
 
 [profile.release]
 lto = "thin"
@@ -47,4 +48,4 @@ codegen-units = 1
 strip = "debuginfo"
 
 [dev-dependencies]
-wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+wayland-protocols-misc = { version = "0.3", features = ["client"] }

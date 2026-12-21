@@ -743,6 +743,7 @@ dependencies = [
  "unicode-segmentation",
  "wayland-client",
  "wayland-protocols",
+ "wayland-protocols-misc",
  "wayland-protocols-wlr",
  "zeroize",
  "zune-jpeg",

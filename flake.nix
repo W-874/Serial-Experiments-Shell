@@ -19,7 +19,7 @@
           default = shell [ ];
           test = (shell (with pkgs; [
             (python3.withPackages (p: [ p.pillow p.dbus-next ]))
-            sway-unwrapped swaybg wtype foot grim niri wayland-utils
+            sway-unwrapped swaybg wtype foot grim niri wayland-utils wl-clipboard
             dbus pulseaudio time mpv
           ])).overrideAttrs (_: {
             SES_TEST_MPRIS_PLUGIN = "${pkgs.mpvScripts.mpris}/share/mpv/scripts/mpris.so";
