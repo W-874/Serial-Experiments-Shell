@@ -6,6 +6,7 @@ session. Use a dedicated system for comparative measurements across builds.
 import argparse
 import csv
 import datetime as dt
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -135,7 +136,7 @@ def stress(args, s, number):
     print(stamp(), f"{args.cycles} full open-close cycles done", flush=True)
 
 
-def sway_round(args, number):
+def bar_round(args, number):
     with Session(args.binary) as s:
         s.seat()
         s.swaymsg("seat seat0 cursor set 100 600")
@@ -143,6 +144,14 @@ def sway_round(args, number):
         measure(args, s, number, "empty")
         s.change("")
         measure(args, s, number, "full")
+    niri_round(args, number)
+
+
+def hub_round(args, number):
+    with Session(args.binary) as s:
+        s.seat()
+        s.swaymsg("seat seat0 cursor set 100 600")
+        s.start("--mock")
         s.ses("open", "hub")
         s.wait(lambda st: st["playing"] and st["keyboardFocus"] and st["outputs"][0]["panel"], "playing hub")
         measure(args, s, number, "playing")
@@ -153,6 +162,14 @@ def sway_round(args, number):
         s.ses("close")
         s.wait(lambda st: st["outputs"][0]["surfaces"] == 1, "close")
         measure(args, s, number, "closed")
+
+
+def outputs_round(args, number):
+    with Session(args.binary) as s:
+        s.seat()
+        s.swaymsg("seat seat0 cursor set 100 600")
+        s.start("--mock")
+        measure(args, s, number, "single")
         s.add_monitor()
         measure(args, s, number, "dual")
         s.unplug()
@@ -171,6 +188,9 @@ def niri_round(args, number):
         measure(args, s, number, "niri")
 
 
+BATCHES = {"bar": bar_round, "hub": hub_round, "outputs": outputs_round}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path, default=Path("target/release/ses"))
@@ -179,11 +199,16 @@ def main():
     parser.add_argument("--duration", type=int, default=300)
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--cycles", type=int, default=100)
-    parser.add_argument("--only", choices=["sway", "niri"])
+    parser.add_argument("--batch", choices=BATCHES, help="run one complete process group")
+    parser.add_argument("--round", type=int, help="select one round (1-based)")
     args = parser.parse_args()
-    args.out.mkdir(exist_ok=False, parents=True)
+    if min(args.warmup, args.duration, args.cycles, args.rounds) <= 0 or (
+        args.round is not None and not 1 <= args.round <= args.rounds
+    ):
+        parser.error("invalid round or duration")
+    root = args.out
     metadata = {
-        "start": stamp(), "kernel": platform.release(), "arch": platform.machine(),
+        "kernel": platform.release(), "arch": platform.machine(),
         "cpu": next(l.split(":")[1].strip() for l in Path("/proc/cpuinfo").read_text().splitlines()
                     if l.startswith("model name")),
         "cpus": os.cpu_count(), "memTotalKiB": proc_field(Path("/proc/meminfo"), "MemTotal"),
@@ -193,15 +218,23 @@ def main():
         "revision": version("git", "rev-parse", "HEAD"),
         "sourceChanges": version("git", "status", "--porcelain", "--", "Cargo.*", "src", "crates"),
         "binaryBytes": args.binary.stat().st_size,
+        "binarySha256": hashlib.sha256(args.binary.read_bytes()).hexdigest(),
+        "scriptSha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                         for p in (Path(__file__), Path(__file__).with_name("headless.py"))},
         "fonts": {k: os.environ.get(k, "") for k in ("SES_FONT", "SES_ICON_FONT", "SES_CJK_FONT")},
-        "flags": {k: str(v) for k, v in vars(args).items() if k != "out"},
+        "flags": {k: str(v) for k, v in vars(args).items() if k not in ("out", "batch", "round")},
     }
-    (args.out / "meta.json").write_text(json.dumps(metadata, indent=2) + "\n")
     for n in range(1, args.rounds + 1):
-        if args.only != "niri":
-            sway_round(args, n)
-        if args.only != "sway":
-            niri_round(args, n)
+        if args.round is not None and args.round != n:
+            continue
+        for batch, run in BATCHES.items():
+            if args.batch and args.batch != batch:
+                continue
+            args.out = root / f"{n}-{batch}"
+            args.out.mkdir(exist_ok=False, parents=True)
+            info = dict(metadata, start=stamp(), round=n, batch=batch)
+            (args.out / "meta.json").write_text(json.dumps(info, indent=2) + "\n")
+            run(args, n)
 
 
 if __name__ == "__main__":

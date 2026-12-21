@@ -4,6 +4,7 @@ The host page cache is never cleared. firstFrameUs ends at the first content
 commit inside SES. It is neither a cold-boot figure nor display latency.
 """
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import time
@@ -18,6 +19,7 @@ def main():
     parser.add_argument("--pairs", type=int, default=10)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    digest = hashlib.sha256(args.binary.read_bytes()).hexdigest()
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("x") as output:
         for iteration in range(args.pairs):
@@ -31,6 +33,7 @@ def main():
                     point = sample(s.daemon.pid)
                     assert s.ses("stats")["frames"] == 1
                     result = dict(
+                        binarySha256=digest,
                         sample=iteration + 1, seat=devices, timestamp=stamp(),
                         firstFrameUs=start["firstFrameUs"], **point,
                     )
