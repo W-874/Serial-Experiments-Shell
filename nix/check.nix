@@ -136,6 +136,11 @@ let
   disabled = home (enabled // { enable = false; });
   manual = home { enable = true; };
   standalone = os { enable = true; };
+  daily = home {
+    enable = true;
+    settings = builtins.fromTOML (builtins.readFile ../examples/daily.toml);
+  };
+  dailyFile = daily.xdg.configFile."ses/config.toml".source;
   user = home enabled;
   machine = os enabled;
   file = user.xdg.configFile."ses/config.toml".source;
@@ -173,11 +178,15 @@ pkgs.runCommand "ses-nix-modules"
   }
   ''
     ${exe} check-config --config ${file}
-    python3 -I - ${file} <<'PY'
+    ${exe} check-config --config ${dailyFile}
+    python3 -I - ${file} ${dailyFile} ${../examples/daily.toml} <<'PY'
     import json, os, sys, tomllib
     with open(sys.argv[1], "rb") as config:
         assert tomllib.load(config) == json.loads(os.environ["expected"])
+    with open(sys.argv[2], "rb") as generated, open(sys.argv[3], "rb") as original:
+        assert tomllib.load(generated) == tomllib.load(original)
     PY
     mkdir "$out"
     cp ${file} "$out/config.toml"
+    cp ${dailyFile} "$out/daily.toml"
   ''
