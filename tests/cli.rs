@@ -188,6 +188,9 @@ fn xdg_selects_one_config_and_only_validates_enabled_assets() {
     expected(&user);
     fs::write(&system, "[osd]\noutput='all'\nposition='bottom-right'\n").unwrap();
     expected(&system);
+    std::os::unix::fs::symlink(root.join("dangling"), &user).unwrap();
+    assert!(!check().status.success());
+    fs::remove_file(&user).unwrap();
     fs::write(&user, "[osd]\ntimeoutMs=2").unwrap();
     assert!(!check().status.success());
     let config = "[modules]\nwallpaper=true\n[wallpaper]\nmode='fit'\nimage='photo.png'";

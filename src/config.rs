@@ -11,16 +11,28 @@ use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-/// Only explicit regular files. Do not block the event loop on a FIFO, or
-/// trust the initial length if a file is growing while being read.
+/// Accept links to immutable Nix store files, but never block on a FIFO.
+fn regular_file(path: &Path) -> std::io::Result<(std::fs::File, u64)> {
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
+        .open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(std::io::Error::other("expected a regular file"));
+    }
+    Ok((file, metadata.len()))
+}
+
+fn missing(path: &Path) -> bool {
+    matches!(path.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// Do not trust the initial length if a file grows while being read.
 pub(crate) fn local_bytes(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
     let read = || -> std::io::Result<Vec<u8>> {
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
-            .open(path)?;
-        let metadata = file.metadata()?;
-        if !metadata.is_file() || metadata.len() > limit as u64 {
+        let (file, len) = regular_file(path)?;
+        if len > limit as u64 {
             return Err(std::io::Error::other(format!(
                 "expected a regular file up to {limit} bytes"
             )));
@@ -369,9 +381,15 @@ impl Config {
         Ok(cfg)
     }
     pub fn load(path: &Path, optional: bool) -> Result<Self, String> {
-        let mut cfg = match std::fs::read_to_string(path) {
-            Ok(source) => Self::parse(&source).map_err(|e| format!("{}: {e}", path.display()))?,
-            Err(e) if optional && e.kind() == std::io::ErrorKind::NotFound => {
+        let mut cfg = match regular_file(path) {
+            Ok((file, _)) => {
+                let source = std::io::read_to_string(file)
+                    .map_err(|e| format!("{}: {e}", path.display()))?;
+                Self::parse(&source).map_err(|e| format!("{}: {e}", path.display()))?
+            }
+            // A dangling user link is a configuration error. Falling back to
+            // defaults could unexpectedly replace the declared service policy.
+            Err(e) if optional && e.kind() == std::io::ErrorKind::NotFound && missing(path) => {
                 return Ok(Self::default());
             }
             Err(e) => return Err(format!("{}: {e}", path.display())),
@@ -408,9 +426,14 @@ impl Config {
             .unwrap_or_else(|| "/etc/xdg".into());
         // Choose exactly one file. A malformed or unreadable user config must
         // fail visibly rather than enabling a system-wide configuration.
-        user.iter().cloned().chain(std::env::split_paths(&dirs)
-            .filter(|p|p.is_absolute()).map(|p|p.join("ses/config.toml")))
-            .find(|p| !matches!(p.symlink_metadata(),Err(e) if e.kind() == std::io::ErrorKind::NotFound))
+        user.iter()
+            .cloned()
+            .chain(
+                std::env::split_paths(&dirs)
+                    .filter(|p| p.is_absolute())
+                    .map(|p| p.join("ses/config.toml")),
+            )
+            .find(|p| !missing(p))
             .or(user)
     }
     pub fn enabled(&self, m: Module) -> bool {

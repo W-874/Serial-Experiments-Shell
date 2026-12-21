@@ -866,13 +866,13 @@ pub fn run(options: Options) -> Result<()> {
         )
         .map_err(|e| e.to_string())?;
     match watch::watch(&app.config) {
-        Ok(fd) => {
+        Ok((fd, mut watcher)) => {
             event_loop
                 .handle()
                 .insert_source(
                     Generic::new(fd, Interest::READ, Mode::Level),
-                    |_, fd, app| {
-                        match watch::changed(fd, &app.config) {
+                    move |_, fd, app| {
+                        match watcher.changed(fd, &app.config) {
                             Ok(true) => {
                                 if let Err(e) = app.reload() {
                                     app.stats.rejected += 1;

@@ -1,6 +1,7 @@
 """Native black-box tests in a throwaway wlroots session and nested niri."""
 import argparse
 import json
+import os
 from pathlib import Path
 import socket
 import time
@@ -292,6 +293,57 @@ def xdg_configuration(s):
     print("Late XDG config creation, panel invalidation, contrast rejection and recovery OK")
 
 
+def declarative_links(s):
+    """Install immutable generations via links, without touching the login HOME."""
+    s.config = Path(s.env["XDG_CONFIG_HOME"]) / "ses/config.toml"
+    s.config.parent.mkdir(parents=True)
+    s.env["XDG_CONFIG_DIRS"] = str(s.root / "system")
+    first, second, missing = [s.root / name for name in ("first", "second", "missing")]
+    first.write_text("[bar]\nheight=31")
+    second.write_text("[bar]\nheight=32")
+    s.daemon = s.spawn(s.binary, "daemon", "--mock", "--fixed-time")
+    s.socket("ses-*/v1.sock", s.daemon)
+
+    def height(value):
+        return s.wait(lambda st: st["firstFrameUs"] and
+                      st["outputs"][0]["bar"]["height"] == value, f"linked generation {value}")
+
+    height(26)
+    s.config.symlink_to(first)
+    old = height(31)
+    # A non-atomic unlink followed by a new symlink has no CLOSE_WRITE.
+    s.config.unlink()
+    s.wait(lambda st: st["rejected"] > old["rejected"], "keep old config during link switch")
+    s.config.symlink_to(second)
+    old = height(32)
+    alias = s.config.with_suffix(".new")
+    alias.symlink_to(missing)
+    alias.replace(s.config)
+    s.wait(lambda st: st["rejected"] > old["rejected"], "dangling XDG link rejected")
+    assert height(32)["reloads"] == old["reloads"]
+    assert s.run(s.binary, "check-config", success=False)
+    # A link to a pipe must not block the UI thread or CLI on open.
+    os.mkfifo(missing)
+    assert "regular file" in s.run(s.binary, "check-config", success=False)
+    assert "regular file" in s.run(s.binary, "reload", success=False)
+    assert height(32)["reloads"] == old["reloads"]
+    alias.symlink_to(first)
+    alias.replace(s.config)
+    height(31)
+    # A renamed directory remains alive. Changes under the former directory
+    # must no longer affect the active configuration.
+    stale = s.root / "stale"
+    s.config.parent.rename(stale)
+    s.config.parent.mkdir()
+    s.config.symlink_to(second)
+    old = height(32)
+    (stale / "config.toml").unlink()
+    s.ses("reload")
+    assert height(32)["reloads"] == old["reloads"] + 1
+    s.stop()
+    print("Home Manager style symlink creation, gap, broken target and directory replacement OK")
+
+
 def standalone(s):
     s.seat()
     s.config.write_text(Path("examples/standalone.toml").read_text())
@@ -522,6 +574,8 @@ if __name__ == "__main__":
             no_compositor_feed(s)
         with Session(args.binary) as s:
             xdg_configuration(s)
+        with Session(args.binary) as s:
+            declarative_links(s)
         with Session(args.binary) as s:
             standalone(s)
         with Session(args.binary) as s:
