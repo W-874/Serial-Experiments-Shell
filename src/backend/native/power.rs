@@ -100,6 +100,11 @@ impl Batteries {
             state,
             seconds,
             ac: self.ac.or_else(|| on_battery.map(|on| !on)),
+            low: match value::<u32>(display, "WarningLevel") {
+                Some(3..=5) => Some(true), // Low, Critical, Action
+                Some(1 | 2) => Some(false),
+                _ => None,
+            },
             health: self.health(),
             count: self.count,
         }

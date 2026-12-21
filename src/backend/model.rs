@@ -185,6 +185,7 @@ pub struct BatterySnapshot {
     pub percent: Option<u8>,
     pub state: Charge,
     pub ac: Option<bool>,
+    pub low: Option<bool>,
     pub seconds: Option<u64>,
     pub health: Option<u8>,
     pub count: usize,

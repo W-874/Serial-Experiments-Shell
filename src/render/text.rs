@@ -18,12 +18,14 @@ use unicode_segmentation::UnicodeSegmentation;
 pub enum Label<'a> {
     Text(&'a str, Align),
     Icon(Icon),
+    Indicator(Icon, u8),
 }
 
 #[derive(Hash, Eq, PartialEq)]
 enum Key {
     Text(String, u32, i32),
     Icon(Icon, u32),
+    Indicator(Icon, u8, u32, i32),
 }
 
 struct Line {
@@ -225,6 +227,46 @@ impl Fonts {
         self.shape(short, (px * 0.68).clamp(7., 32.), false)
     }
 
+    // Measure the actual ink, including the short-label fallback. Align both
+    // parts to the same vertical center and center the pair within its hit area.
+    fn center_ink(&mut self, line: &mut Line) {
+        let bounds = line
+            .glyphs
+            .iter()
+            .filter_map(|g| {
+                let p = self
+                    .masks
+                    .get_image(&mut self.system, g.cache_key)
+                    .as_ref()?
+                    .placement;
+                (p.width > 0 && p.height > 0)
+                    .then(|| Rect::new(g.x + p.left, g.y - p.top, p.width as i32, p.height as i32))
+            })
+            .reduce(Rect::union);
+        if let Some(bounds) = bounds {
+            for g in &mut line.glyphs {
+                g.x -= bounds.x;
+                g.y -= bounds.cy();
+            }
+            line.baseline = 0;
+            line.width = bounds.w;
+        }
+    }
+
+    fn indicator(&mut self, icon: Icon, value: u8, scale: f32, limit: i32) -> Line {
+        let mut line = self.icon_line(icon, 15. * scale);
+        self.center_ink(&mut line);
+        let offset = line.width + (5. * scale).round() as i32;
+        let mut text = self.fit(&format!("{value}%"), 12. * scale, limit - offset);
+        self.center_ink(&mut text);
+        for g in &mut text.glyphs {
+            g.x += offset;
+        }
+        line.width = offset + text.width;
+        line.glyphs.extend(text.glyphs);
+        line
+    }
+
     pub fn draw(
         &mut self,
         image: &mut Pixmap,
@@ -250,6 +292,9 @@ impl Fonts {
             let (key, align) = match label {
                 Label::Text(s, a) => (Key::Text(s.to_owned(), px.to_bits(), rect.w), a),
                 Label::Icon(i) => (Key::Icon(i, px.to_bits()), Align::Center),
+                Label::Indicator(i, n) => {
+                    (Key::Indicator(i, n, px.to_bits(), rect.w), Align::Center)
+                }
             };
             let line = if self.lines.contains_key(&key) {
                 &self.lines[&key]
@@ -257,6 +302,7 @@ impl Fonts {
                 let line = match label {
                     Label::Text(s, _) => self.fit(s, px, rect.w),
                     Label::Icon(icon) => self.icon_line(icon, px),
+                    Label::Indicator(i, n) => self.indicator(i, n, px, rect.w),
                 };
                 self.lines.entry(key).or_insert(line)
             };

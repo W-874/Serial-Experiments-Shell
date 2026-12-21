@@ -1,23 +1,36 @@
 use super::{Action, Frame, Shell, View};
 use crate::{
     backend::{Provider, Slider, State, Status, compositor::Desktop},
-    config::{Module, Module::*},
+    config::{Color, Module, Module::*, Theme},
     layout::{Capabilities, Layout, Rect},
     render::{Align, Icon},
 };
+
+fn battery_ac(s: &State) -> Option<bool> {
+    s.system
+        .as_ref()
+        .map_or(Some(s.charging), |sys| sys.battery.ac)
+}
+
+fn battery_color(s: &State, theme: &Theme) -> Color {
+    let low = s
+        .system
+        .as_ref()
+        .and_then(|sys| sys.battery.low)
+        .unwrap_or_else(|| s.battery.is_some_and(|n| n <= 20));
+    match battery_ac(s) {
+        Some(true) => theme.accent,
+        Some(false) if low => theme.danger,
+        _ => theme.foreground,
+    }
+}
 
 pub(super) fn icon(module: Module, s: &State) -> Icon {
     match module {
         Launcher => Icon::Launcher,
         Bluetooth if !s.ready(Bluetooth) => Icon::Bluetooth,
         Network if !s.ready(Network) => Icon::Wifi,
-        Battery
-            if s.system
-                .as_ref()
-                .is_some_and(|sys| sys.battery.ac == Some(true)) =>
-        {
-            Icon::Bolt
-        }
+        Battery if battery_ac(s) == Some(true) => Icon::Bolt,
         Bluetooth if !s.bluetooth_on => Icon::BluetoothOff,
         Bluetooth => Icon::Bluetooth,
         Network if !s.wifi_on => Icon::WifiOff,
@@ -204,7 +217,8 @@ impl Shell {
                 match m {
                     Power | Lock => t.foreground,
                     _ if !s.ready(m) || (m == Audio && !s.has_output()) => t.disabled,
-                    Launcher | Battery => t.accent,
+                    Launcher => t.accent,
+                    Battery => battery_color(s, t),
                     Bluetooth if s.bluetooth_on => t.accent,
                     Bluetooth | Network
                         if (m == Bluetooth && !s.bluetooth_on) || (m == Network && !s.wifi_on) =>
@@ -228,21 +242,7 @@ impl Shell {
             } else if slot.value
                 && let Some(n) = value
             {
-                v.frame.scene.icon(r.x + 17, r.cy(), icon(m, s), 15, fg);
-                // Four 12 px monospace glyphs need 29 px. Borrow two pixels
-                // from the gap at 100% without moving any neighbouring slot.
-                let (start, end) = if n == 100 && r.w < 61 {
-                    (27, 1)
-                } else {
-                    (29, 2)
-                };
-                v.frame.scene.text(
-                    Rect::new(r.x + start, 0, r.w - start - end, r.h),
-                    format!("{n}%"),
-                    12,
-                    fg,
-                    Align::Left,
-                );
+                v.frame.scene.indicator(r, icon(m, s), n, fg);
             } else {
                 let size = match m {
                     Controls => 14,

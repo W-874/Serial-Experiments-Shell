@@ -24,6 +24,7 @@ enum Shape {
     Wallpaper(Artwork, WallpaperMode),
     Text(String, u8, Align),
     Icon(Icon, u8),
+    Indicator(Icon, u8),
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Primitive {
@@ -89,6 +90,13 @@ impl Scene {
                 shape: Shape::Text(label.into(), size, align),
             });
         }
+    }
+    pub(crate) fn indicator(&mut self, rect: Rect, icon: Icon, percent: u8, color: Color) {
+        self.ops.push(Primitive {
+            rect,
+            color,
+            shape: Shape::Indicator(icon, percent),
+        });
     }
     pub fn icon(&mut self, cx: i32, cy: i32, icon: Icon, size: u8, color: Color) {
         let d = i32::from(size) + 4;
@@ -332,6 +340,14 @@ impl Renderer {
                     *size as f32 * scale,
                     op.color,
                     scene.private,
+                ),
+                Shape::Indicator(icon, value) => self.text.draw(
+                    &mut image,
+                    r,
+                    text::Label::Indicator(*icon, *value),
+                    scale,
+                    op.color,
+                    false,
                 ),
                 Shape::Icon(icon, size) => self.text.draw(
                     &mut image,

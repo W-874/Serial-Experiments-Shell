@@ -127,6 +127,59 @@ fn selection_and_clock_are_solid_and_flush_at_the_reference_size() {
     }
 }
 
+#[test]
+fn bar_percentages_center_the_ink_at_all_widths_and_scales() {
+    if !locked_fonts() {
+        return;
+    }
+    let desktop = MockDesktop::default().desktop("test");
+    let theme = Theme::default();
+    for icons in [true, false] {
+        let mut renderer = Renderer::new(&theme, icons).unwrap();
+        for n in [1, 9, 10, 55, 99, 100] {
+            let mut device = Mock::default();
+            device.0.battery = Some(n);
+            device.0.brightness = n;
+            device.0.volume = n;
+            device.0.networks[0].signal = n;
+            let shell = Shell::new(Config::default(), device, preview::time());
+            let layout = shell.layout("test", 1366, &desktop);
+            let bar = shell.bar("test", 1366, &desktop, &layout, None);
+            for scale in [1., 1.25, 1.5, 2.] {
+                let image = renderer.draw(&bar.scene, scale).unwrap();
+                for module in [
+                    Module::Network,
+                    Module::Audio,
+                    Module::Brightness,
+                    Module::Battery,
+                ] {
+                    let rect = scale_rect(layout.slot(module).unwrap(), scale);
+                    let mut ink: Option<Rect> = None;
+                    for y in rect.y..rect.y + rect.h {
+                        for x in rect.x..rect.x + rect.w {
+                            let pixel = image.pixel(x as u32, y as u32).unwrap();
+                            if pixel.red().max(pixel.green()).max(pixel.blue()) > 16 {
+                                let point = Rect::new(x, y, 1, 1);
+                                ink = Some(ink.map_or(point, |before| before.union(point)));
+                            }
+                        }
+                    }
+                    let ink = ink.unwrap();
+                    let left = ink.x - rect.x;
+                    let right = rect.w - left - ink.w;
+                    let label =
+                        format!("{module:?} {n}% @ {scale} icons={icons} {ink:?} in {rect:?}");
+                    assert!(
+                        left >= 2 && right >= 2 && (left - right).abs() <= 2,
+                        "{label}"
+                    );
+                    assert!((rect.cy() - ink.cy()).abs() <= 1, "{label}");
+                }
+            }
+        }
+    }
+}
+
 fn compare_update(renderer: &mut Renderer, old: &Scene, new: &Scene) {
     assert!(old.damage(old).is_none());
     for scale in [1., 1.25, 1.5, 2.] {
