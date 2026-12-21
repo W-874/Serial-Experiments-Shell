@@ -15,7 +15,7 @@ impl View<'_> {
     pub(super) fn hub(&mut self, shell: &Shell, p: &Panel, width: i32) -> i32 {
         let s = shell.state();
         let media = s.track.as_ref().filter(|_| shell.cfg.enabled(Media));
-        let notifications = shell.available(Notifications);
+        let notifications = shell.available(Notifications) && s.ready(Notifications);
         let calendar = shell.cfg.enabled(Calendar);
         let left = media.is_some() || notifications;
         let split = left && calendar && width >= 720;
@@ -205,7 +205,7 @@ impl View<'_> {
         );
     }
 
-    fn notifications(&mut self, s: &State, p: &Panel, w: i32, media: bool) {
+    pub(super) fn notifications(&mut self, s: &State, p: &Panel, w: i32, media: bool) {
         let t = self.theme;
         let y = if media { 138 } else { 28 };
         if media {
@@ -242,6 +242,9 @@ impl View<'_> {
             );
             self.frame.scene.icon(x, y, icon, 14, fg);
         }
+        if s.notifications.is_empty() && !s.is_mock() {
+            self.message(y + 54, "暂无通知");
+        }
         let count = if media { 2 } else { 4 };
         let step = if media { 64 } else { 60 };
         let first = y + 39;
@@ -259,7 +262,9 @@ impl View<'_> {
             let accent = self.color(focus, t.accent);
             let fg = self.color(focus, t.foreground);
             let dim = self.color(focus, t.secondary);
-            let icon = if n.app == "Bluetooth" {
+            let icon = if !s.is_mock() {
+                Icon::Bell
+            } else if n.app == "Bluetooth" {
                 Icon::Bluetooth
             } else {
                 Icon::Terminal

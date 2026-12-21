@@ -213,6 +213,7 @@ pub enum Command {
     Quiet,
     Clear,
     Dismiss(usize),
+    InvokeNotice(usize, Option<usize>),
     PlayPause,
     Skip(i32),
     Seek(u8),

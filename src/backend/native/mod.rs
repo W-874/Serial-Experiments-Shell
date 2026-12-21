@@ -10,6 +10,7 @@ mod bluetooth;
 mod bus;
 mod media;
 mod network;
+mod notifications;
 mod power;
 mod radio;
 mod session;
@@ -45,6 +46,7 @@ struct Request {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 struct Settings {
     panel: bool,
+    notifications: crate::config::NotificationConfig,
     read_only: bool,
     external_agents: bool,
     native_agent: bool,
@@ -113,6 +115,7 @@ enum Snapshot {
     Bluetooth(BluetoothSnapshot),
     Media(MediaSnapshot),
     Session(SessionSnapshot),
+    Notifications(NotificationsSnapshot),
 }
 
 impl Snapshot {
@@ -125,6 +128,7 @@ impl Snapshot {
             Provider::Bluetooth => Self::Bluetooth(Default::default()),
             Provider::Media => Self::Media(Default::default()),
             Provider::Session => Self::Session(Default::default()),
+            Provider::Notifications => Self::Notifications(Default::default()),
         }
     }
 }
@@ -188,6 +192,7 @@ fn provider(command: Command) -> Option<Provider> {
             Some(Provider::Audio)
         }
         Session(_) => Some(Provider::Session),
+        Quiet | Clear | Dismiss(_) | InvokeNotice(_, _) => Some(Provider::Notifications),
         Set(Slider::Brightness, _) => Some(Provider::Backlight),
         PlayPause | Skip(_) | Seek(_) | CyclePlayer => Some(Provider::Media),
         Wifi | Connect(_) | ConnectNew(_) | Scan(Module::Network) | Cancel(Module::Network) => {
@@ -249,6 +254,9 @@ impl Native {
 
     fn configure(&mut self, mut demand: Demand, force: bool) {
         demand.services.read_only |= self.force_read_only;
+        if demand.services.read_only {
+            demand.modules[Provider::Notifications as usize] = None;
+        }
         if !force && !self.scope_dirty && self.demand == demand {
             return;
         }
@@ -292,6 +300,11 @@ impl Native {
             let sender = driver.endpoints[index].plan.clone();
             let settings = Settings {
                 panel,
+                notifications: if kind == Provider::Notifications {
+                    demand.notifications
+                } else {
+                    Default::default()
+                },
                 read_only: config.read_only,
                 volume_limit: config.volume_limit,
                 external_agents: self.system().external_agents,
@@ -300,10 +313,11 @@ impl Native {
             };
             let old = *sender.borrow();
             let epoch = if let Some(plan) = old
-                && (Settings {
-                    panel,
-                    ..plan.settings
-                }) == settings
+                && (kind == Provider::Notifications
+                    || (Settings {
+                        panel,
+                        ..plan.settings
+                    }) == settings)
             {
                 plan.epoch
             } else {
@@ -368,6 +382,23 @@ impl Native {
             Snapshot::Bluetooth(data) => {
                 s.bluetooth_on = data.bluetooth_on;
                 s.devices = data.devices;
+            }
+            Snapshot::Notifications(data) => {
+                s.quiet = data.quiet;
+                s.notifications = data
+                    .items
+                    .iter()
+                    .map(|n| Notification {
+                        app: n.app.clone(),
+                        message: if n.summary.is_empty() {
+                            n.body.clone()
+                        } else {
+                            n.summary.clone()
+                        },
+                        time: n.time.clone(),
+                    })
+                    .collect();
+                sys.notices = data;
             }
             Snapshot::Session(data) => sys.session = data,
             Snapshot::Media(mut data) => {
@@ -638,6 +669,14 @@ impl Backend for Native {
                         "count":s.devices.len(), "powered":s.bluetooth_on,
                         "connected":s.devices.iter().any(|d| d.connected),
                         "paired":s.devices.iter().filter(|d| d.paired).count(),
+                    }),
+                ),
+                Provider::Notifications => (
+                    "notifications",
+                    json!({
+                        "count":sys.notices.items.len(),"quiet":sys.notices.quiet,
+                        "active":sys.notices.items.iter().filter(|n|n.active).count(),
+                        "popup":sys.notices.popup.is_some(),
                     }),
                 ),
                 Provider::Session => (

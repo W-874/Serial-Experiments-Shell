@@ -2,10 +2,10 @@
 //! latest demand for each adapter, including across rapid configuration edits.
 use super::{
     AudioSnapshot, BacklightSnapshot, BatterySnapshot, BluetoothSnapshot, Bus, Feedback, Inbox,
-    MediaSnapshot, NetworkSnapshot, Plan, Provider, Publisher, Request, Result, Service,
-    SessionSnapshot, Signals, Snapshot, Status, art, audio, backlight, bluetooth,
+    MediaSnapshot, NetworkSnapshot, NotificationsSnapshot, Plan, Provider, Publisher, Request,
+    Result, Service, SessionSnapshot, Signals, Snapshot, Status, art, audio, backlight, bluetooth,
     bus::{self, Arg, Backoff, Kind, LOGIN, LOGIN_PATH, Link, Login, OBJECTS, PROPS, Pool},
-    media, network, power, revision, session,
+    media, network, notifications, power, revision, session,
 };
 use dbus::message::MatchRule;
 use std::{
@@ -95,6 +95,9 @@ impl Driver {
                                 }
                                 Provider::Session => {
                                     run::<SessionSnapshot>(adapter, plans, links).await
+                                }
+                                Provider::Notifications => {
+                                    run::<NotificationsSnapshot>(adapter, plans, links).await
                                 }
                                 Provider::Media => {
                                     run::<MediaSnapshot>(adapter, plans, links).await
@@ -243,6 +246,7 @@ remote!(BatterySnapshot, Battery, Some(UPOWER), power);
 remote!(BluetoothSnapshot, Bluetooth, Some(BLUEZ), bluetooth);
 remote!(NetworkSnapshot, Network, Some(NM), network);
 remote!(MediaSnapshot, Media, None, media);
+remote!(NotificationsSnapshot, Notifications, None, notifications);
 remote!(SessionSnapshot, Session, Some(LOGIN), session);
 
 async fn listen<T: Remote>(service: &mut Service<T>, mut link: Link) -> Result<()> {
@@ -269,6 +273,9 @@ async fn listen<T: Remote>(service: &mut Service<T>, mut link: Link) -> Result<(
 async fn connected<T: Remote>(service: &mut Service<T>, bus: &Bus) -> Result<()> {
     let Some(name) = T::NAME else {
         let mut events = Signals::new(bus);
+        if T::PROVIDER != Provider::Media {
+            return T::observe(service, bus, "", &mut events).await;
+        }
         let path = "/org/mpris/MediaPlayer2";
         events
             .add(

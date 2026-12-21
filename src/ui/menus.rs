@@ -29,6 +29,10 @@ impl Shell {
         } else {
             match &p.location.page {
                 Page::Main(Clock) => v.hub(self, p, width),
+                Page::Main(Notifications) => {
+                    v.notifications(s, p, width.min(360), false);
+                    300
+                }
                 Page::Main(Network) => v.network(s, p),
                 Page::Main(Bluetooth) => v.bluetooth(s, p),
                 Page::Main(Controls) => v.controls(self, &layout.collection),
@@ -92,6 +96,9 @@ impl Shell {
                     v.choice(110, Action::Back, "取消", false);
                     v.choice(152, Action::ShareConfirm, "模拟选择 · 不传输文件", false);
                     182
+                }
+                Page::Notice(i) if !s.is_mock() => {
+                    v.notice(s.system.as_ref()?.notices.items.get(*i)?, *i)
                 }
                 Page::Notice(i) => {
                     let n = s.notifications.get(*i)?;

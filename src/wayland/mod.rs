@@ -68,6 +68,7 @@ struct Screen {
     outside: Option<Surface>,
     panel: Option<Surface>,
     tooltip: Option<Surface>,
+    popup: Option<Surface>,
 }
 impl Screen {
     fn layers_mut(&mut self) -> impl Iterator<Item = &mut Surface> {
@@ -76,6 +77,7 @@ impl Screen {
             .chain(&mut self.panel)
             .chain(&mut self.outside)
             .chain(&mut self.tooltip)
+            .chain(&mut self.popup)
     }
     fn layer(&mut self, wl: &Platform, role: Role, rect: Rect) -> Result<&mut Surface> {
         let slot = match role {
@@ -83,6 +85,7 @@ impl Screen {
             Role::Panel => &mut self.panel,
             Role::Outside => &mut self.outside,
             Role::Tooltip => &mut self.tooltip,
+            Role::Popup => &mut self.popup,
         };
         if slot.is_none() {
             *slot = Some(Surface::create(wl, role, &self.output, rect, self.scale)?);
@@ -95,6 +98,7 @@ impl Screen {
             .chain(&self.panel)
             .chain(&self.outside)
             .chain(&self.tooltip)
+            .chain(&self.popup)
     }
 }
 #[derive(Default)]
@@ -174,6 +178,7 @@ impl App {
                 self.shell
                     .bar(&screen.name, screen.w, &desktop, &layout, None),
             ),
+            Role::Popup => self.shell.popup(screen.w, None),
             Role::Panel => self.shell.panel_frame(&layout, screen.w, screen.h, None),
             _ => None,
         }
@@ -201,6 +206,7 @@ impl App {
         }
         let mut demand = Demand {
             services: self.shell.cfg.services,
+            notifications: self.shell.cfg.notifications,
             ..Default::default()
         };
         for screen in &self.screens {
@@ -217,6 +223,12 @@ impl App {
                 let layout = self.shell.layout(name, screen.w, &self.desktop(name));
                 self.shell.panel_demand(&layout, &mut demand);
             }
+        }
+        // Only explicitly requested background services may own a bus name.
+        if self.shell.cfg.modules.get(&Module::Notifications) == Some(&true) {
+            demand.request(Module::Notifications, false);
+        } else {
+            demand.modules[crate::backend::Provider::Notifications as usize] = None;
         }
         self.shell.demand(demand);
     }
@@ -284,6 +296,9 @@ impl App {
             } else {
                 self.screens[i].outside = None;
             }
+            let popup = (i == self.active_screen())
+                .then(|| self.shell.popup(w, self.hover_action(&name, Role::Popup)))
+                .flatten();
             let tip = self.tooltip(&name, &layout, w, h, panel.as_ref());
             if let Some((r, frame)) = panel {
                 self.show(i, Role::Panel, r, frame.scene)?;
@@ -293,6 +308,12 @@ impl App {
             } else {
                 self.screens[i].panel = None;
             }
+            if let Some(frame) = popup {
+                let rect = Rect::new(w - frame.scene.w, bar, frame.scene.w, frame.scene.h);
+                self.show(i, Role::Popup, rect, frame.scene)?;
+            } else {
+                self.screens[i].popup = None;
+            }
             if let Some((rect, scene)) = tip {
                 self.show(i, Role::Tooltip, rect, scene)?;
             } else {
@@ -300,6 +321,18 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    fn active_screen(&self) -> usize {
+        let name = self
+            .niri
+            .as_ref()
+            .and_then(Compositor::focused_output)
+            .or_else(|| self.shell.panel.as_ref().map(|p| p.output.as_str()));
+        self.screens
+            .iter()
+            .position(|s| Some(s.name.as_str()) == name)
+            .unwrap_or(0)
     }
 
     fn tooltip(
@@ -440,7 +473,7 @@ impl App {
                 let active = desktop.workspaces.iter().find(|w| w.active);
                 json!({
                     "name": screen.name, "width": screen.w, "height": screen.h,
-                    "bar": area(&screen.bar), "panel": area(&screen.panel),
+                    "bar": area(&screen.bar), "panel": area(&screen.panel), "popup":area(&screen.popup),
                     "shmBytes": screen.layers().map(Surface::memory).sum::<usize>(),
                     "surfaces": screen.layers().count(),
                     "slots": screen.layers().map(Surface::slot_count).sum::<usize>(),

@@ -84,6 +84,7 @@ impl Module {
                 | Power
                 | Nearby
                 | Lock
+                | Notifications
         )
     }
     pub fn label(self) -> &'static str {
@@ -294,9 +295,29 @@ impl Default for Services {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+pub struct NotificationConfig {
+    pub history_limit: usize,
+    pub timeout_ms: u32,
+    pub quiet: bool,
+    pub popups: bool,
+}
+impl Default for NotificationConfig {
+    fn default() -> Self {
+        Self {
+            history_limit: 50,
+            timeout_ms: 5000,
+            quiet: false,
+            popups: true,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct Config {
+    pub notifications: NotificationConfig,
     pub services: Services,
     pub theme: Theme,
     pub bar: Bar,
@@ -376,6 +397,13 @@ impl Config {
     fn validate(&self) -> Result<(), String> {
         if !(1..=100).contains(&self.services.volume_limit) {
             return Err("services.volumeLimit must be 1..100".into());
+        }
+        if !(1..=200).contains(&self.notifications.history_limit)
+            || !(500..=60000).contains(&self.notifications.timeout_ms)
+        {
+            return Err(
+                "notifications.historyLimit must be 1..200 and timeoutMs 500..60000".into(),
+            );
         }
         let t = &self.theme;
         if t.radius != 0 {

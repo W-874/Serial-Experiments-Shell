@@ -104,7 +104,7 @@ impl Shell {
             let changed = changed_form
                 || match m {
                     Controls => invalidated,
-                    Clock => replaced(Provider::Media),
+                    Clock => replaced(Provider::Media) || replaced(Provider::Notifications),
                     _ => Provider::of(m).is_some_and(replaced),
                 };
             if changed_form {
@@ -113,6 +113,12 @@ impl Shell {
             if changed {
                 panel.location.focus = None;
                 panel.error = None;
+                if matches!(panel.location.page, Page::Notice(_))
+                    && replaced(Provider::Notifications)
+                {
+                    panel.pop();
+                    panel.location.focus = None;
+                }
                 if matches!(panel.location.page, Page::Confirm(_))
                     && before[Provider::Session as usize].status == Status::Ready
                 {
@@ -209,14 +215,18 @@ impl Shell {
     }
     pub fn available(&self, m: Module) -> bool {
         self.cfg.enabled(m)
-            && (self.state().is_mock() || !matches!(m, Night | Notifications))
+            && (self.state().is_mock() || m != Night)
+            && (m != Notifications
+                || self.state().is_mock()
+                || (self.cfg.modules.get(&Notifications) == Some(&true)
+                    && !self.state().read_only()))
             && (m != Lock || !self.state().read_only())
             && (m != Battery || !self.state().is_mock() || self.state().battery.is_some())
             && (m != Nearby || self.nearby.is_some())
             && (m != Clock
                 || [Calendar, Media, Notifications]
                     .into_iter()
-                    .any(|x| self.cfg.enabled(x) && (x != Notifications || self.state().is_mock())))
+                    .any(|x| self.available(x)))
     }
     pub fn open(&mut self, output: &str, module: Module, toggle: bool) -> bool {
         if !self.available(module) {
@@ -323,6 +333,10 @@ impl Shell {
             };
             if let Some(p) = &mut self.panel {
                 p.error = None;
+                if matches!(cmd, Command::Clear) {
+                    p.notification_offset = 0;
+                    p.location.focus = None;
+                }
                 if let Command::Session(action) = cmd {
                     p.location = Location::new(Page::SessionRequest(action));
                 }
@@ -389,6 +403,21 @@ impl Shell {
             Action::Back => self.back(),
             Action::Close => self.close(),
             Action::Device(cmd) => self.command(cmd),
+            Action::ShowNotice(id) => {
+                let Some(sys) = self.state().system.as_ref() else {
+                    return;
+                };
+                if sys.notices.popup == Some(id)
+                    && let Some(i) = sys
+                        .notices
+                        .items
+                        .iter()
+                        .position(|n| n.active && n.id == id)
+                    && self.open(output, Notifications, false)
+                {
+                    self.push(Page::Notice(i));
+                }
+            }
             Action::Approval(token, accept) => {
                 if self.panel.as_ref().is_some_and(|p| p.output == output)
                     && self.approval().is_some_and(|a| a.token == token)

@@ -32,6 +32,7 @@ pub(super) enum Role {
     Panel,
     Outside,
     Tooltip,
+    Popup,
 }
 impl Role {
     fn namespace(self) -> &'static str {
@@ -40,6 +41,7 @@ impl Role {
             Self::Panel => "ses-panel",
             Self::Outside => "ses-outside",
             Self::Tooltip => "ses-tooltip",
+            Self::Popup => "ses-notification",
         }
     }
 }

@@ -1,0 +1,191 @@
+use super::{
+    Command, Feedback, NotificationConfig, Request,
+    store::{Event, Reason, Store, Submission},
+};
+use std::time::{Duration, Instant};
+
+const A: &str = ":1.17";
+const B: &str = ":1.44";
+
+fn config() -> NotificationConfig {
+    NotificationConfig {
+        history_limit: 3,
+        timeout_ms: 1250,
+        quiet: false,
+        popups: true,
+    }
+}
+
+fn example() -> Submission {
+    Submission {
+        summary: "文件传输".into(),
+        default_action: true,
+        actions: vec![("show".into(), "显示".into())],
+        timeout: -1,
+        ..Default::default()
+    }
+}
+
+fn request(store: &Store, command: Command) -> Request {
+    Request {
+        command,
+        revision: store.revision,
+    }
+}
+
+#[test]
+fn replacement_is_atomic_and_retires_the_previous_action() {
+    let now = Instant::now();
+    let mut store = Store::new(config());
+    let id = store.notify(A.into(), example(), now).unwrap();
+    assert_ne!(id, 0);
+    let stale = request(&store, Command::InvokeNotice(0, Some(0)));
+    let replace = || Submission {
+        replace: id,
+        timeout: 0,
+        ..example()
+    };
+    assert!(store.notify(B.into(), replace(), now).is_none());
+    assert!(store.withdraw(B, id).is_none());
+    assert_eq!(store.notify(A.into(), replace(), now), Some(id));
+    assert_eq!(store.command(stale), Err(Feedback::Stale));
+    assert_eq!(store.snapshot().items.len(), 1);
+    assert!(store.events.is_empty());
+    store.expire(now + Duration::from_secs(2));
+    assert!(store.snapshot().items[0].active);
+    assert_eq!(store.snapshot().popup, None);
+    assert_eq!(store.deadline(), None);
+    store.withdraw(A, id).unwrap();
+    assert!(store.withdraw(A, id).is_none());
+    assert!(store.notify(A.into(), replace(), now).is_none());
+    assert_eq!(
+        store.events,
+        [(A.into(), id, Event::Closed(Reason::Withdrawn))]
+    );
+}
+
+#[test]
+fn expiry_keeps_only_inert_history_and_never_repeats_a_signal() {
+    let now = Instant::now();
+    let mut store = Store::new(config());
+    let first = store.notify(A.into(), example(), now).unwrap();
+    let second = store
+        .notify(
+            B.into(),
+            Submission {
+                timeout: 30,
+                transient: true,
+                ..example()
+            },
+            now,
+        )
+        .unwrap();
+    assert_eq!(store.deadline(), Some(now + Duration::from_millis(30)));
+    assert_eq!(store.snapshot().popup, Some(second));
+    store.expire(now + Duration::from_millis(30));
+    assert_eq!(store.snapshot().items.len(), 1);
+    assert_eq!(store.snapshot().popup, None);
+    assert_eq!(store.deadline(), Some(now + Duration::from_millis(1250)));
+    store.expire(now + Duration::from_secs(2));
+    assert_eq!(store.deadline(), None);
+    let view = store.snapshot();
+    assert_eq!(view.items[0].id, first);
+    assert!(!view.items[0].active);
+    assert!(!view.items[0].default_action && view.items[0].actions.is_empty());
+    assert_eq!(
+        store.command(request(&store, Command::InvokeNotice(0, None))),
+        Err(Feedback::Stale)
+    );
+    assert!(store.withdraw(A, first).is_none());
+    store.command(request(&store, Command::Dismiss(0))).unwrap();
+    assert!(store.snapshot().items.is_empty());
+    assert_eq!(
+        store.events,
+        [
+            (B.into(), second, Event::Closed(Reason::Expired)),
+            (A.into(), first, Event::Closed(Reason::Expired)),
+        ]
+    );
+}
+
+#[test]
+fn resident_actions_and_default_follow_distinct_lifetimes() {
+    let now = Instant::now();
+    let mut store = Store::new(config());
+    let resident = store
+        .notify(
+            A.into(),
+            Submission {
+                resident: true,
+                ..example()
+            },
+            now,
+        )
+        .unwrap();
+    store
+        .command(request(&store, Command::InvokeNotice(0, Some(0))))
+        .unwrap();
+    assert_eq!(store.deadline(), None);
+    assert!(store.snapshot().items[0].active);
+    assert_eq!(
+        store.command(request(&store, Command::InvokeNotice(0, Some(1)))),
+        Err(Feedback::Stale)
+    );
+    let other = store.notify(B.into(), example(), now).unwrap();
+    store
+        .command(request(&store, Command::InvokeNotice(0, None)))
+        .unwrap();
+    store.command(request(&store, Command::Clear)).unwrap();
+    assert_eq!(
+        store.events,
+        [
+            (A.into(), resident, Event::Action("show".into())),
+            (B.into(), other, Event::Action("default".into())),
+            (B.into(), other, Event::Closed(Reason::Dismissed)),
+            (A.into(), resident, Event::Closed(Reason::Dismissed)),
+        ]
+    );
+}
+
+#[test]
+fn limits_quiet_and_resume_never_resurrect_a_popup() {
+    let now = Instant::now();
+    let mut store = Store::new(config());
+    let critical = || Submission {
+        critical: true,
+        ..example()
+    };
+    let oldest = store.notify(A.into(), critical(), now).unwrap();
+    store.configure(config(), true);
+    assert_eq!(store.deadline(), None);
+    store.command(request(&store, Command::Quiet)).unwrap();
+    for _ in 0..3 {
+        store.notify(A.into(), critical(), now).unwrap();
+    }
+    assert_eq!(
+        store.events,
+        [(A.into(), oldest, Event::Closed(Reason::Other))]
+    );
+    assert_eq!(store.snapshot().items.len(), 3);
+    store.configure(
+        NotificationConfig {
+            history_limit: 1,
+            ..config()
+        },
+        false,
+    );
+    assert!(store.snapshot().quiet);
+    assert_eq!(store.snapshot().items.len(), 1);
+    store.command(request(&store, Command::Quiet)).unwrap();
+    assert_eq!(store.snapshot().popup, None);
+    assert_eq!(store.deadline(), None);
+    store.configure(
+        NotificationConfig {
+            popups: false,
+            ..config()
+        },
+        false,
+    );
+    store.notify(A.into(), example(), now).unwrap();
+    assert_eq!(store.snapshot().popup, None);
+}

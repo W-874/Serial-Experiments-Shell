@@ -185,7 +185,7 @@ async fn drive(kind: Kind, tx: &Supply, counts: &Arc<Counts>, prompts: &Arc<Prom
                 dbus_tokio::connection::from_channel::<SyncConnection>(channel)
         {
             let _count = Count::new(&counts.connections);
-            connection.set_signal_match_mode(matches!(kind, Kind::System));
+            connection.set_signal_match_mode(true);
             tx.send_replace(Some(Bus {
                 prompts: prompts.clone(),
                 connection,

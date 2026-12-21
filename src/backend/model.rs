@@ -107,9 +107,10 @@ pub enum Provider {
     Bluetooth,
     Media,
     Session,
+    Notifications,
 }
 impl Provider {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Battery,
         Self::Backlight,
         Self::Audio,
@@ -117,6 +118,7 @@ impl Provider {
         Self::Bluetooth,
         Self::Media,
         Self::Session,
+        Self::Notifications,
     ];
     pub fn module(self) -> Module {
         match self {
@@ -127,6 +129,7 @@ impl Provider {
             Self::Bluetooth => Module::Bluetooth,
             Self::Media => Module::Media,
             Self::Session => Module::Power,
+            Self::Notifications => Module::Notifications,
         }
     }
     pub fn of(module: Module) -> Option<Self> {
@@ -294,7 +297,27 @@ impl SessionSnapshot {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Notice {
+    pub id: u32,
+    pub app: String,
+    pub summary: String,
+    pub body: String,
+    pub time: String,
+    pub active: bool,
+    pub actions: Vec<String>,
+    pub default_action: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NotificationsSnapshot {
+    pub items: Vec<Notice>,
+    pub quiet: bool,
+    pub popup: Option<u32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct System {
+    pub notices: NotificationsSnapshot,
     pub session: SessionSnapshot,
     pub health: [Health; Provider::ALL.len()],
     pub read_only: bool,
@@ -381,6 +404,7 @@ pub struct Demand {
     /// in the control center must never enable a credential agent.
     pub approval: Option<Provider>,
     pub services: crate::config::Services,
+    pub notifications: crate::config::NotificationConfig,
     pub modules: [Option<bool>; Provider::ALL.len()],
 }
 

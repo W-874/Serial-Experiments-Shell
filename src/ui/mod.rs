@@ -5,6 +5,7 @@ mod components;
 mod hub;
 mod interaction;
 mod menus;
+mod notices;
 mod services;
 pub use interaction::Shell;
 
@@ -41,6 +42,7 @@ pub enum Action {
     Close,
     Device(Command),
     ConfirmDevice(Command, u64),
+    ShowNotice(u32),
     Approval(u64, bool),
     Wifi(usize),
     Submit(usize),

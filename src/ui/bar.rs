@@ -46,7 +46,10 @@ impl Shell {
             ..Default::default()
         };
         if let Some(sys) = &self.state().system {
-            caps.unavailable.extend([Night, Notifications]);
+            caps.unavailable.insert(Night);
+            if !self.available(Notifications) {
+                caps.unavailable.insert(Notifications);
+            }
             if sys.read_only {
                 caps.unavailable.insert(Lock);
             }

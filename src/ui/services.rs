@@ -41,6 +41,10 @@ impl View<'_> {
         let kind = Provider::of(module)?;
         let health = sys.health(kind);
         if health.status != Status::Ready {
+            if module == Notifications && health.status == Status::Unavailable {
+                self.message(29, "通知由其他服务管理，或会话总线不可用");
+                return Some(58);
+            }
             if matches!(module, Network | Bluetooth) {
                 self.heading(module.label(), None, None);
                 self.message(67, health.label());
