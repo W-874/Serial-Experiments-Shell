@@ -2,7 +2,7 @@
   description = "Serial Experiments Shell — Phase 1";
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
-  outputs = { nixpkgs, ... }:
+  outputs = { self, nixpkgs, ... }:
     let
       perSystem = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ];
       packagesFor = system: nixpkgs.legacyPackages.${system};
@@ -23,9 +23,10 @@
         in {
           default = shell [ ];
           test = shell (with pkgs; [
-            (python3.withPackages (p: [ p.pillow ])) sway-unwrapped swaybg wtype foot grim niri
+            (python3.withPackages (p: [ p.pillow ])) sway-unwrapped swaybg wtype foot grim niri wayland-utils
           ]);
         });
+      checks = perSystem (system: { inherit (self.packages.${system}) default; });
       packages = perSystem (system:
         let
           pkgs = packagesFor system;

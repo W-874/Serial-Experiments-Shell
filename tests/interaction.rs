@@ -161,6 +161,26 @@ fn calendar_wraps_year_and_notifications_scroll_independently() {
         .find(s.panel.as_ref().unwrap().focused().unwrap())
         .unwrap();
     assert_eq!(active.rect.intersect(f.scene.bounds()), Some(active.rect));
+    for _ in 0..7 {
+        s.key(&frame_at(&s, 320, 360), Key::PageDown, now);
+    }
+    let p = s.panel.as_ref().unwrap();
+    assert_eq!(p.location.scroll, f.max_scroll);
+    assert_eq!(p.notification_offset, 3);
+    // A focused row keeps its visual position while paging within notices.
+    s.key(&frame_at(&s, 320, 360), Key::Home, now);
+    for _ in 0..6 {
+        s.key(&frame_at(&s, 320, 360), Key::Next, now);
+    }
+    for index in 4..=6 {
+        s.key(&frame_at(&s, 320, 360), Key::PageDown, now);
+        let p = s.panel.as_ref().unwrap();
+        assert_eq!(p.focused(), Some(&Action::Page(Page::Notice(index))));
+        assert_eq!(p.notification_offset, index);
+    }
+    let offset = s.panel.as_ref().unwrap().location.scroll;
+    s.key(&frame_at(&s, 320, 360), Key::PageDown, now);
+    assert_eq!(s.panel.as_ref().unwrap().location.scroll, offset + 42);
     s.command(Command::Clear);
     assert_eq!(s.panel.as_ref().unwrap().notification_offset, 0);
 }

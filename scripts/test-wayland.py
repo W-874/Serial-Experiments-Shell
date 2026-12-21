@@ -82,6 +82,12 @@ def hotplug(s):
         assert data["panel"]["y"] == data["bar"]["height"] == 26
         assert data["panel"]["x"] + data["panel"]["width"] <= data["width"]
         grab(s, f"sway-{expected}")
+        if expected == 240:
+            # At 683×384 logical pixels the calendar is below the player.
+            before = s.ses("stats")["frames"]
+            s.key("End", *(["Page_Down"] * 7))
+            s.wait(lambda st: st["frames"] > before, "keyboard scroll into calendar")
+            grab(s, "sway-240-scroll")
         s.ses("close")
         panel(s, None)
     s.add_monitor()
@@ -212,6 +218,46 @@ def radios_and_levels(s):
     print("Mock radio, discarded credentials, pairing, wheel, middle click and slider path OK")
 
 
+def no_compositor_feed(s):
+    s.seat()
+    state = s.start("--fixed-time")
+    output = state["outputs"][0]
+    assert not state["niriListening"] and not state["timers"]["reconnect"]
+    assert not output["hasTitle"] and output["workspaces"] == 0
+    for module in ("audio", "brightness"):
+        s.ses("open", module)
+        panel(s, module)
+        s.click(1297, 55)
+        s.ses("close")
+        panel(s, None)
+    grab(s, "sway-max")
+    print("Missing NIRI_SOCKET, reachable local controls and slider endpoints OK")
+
+
+def labels_and_reconfiguration(s):
+    s.seat()
+    s.start("--mock", "--fixed-time", "--no-icons", config="[extensions.nearby]\nenable=true")
+    s.ses("open", "nearby")
+    panel(s, "nearby", 182)
+    s.key("Down", "Down")
+    grab(s, "sway-nearby-labels")
+    s.key("Return")
+    s.wait(lambda st: st["timers"]["operation"], "label-only pending action")
+    s.key("Escape", "Escape")
+    panel(s, None)
+
+    # Replace by rename, including a height change and an empty collection.
+    s.change("[bar]\nheight=32\n[controlCenter]\nautoCollect=false\npinned=[]")
+    until(lambda: s.query("get_workspaces")[0]["rect"]["y"] == 32, message="updated exclusive zone")
+    s.ses("open", "network")
+    assert panel(s, "network")["outputs"][0]["panel"]["y"] == 32
+    s.key("Escape")
+    panel(s, None)
+    s.change("")
+    until(lambda: s.query("get_workspaces")[0]["rect"]["y"] == 26, message="restored exclusive zone")
+    print("Fallback labels, keyboard activation and exclusive-zone reload OK")
+
+
 def reconnect(s):
     # Interrupt the compositor feed without closing the Wayland connection.
     path = s.root / "isolated-ipc.sock"
@@ -282,6 +328,10 @@ if __name__ == "__main__":
             config(s)
             hotplug(s)
             focus(s)
+        with Session(args.binary) as s:
+            no_compositor_feed(s)
+        with Session(args.binary) as s:
+            labels_and_reconfiguration(s)
         with Session(args.binary) as s:
             reconnect(s)
     if args.suite in ("niri", "both"):

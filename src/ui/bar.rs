@@ -167,8 +167,15 @@ impl Shell {
                 && let Some(n) = value
             {
                 v.frame.scene.icon(r.x + 17, r.cy(), icon(m, s), 15, fg);
+                // Four 12 px monospace glyphs need 29 px. Borrow two pixels
+                // from the gap at 100% without moving any neighbouring slot.
+                let (start, end) = if n == 100 && r.w < 61 {
+                    (27, 1)
+                } else {
+                    (29, 2)
+                };
                 v.frame.scene.text(
-                    Rect::new(r.x + 29, 0, r.w - 31, r.h),
+                    Rect::new(r.x + start, 0, r.w - start - end, r.h),
                     format!("{n}%"),
                     12,
                     fg,

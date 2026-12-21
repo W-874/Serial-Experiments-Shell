@@ -9,6 +9,14 @@ use std::time::{Duration, Instant};
 
 const FIXTURE: &[u8] = include_bytes!("../../fixtures/nearby.json");
 
+impl Panel {
+    fn scroll_notices(&mut self, limit: usize, delta: i32) -> bool {
+        let old = self.notification_offset.min(limit);
+        self.notification_offset = old.saturating_add_signed(delta as isize).min(limit);
+        old != self.notification_offset
+    }
+}
+
 fn extension() -> Session {
     let mut session = Session::new("nearby");
     session
@@ -397,11 +405,8 @@ impl Shell {
                 return;
             }
             if frame.notification_area.is_some_and(|r| r.contains(x, y))
-                && frame.notification_limit > 0
+                && p.scroll_notices(frame.notification_limit, delta)
             {
-                p.notification_offset = (p.notification_offset as i32 + delta)
-                    .clamp(0, frame.notification_limit as i32)
-                    as usize;
                 p.location.focus = None;
                 return;
             }
@@ -438,6 +443,27 @@ impl Shell {
                 _ => {}
             }
         }
+        // In a stacked hub the calendar has no focusable days. Keep paging
+        // the outer viewport possible even when there are many notices.
+        if matches!(key, Key::PageUp | Key::PageDown) {
+            let delta = if key == Key::PageUp { -1 } else { 1 };
+            let notice = match p.focused() {
+                Some(Action::Page(Page::Notice(i))) => Some(*i),
+                _ => None,
+            };
+            if (notice.is_some() || frame.max_scroll == 0)
+                && p.scroll_notices(frame.notification_limit, delta)
+            {
+                if let Some(i) = notice {
+                    p.location.focus = Some(Action::Page(Page::Notice(
+                        i.saturating_add_signed(delta as isize),
+                    )));
+                }
+            } else if frame.max_scroll > 0 {
+                self.scroll(frame, delta, None);
+            }
+            return;
+        }
         let current = p
             .focused()
             .and_then(|a| frame.targets.iter().position(|t| &t.action == a));
@@ -471,15 +497,6 @@ impl Shell {
                     None,
                     now,
                 );
-                return;
-            }
-            Key::PageUp | Key::PageDown => {
-                let delta = if key == Key::PageUp { -1 } else { 1 };
-                let pos = frame
-                    .notification_area
-                    .filter(|_| frame.notification_limit > 0)
-                    .map(|r| (r.cx() as f64, r.cy() as f64));
-                self.scroll(frame, delta, pos);
                 return;
             }
             Key::Next | Key::Down | Key::Right => current.map_or(0, |i| (i + 1) % len),

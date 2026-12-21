@@ -229,6 +229,44 @@ fn color_changes_reuse_masks_and_missing_icon_font_preserves_targets() {
 }
 
 #[test]
+fn full_percentages_fit_the_original_bar_slots() {
+    if !locked_fonts() {
+        return;
+    }
+    let mut mock = Mock::default();
+    mock.0.volume = 100;
+    mock.0.brightness = 100;
+    mock.0.networks[0].signal = 100;
+    let s = Shell::new(Config::default(), mock, preview::time());
+    let desk = MockDesktop::default().desktop("eDP-1");
+    let layout = s.layout("eDP-1", 1366, &desk);
+    let bar = s.bar("eDP-1", 1366, &desk, &layout, None).scene;
+    let mut r = renderer();
+    for module in [Module::Audio, Module::Brightness, Module::Network] {
+        let slot = layout.slot(module).unwrap();
+        assert_eq!(slot.w, 58);
+        let text = Rect::new(slot.x + 27, 0, slot.w - 27, slot.h);
+        let mut reference = Scene::new(bar.w, bar.h, bar.background);
+        // Compare against the unclipped label with plenty of room to spare.
+        reference.text(
+            Rect { w: 80, ..text },
+            "100%",
+            12,
+            s.cfg.theme.foreground,
+            Align::Left,
+        );
+        for scale in [1., 1.1, 1.25, 1.5, 1.75, 2.] {
+            let region = scale_rect(text, scale);
+            assert_pixels(
+                &r.draw_region(&bar, scale, region).unwrap(),
+                &r.draw_region(&reference, scale, region).unwrap(),
+                &format!("{module:?} @{scale}"),
+            );
+        }
+    }
+}
+
+#[test]
 fn muted_slider_and_keyboard_focus_do_not_change_the_underlying_level() {
     let mut s = Shell::new(Config::default(), Mock::default(), preview::time());
     s.open("eDP-1", Module::Audio, false);
