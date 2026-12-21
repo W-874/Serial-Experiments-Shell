@@ -10,6 +10,11 @@ use chrono::{Datelike, Months, NaiveDateTime};
 use ses_components::{Item, Session, Snapshot};
 use std::time::{Duration, Instant};
 
+pub(crate) struct Invalidated {
+    pub bar: bool,
+    pub panel: bool,
+}
+
 impl Panel {
     fn scroll_notices(&mut self, limit: usize, delta: i32) -> bool {
         let old = self.notification_offset.min(limit);
@@ -106,16 +111,17 @@ impl Shell {
 
     /// UI rows are indices, never durable command targets. Retire row focus,
     /// details and gestures when the underlying adapter changes identity.
-    pub(crate) fn receive(&mut self) -> (bool, bool) {
-        let Some(sys) = self.state().system.as_ref() else {
-            return (false, false);
-        };
+    pub(crate) fn receive(&mut self) -> Option<Invalidated> {
+        let sys = self.state().system.as_ref()?;
         let before = sys.health;
+        let items = sys.tray.items_revision;
         let token = self.approval().map(|v| v.token);
         if !self.devices.drain() {
-            return (false, false);
+            return None;
         }
-        let after = self.state().system.as_ref().unwrap().health;
+        let sys = self.state().system.as_ref().unwrap();
+        let after = sys.health;
+        let same_items = items == sys.tray.items_revision;
         let changed_form = token != self.approval().map(|v| v.token);
         let replaced =
             |kind: Provider| before[kind as usize].revision != after[kind as usize].revision;
@@ -176,7 +182,18 @@ impl Shell {
             // volume slider is being dragged) must not abort that gesture.
             invalidated = changed;
         }
-        (true, invalidated)
+        // A DBusMenu refresh retires its row indices, but the Bar can
+        // accept the next click before the first menu's frame callback.
+        let menu_only = same_items
+            && !changed_form
+            && replaced(Provider::Tray)
+            && !Provider::ALL
+                .into_iter()
+                .any(|p| p != Provider::Tray && replaced(p));
+        Some(Invalidated {
+            bar: !same_items || (invalidated && !menu_only),
+            panel: invalidated,
+        })
     }
 
     pub(crate) fn approval(&self) -> Option<crate::backend::Approval<'_>> {

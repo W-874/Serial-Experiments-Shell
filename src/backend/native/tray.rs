@@ -380,6 +380,11 @@ impl Tray {
             self.call = None;
             self.feedback = Feedback::Stale;
         }
+        data.items_revision = if targets.rows == self.view.targets.rows {
+            self.view.data.items_revision
+        } else {
+            revision()
+        };
         if self
             .view
             .update(targets, data, Status::Ready, self.feedback)

@@ -274,17 +274,27 @@ impl App {
 
     fn receive_devices(&mut self) {
         let before = osd::Levels::observed(self.shell.state());
-        let (changed, invalidated) = self.shell.receive();
+        let Some(invalidated) = self.shell.receive() else {
+            return;
+        };
         self.update_osd(before);
-        if invalidated {
+        if invalidated.panel {
             self.clear_input();
+        } else if invalidated.bar && self.hover.as_ref().is_some_and(|h| h.role == Role::Bar) {
+            self.hover = None;
+        }
+        if invalidated.panel || invalidated.bar {
             // An input event can arrive after an adapter update but before
             // its replacement frame is submitted, including while queued.
             for layer in self.screens.iter_mut().flat_map(Screen::layers_mut) {
-                layer.stale_targets = true;
+                layer.stale_targets |= if layer.role == Role::Bar {
+                    invalidated.bar
+                } else {
+                    invalidated.panel
+                };
             }
         }
-        self.dirty |= changed;
+        self.dirty = true;
     }
 
     fn paint(&mut self) -> Result<()> {

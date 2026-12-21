@@ -97,6 +97,7 @@ class Peer:
         self.events = []
         self.host = self.hold = None
         self.held = []
+        self.holding = asyncio.Event()
         self.listing = []
         self.props = {
             "Status": V("s", "Active"), "Title": V("s", "通信 · 端末"),
@@ -138,6 +139,7 @@ class Peer:
             response = self.dispatch(msg)
             if self.hold == msg.member:
                 self.held.append(response)
+                self.holding.set()
                 return True
             return response
         except Exception as error:
@@ -188,6 +190,7 @@ class Peer:
         for reply in self.held:
             self.bus.send(reply)
         self.held.clear()
+        self.holding.clear()
 
     def signal(self, member, signature="", body=(), *, interface=None, path=None):
         self.bus.send(Message.new_signal(path or self.path, interface or self.api + "Item",
@@ -448,8 +451,13 @@ async def local(s, app, other, shots):
     assert state["outputs"][0]["trayVisible"] == 2
     peer.hold = "GetLayout"
     await asyncio.to_thread(s.click, 1324, 12)
-    await asyncio.to_thread(until, lambda: bool(peer.held), message="delayed first direct menu")
-    await asyncio.to_thread(s.click, 1352, 12)
+    # Dispatch immediately on receipt of GetLayout. A polled wait can miss
+    # the frame in which menu rows are stale but Bar targets are still valid.
+    await asyncio.wait_for(peer.holding.wait(), timeout=5)
+    reads = other.calls["GetLayout"]
+    s.swaymsg("seat seat0 cursor set 1352 12; seat seat0 cursor press button1; "
+              "seat seat0 cursor release button1")
+    await calls(other, "GetLayout", reads + 1)
     await status(s, entries=1, menu=True)
     peer.flush()
     await asyncio.sleep(0.12)

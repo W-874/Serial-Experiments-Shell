@@ -368,6 +368,9 @@ pub struct TrayEntry {
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TraySnapshot {
+    /// Changes on item replacement, reordering or removal, independently of
+    /// the revision protecting the open menu's positional actions.
+    pub items_revision: u64,
     pub items: Vec<TrayItem>,
     pub menu: Option<usize>,
     pub entries: Vec<TrayEntry>,
