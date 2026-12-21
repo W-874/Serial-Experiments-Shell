@@ -25,6 +25,8 @@
 | [crc32fast](https://crates.io/crates/crc32fast/1.5.6) | 1.5.6 | MIT OR Apache-2.0 | [源码](https://github.com/srijs/rust-crc32fast) |
 | [crossbeam-utils](https://crates.io/crates/crossbeam-utils/0.8.23) | 0.8.23 | MIT OR Apache-2.0 | [源码](https://github.com/crossbeam-rs/crossbeam) |
 | [cursor-icon](https://crates.io/crates/cursor-icon/1.2.0) | 1.2.0 | MIT OR Apache-2.0 OR Zlib | [源码](https://github.com/rust-windowing/cursor-icon) |
+| [dbus](https://crates.io/crates/dbus/0.9.12) | 0.9.12 | Apache-2.0/MIT | [源码](https://github.com/diwic/dbus-rs) |
+| [dbus-tokio](https://crates.io/crates/dbus-tokio/0.7.6) | 0.7.6 | Apache-2.0/MIT | [源码](https://github.com/diwic/dbus-rs) |
 | [downcast-rs](https://crates.io/crates/downcast-rs/1.2.1) | 1.2.1 | MIT/Apache-2.0 | [源码](https://github.com/marcianx/downcast-rs) |
 | [equivalent](https://crates.io/crates/equivalent/1.0.3) | 1.0.3 | Apache-2.0 OR MIT | [源码](https://github.com/indexmap-rs/equivalent) |
 | [errno](https://crates.io/crates/errno/0.3.15) | 0.3.15 | MIT OR Apache-2.0 | [源码](https://github.com/lambda-fairy/rust-errno) |
@@ -35,6 +37,7 @@
 | [font-types](https://crates.io/crates/font-types/0.11.3) | 0.11.3 | MIT OR Apache-2.0 | [源码](https://github.com/googlefonts/fontations) |
 | [font-types](https://crates.io/crates/font-types/0.12.7) | 0.12.7 | MIT OR Apache-2.0 | [源码](https://github.com/googlefonts/fontations) |
 | [fontdb](https://crates.io/crates/fontdb/0.23.0) | 0.23.0 | MIT | [源码](https://github.com/RazrFalcon/fontdb) |
+| [futures-channel](https://crates.io/crates/futures-channel/0.3.34) | 0.3.34 | MIT OR Apache-2.0 | [源码](https://github.com/rust-lang/futures-rs) |
 | [futures-core](https://crates.io/crates/futures-core/0.3.34) | 0.3.34 | MIT OR Apache-2.0 | [源码](https://github.com/rust-lang/futures-rs) |
 | [futures-task](https://crates.io/crates/futures-task/0.3.34) | 0.3.34 | MIT OR Apache-2.0 | [源码](https://github.com/rust-lang/futures-rs) |
 | [futures-util](https://crates.io/crates/futures-util/0.3.34) | 0.3.34 | MIT OR Apache-2.0 | [源码](https://github.com/rust-lang/futures-rs) |
@@ -47,7 +50,10 @@
 | [itoa](https://crates.io/crates/itoa/1.0.19) | 1.0.19 | MIT OR Apache-2.0 | [源码](https://github.com/dtolnay/itoa) |
 | [js-sys](https://crates.io/crates/js-sys/0.3.107) | 0.3.107 | MIT OR Apache-2.0 | [源码](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys) |
 | [libc](https://crates.io/crates/libc/0.2.192) | 0.2.192 | MIT OR Apache-2.0 | [源码](https://github.com/rust-lang/libc) |
+| [libdbus-sys](https://crates.io/crates/libdbus-sys/0.2.7) | 0.2.7 | Apache-2.0/MIT | [源码](https://github.com/diwic/dbus-rs) |
 | [libm](https://crates.io/crates/libm/0.2.16) | 0.2.16 | MIT | [源码](https://github.com/rust-lang/compiler-builtins) |
+| [libpulse-binding](https://crates.io/crates/libpulse-binding/2.30.1) | 2.30.1 | MIT OR Apache-2.0 | [源码](https://github.com/jnqnfe/pulse-binding-rust) |
+| [libpulse-sys](https://crates.io/crates/libpulse-sys/1.23.0) | 1.23.0 | MIT OR Apache-2.0 | [源码](https://github.com/jnqnfe/pulse-binding-rust) |
 | [linebender_resource_handle](https://crates.io/crates/linebender_resource_handle/0.1.1) | 0.1.1 | Apache-2.0 OR MIT | [源码](https://github.com/linebender/raw_resource_handle) |
 | [linux-raw-sys](https://crates.io/crates/linux-raw-sys/0.12.1) | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | [源码](https://github.com/sunfishcode/linux-raw-sys) |
 | [log](https://crates.io/crates/log/0.4.35) | 0.4.35 | MIT OR Apache-2.0 | [源码](https://github.com/rust-lang/log) |
@@ -55,6 +61,8 @@
 | [memmap2](https://crates.io/crates/memmap2/0.9.12) | 0.9.12 | MIT OR Apache-2.0 | [源码](https://github.com/RazrFalcon/memmap2-rs) |
 | [miniz_oxide](https://crates.io/crates/miniz_oxide/0.8.9) | 0.8.9 | MIT OR Zlib OR Apache-2.0 | [源码](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) |
 | [miniz_oxide](https://crates.io/crates/miniz_oxide/0.9.1) | 0.9.1 | MIT OR Zlib OR Apache-2.0 | [源码](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) |
+| [mio](https://crates.io/crates/mio/1.2.6) | 1.2.6 | MIT | [源码](https://github.com/tokio-rs/mio) |
+| [num-derive](https://crates.io/crates/num-derive/0.4.2) | 0.4.2 | MIT OR Apache-2.0 | [源码](https://github.com/rust-num/num-derive) |
 | [num-traits](https://crates.io/crates/num-traits/0.2.19) | 0.2.19 | MIT OR Apache-2.0 | [源码](https://github.com/rust-num/num-traits) |
 | [once_cell](https://crates.io/crates/once_cell/1.21.4) | 1.21.4 | MIT OR Apache-2.0 | [源码](https://github.com/matklad/once_cell) |
 | [pin-project-lite](https://crates.io/crates/pin-project-lite/0.2.19) | 0.2.19 | Apache-2.0 OR MIT | [源码](https://github.com/taiki-e/pin-project-lite) |
@@ -85,6 +93,7 @@
 | [smallvec](https://crates.io/crates/smallvec/1.16.7) | 1.16.7 | MIT OR Apache-2.0 | [源码](https://github.com/smallvec/smallvec) |
 | [smithay-client-toolkit](https://crates.io/crates/smithay-client-toolkit/0.21.1) | 0.21.1 | MIT | [源码](https://github.com/smithay/client-toolkit) |
 | [smol_str](https://crates.io/crates/smol_str/0.3.7) | 0.3.7 | MIT OR Apache-2.0 | [源码](https://github.com/rust-lang/rust-analyzer/tree/master/lib/smol_str) |
+| [socket2](https://crates.io/crates/socket2/0.6.7) | 0.6.7 | MIT OR Apache-2.0 | [源码](https://github.com/rust-lang/socket2) |
 | [stable_deref_trait](https://crates.io/crates/stable_deref_trait/1.2.1) | 1.2.1 | MIT OR Apache-2.0 | [源码](https://github.com/storyyeller/stable_deref_trait) |
 | [strict-num](https://crates.io/crates/strict-num/0.1.1) | 0.1.1 | MIT | [源码](https://github.com/RazrFalcon/strict-num) |
 | [swash](https://crates.io/crates/swash/0.2.11) | 0.2.11 | Apache-2.0 OR MIT | [源码](https://github.com/dfrg/swash) |
@@ -97,6 +106,8 @@
 | [tiny-skia](https://crates.io/crates/tiny-skia/0.12.0) | 0.12.0 | BSD-3-Clause | [源码](https://github.com/linebender/tiny-skia) |
 | [tiny-skia-path](https://crates.io/crates/tiny-skia-path/0.12.0) | 0.12.0 | BSD-3-Clause | [源码](https://github.com/linebender/tiny-skia/tree/master/path) |
 | [tinyvec](https://crates.io/crates/tinyvec/1.13.3) | 1.13.3 | Zlib OR Apache-2.0 OR MIT | [源码](https://github.com/Lokathor/tinyvec) |
+| [tokio](https://crates.io/crates/tokio/1.55.0) | 1.55.0 | MIT | [源码](https://github.com/tokio-rs/tokio) |
+| [tokio-macros](https://crates.io/crates/tokio-macros/2.7.2) | 2.7.2 | MIT | [源码](https://github.com/tokio-rs/tokio) |
 | [toml](https://crates.io/crates/toml/1.2.3+spec-1.1.0) | 1.2.3+spec-1.1.0 | MIT OR Apache-2.0 | [源码](https://github.com/toml-rs/toml) |
 | [toml_datetime](https://crates.io/crates/toml_datetime/1.1.3+spec-1.1.0) | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | [源码](https://github.com/toml-rs/toml) |
 | [toml_parser](https://crates.io/crates/toml_parser/1.1.7+spec-1.1.0) | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 | [源码](https://github.com/toml-rs/toml) |
@@ -110,6 +121,7 @@
 | [unicode-script](https://crates.io/crates/unicode-script/0.5.9) | 0.5.9 | MIT OR Apache-2.0 | [源码](https://github.com/unicode-rs/unicode-script) |
 | [unicode-segmentation](https://crates.io/crates/unicode-segmentation/1.14.0) | 1.14.0 | MIT OR Apache-2.0 | [源码](https://github.com/unicode-rs/unicode-segmentation) |
 | [version_check](https://crates.io/crates/version_check/0.9.5) | 0.9.5 | MIT/Apache-2.0 | [源码](https://github.com/SergioBenitez/version_check) |
+| [wasi](https://crates.io/crates/wasi/0.11.1+wasi-snapshot-preview1) | 0.11.1+wasi-snapshot-preview1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | [源码](https://github.com/bytecodealliance/wasi) |
 | [wasm-bindgen](https://crates.io/crates/wasm-bindgen/0.2.130) | 0.2.130 | MIT OR Apache-2.0 | [源码](https://github.com/wasm-bindgen/wasm-bindgen) |
 | [wasm-bindgen-macro](https://crates.io/crates/wasm-bindgen-macro/0.2.130) | 0.2.130 | MIT OR Apache-2.0 | [源码](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro) |
 | [wasm-bindgen-macro-support](https://crates.io/crates/wasm-bindgen-macro-support/0.2.130) | 0.2.130 | MIT OR Apache-2.0 | [源码](https://github.com/wasm-bindgen/wasm-bindgen/tree/main/crates/macro-support) |
@@ -124,6 +136,9 @@
 | [wayland-protocols-wlr](https://crates.io/crates/wayland-protocols-wlr/0.3.12) | 0.3.12 | MIT | [源码](https://github.com/smithay/wayland-rs) |
 | [wayland-scanner](https://crates.io/crates/wayland-scanner/0.31.11) | 0.31.11 | MIT | [源码](https://github.com/smithay/wayland-rs) |
 | [wayland-sys](https://crates.io/crates/wayland-sys/0.31.11) | 0.31.11 | MIT | [源码](https://github.com/smithay/wayland-rs) |
+| [winapi](https://crates.io/crates/winapi/0.3.9) | 0.3.9 | MIT/Apache-2.0 | [源码](https://github.com/retep998/winapi-rs) |
+| [winapi-i686-pc-windows-gnu](https://crates.io/crates/winapi-i686-pc-windows-gnu/0.4.0) | 0.4.0 | MIT/Apache-2.0 | [源码](https://github.com/retep998/winapi-rs) |
+| [winapi-x86_64-pc-windows-gnu](https://crates.io/crates/winapi-x86_64-pc-windows-gnu/0.4.0) | 0.4.0 | MIT/Apache-2.0 | [源码](https://github.com/retep998/winapi-rs) |
 | [windows-core](https://crates.io/crates/windows-core/0.62.2) | 0.62.2 | MIT OR Apache-2.0 | [源码](https://github.com/microsoft/windows-rs) |
 | [windows-implement](https://crates.io/crates/windows-implement/0.60.2) | 0.60.2 | MIT OR Apache-2.0 | [源码](https://github.com/microsoft/windows-rs) |
 | [windows-interface](https://crates.io/crates/windows-interface/0.59.3) | 0.59.3 | MIT OR Apache-2.0 | [源码](https://github.com/microsoft/windows-rs) |
@@ -143,5 +158,8 @@
 | [zeno](https://crates.io/crates/zeno/0.3.3) | 0.3.3 | Apache-2.0 OR MIT | [源码](https://github.com/dfrg/zeno) |
 | [zerofrom](https://crates.io/crates/zerofrom/0.1.8) | 0.1.8 | Unicode-3.0 | [源码](https://github.com/unicode-org/icu4x) |
 | [zerofrom-derive](https://crates.io/crates/zerofrom-derive/0.1.8) | 0.1.8 | Unicode-3.0 | [源码](https://github.com/unicode-org/icu4x) |
+| [zeroize](https://crates.io/crates/zeroize/1.9.2) | 1.9.2 | Apache-2.0 OR MIT | [源码](https://github.com/RustCrypto/utils) |
 | [zlib-rs](https://crates.io/crates/zlib-rs/0.6.10) | 0.6.10 | Zlib | [源码](https://github.com/trifectatechfoundation/zlib-rs) |
 | [zmij](https://crates.io/crates/zmij/1.0.23) | 1.0.23 | MIT | [源码](https://github.com/dtolnay/zmij) |
+| [zune-core](https://crates.io/crates/zune-core/0.5.5) | 0.5.5 | MIT OR Apache-2.0 OR Zlib | [源码](https://github.com/etemesi254/zune-image) |
+| [zune-jpeg](https://crates.io/crates/zune-jpeg/0.5.17) | 0.5.17 | MIT OR Apache-2.0 OR Zlib | [源码](https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg) |
