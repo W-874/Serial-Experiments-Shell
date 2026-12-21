@@ -26,3 +26,20 @@ bash scripts/with-test-fonts.sh bash scripts/screenshots.sh target/release/ses .
 bash scripts/with-test-fonts.sh python3 scripts/test-wayland.py --binary target/release/ses --shots ../wayland
 python3 scripts/review.py --rendered ../check/review --panels ../check/panels --native ../wayland
 ```
+
+### 原版复验与比较工具
+
+- `00a6f88` 记录审计，`996e7f1` 固定原版测量入口。独立工作树的 fmt、clippy、39 个测试、release、Nix 包检查均通过。42 张离屏和 20 张隔离 Wayland 截图逐字节一致，几何表、协议记录和旧单轮报告可复现。Sway 与嵌套 niri 实测焦点归还、切换、热插拔和重载。原版 Cargo 和 Nix 包都在登录会话以 standalone 短时运行，无图层、无焦点、无重绘。
+- 后续用户明确要求在登录桌面比较、先退出 DMS 再采样 SES。首次隔离预热提前中止，无正式点，保存在忽略目录 `renders/phase1/interrupted-before-sampling`。新批次从头执行。实机对比只挂一条 Bar，不抓屏、不发键鼠、不打开面板。DMS 的服务组与 SES 进程单独计数。DMS 运行时的成本涵盖更多功能。
+- `scripts/phase2/without-dms.py` 默认只做检查。仅在获准临时退出 DMS 且不依赖其锁屏、通知等服务时使用下方 opt-in 形式。只作用于已运行的用户级 dms.service，检查前台、解锁和进程范围，退出时在 finally 中恢复。若进程被强杀，先检查 `systemctl --user is-active dms.service`，原本在运行且已停止时用 `systemctl --user start dms.service` 恢复。不会改动自启动设置。
+- 有 run.json 的桌面轮次自动跳过。隔离批次以 complete 标记为准。中断时移出未完成的目录并注明原因，再执行相同命令。不要混合不同二进制文件或测量脚本的轮次。
+
+```sh
+# 从主工作树执行，确保没有其他 SES 实例和编译任务
+python3 scripts/phase2/dms.py --out renders/desktop
+python3 scripts/phase2/without-dms.py
+python3 scripts/phase2/without-dms.py --stop-dms -- python3 scripts/phase2/desktop.py \
+  --out renders/desktop --case original --binary renders/phase1/source/target/release/ses
+python3 scripts/phase2/without-dms.py --stop-dms -- bash -ec \
+  'cd renders/phase1/source && nix develop .#test -c bash ../../../scripts/phase2/run-baseline.sh ../perf all'
+```
