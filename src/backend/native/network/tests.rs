@@ -136,6 +136,8 @@ fn wait_for_the_specific_active_connection_and_a_new_scan_timestamp() {
                 ssid: b"Radio\xff".to_vec(),
                 auth: Auth::Protected(0x100),
                 profile: Some("/test/profile".into()),
+                ambiguous: false,
+                edit: None,
             },
             uuid: None,
             previous: vec![],

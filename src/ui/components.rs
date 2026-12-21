@@ -71,6 +71,7 @@ impl<'a> Row<'a> {
 pub(super) fn device_icon(kind: DeviceKind) -> Icon {
     match kind {
         DeviceKind::Headphones => Icon::Headphones,
+        DeviceKind::Speaker => Icon::Volume,
         DeviceKind::Keyboard => Icon::Keyboard,
         DeviceKind::Phone => Icon::Phone,
         DeviceKind::Other => Icon::Bluetooth,

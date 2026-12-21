@@ -1,5 +1,6 @@
 """Read-only SES IPC against disposable sockets and private Pulse fixtures."""
 import argparse
+import asyncio
 from contextlib import contextmanager
 import json
 from pathlib import Path
@@ -11,6 +12,9 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from headless import Session, until
 from phase2 import test_audio as pulse
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "phase2"))
+from private_bus import private_system_bus
+from test_power import Battery, CELL, cell
 
 CONF = """
 [bar]
@@ -84,6 +88,22 @@ def protocol(s):
     idle(s)
 
 
+async def cold_battery(s):
+    private_system_bus(s)
+    battery = await Battery().start(s)
+    try:
+        battery.insert(CELL, cell(14.0, 28.0))
+        s.start("--read-only", "--fixed-time", config=CONF)
+        idle(s)
+        response = await asyncio.to_thread(s.ses, "get", "battery", "--json")
+        assert response["percent"] == 66 and response["health"] == 50, response
+        idle(s)
+        assert not battery.errors and not battery.writes
+        s.stop()
+    finally:
+        await battery.close()
+
+
 def run(binary):
     with Session(binary) as s:
         s.start("--mock", "--fixed-time", config=CONF)
@@ -131,6 +151,8 @@ def run(binary):
             s.stop()
             assert audio.wait(timeout=4) == 0
         assert not list(s.root.glob("ses-*/v1.events"))
+    with Session(binary) as s:
+        asyncio.run(cold_battery(s))
     print("Read-only JSON, redaction, subscriptions, shared demand, reconnect and teardown OK")
 
 

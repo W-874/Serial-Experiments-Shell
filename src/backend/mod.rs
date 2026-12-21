@@ -20,6 +20,7 @@ pub struct Network {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeviceKind {
     Headphones,
+    Speaker,
     Phone,
     Keyboard,
     Other,
@@ -49,6 +50,13 @@ pub enum PowerMode {
     Performance,
 }
 impl PowerMode {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Saver => "power-saver",
+            Self::Balanced => "balanced",
+            Self::Performance => "performance",
+        }
+    }
     pub fn label(self) -> &'static str {
         match self {
             Self::Saver => "节能",

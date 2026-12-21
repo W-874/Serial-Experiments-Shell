@@ -87,6 +87,10 @@ impl Shell {
         }
         match panel.section() {
             Clock if self.cfg.enabled(Media) => demand.request(Media, true),
+            Battery if self.cfg.enabled(PowerProfiles) => {
+                demand.request(Battery, true);
+                demand.request(PowerProfiles, true);
+            }
             Controls => {
                 let items = &layout.collection;
                 for &module in items.automatic.iter().chain(&items.pinned) {
@@ -127,6 +131,7 @@ impl Shell {
                 || match m {
                     Controls => invalidated,
                     Clock => replaced(Provider::Media) || replaced(Provider::Notifications),
+                    Battery => replaced(Provider::Battery) || replaced(Provider::Profiles),
                     _ => Provider::of(m).is_some_and(replaced),
                 };
             if changed_form {
@@ -149,6 +154,9 @@ impl Shell {
                             Location::new(Page::Message("会话已变化，请重新选择".into()));
                     }
                     panel.location.focus = None;
+                }
+                if matches!(panel.location.page, Page::Remove(..)) {
+                    panel.pop();
                 }
                 if matches!(
                     panel.location.page,
@@ -408,9 +416,15 @@ impl Shell {
                 if let Command::Session(action) = cmd {
                     p.location = Location::new(Page::SessionRequest(action));
                 }
+                if matches!(cmd, Command::Forget(_) | Command::Remove(_)) {
+                    p.pop(); // Retire the confirmation and the row it referenced.
+                }
                 if matches!(
                     cmd,
-                    Command::Wifi
+                    Command::Forget(_)
+                        | Command::Remove(_)
+                        | Command::AutoConnect(_)
+                        | Command::Wifi
                         | Command::Bluetooth
                         | Command::Pair(_)
                         | Command::ToggleDevice(_)
@@ -492,6 +506,19 @@ impl Shell {
                     self.open(output, module, true);
                 }
             },
+            Action::Page(Page::Main(Audio))
+                if self
+                    .panel
+                    .as_ref()
+                    .is_some_and(|p| matches!(p.location.page, Page::Device(_))) =>
+            {
+                if self.available(Audio) {
+                    // Changing the detailed subscription can reorder the devices.
+                    // Back returns to the live list, never to a stale row index.
+                    self.back();
+                    self.push(Page::Main(Audio));
+                }
+            }
             Action::Page(page) => self.push(page),
             Action::Back => self.back(),
             Action::Close => self.close(),
@@ -540,7 +567,20 @@ impl Shell {
                 let Some(kind) = Provider::of(panel.section()) else {
                     return;
                 };
+                let kind = if matches!(cmd, Command::Profile(_)) {
+                    Provider::Profiles
+                } else {
+                    kind
+                };
                 let matches_page = match (&panel.location.page, cmd) {
+                    (Page::Main(Battery | PowerProfiles), Command::Profile(mode)) => {
+                        self.cfg.enabled(PowerProfiles)
+                            && self
+                                .state()
+                                .system
+                                .as_ref()
+                                .is_some_and(|s| s.profiles.modes.contains(&mode))
+                    }
                     (Page::Confirm(a), Command::Session(b)) => {
                         *a == b
                             && self.available(if b == SessionAction::Lock {
@@ -557,11 +597,40 @@ impl Shell {
                     }
                     (Page::RadioPower(Network), Command::Wifi)
                     | (Page::RadioPower(Bluetooth), Command::Bluetooth) => true,
+                    (Page::Remove(Network, i, origin), Command::Forget(j)) => {
+                        *origin == revision
+                            && *i == j
+                            && self.state().connected != Some(j)
+                            && self
+                                .state()
+                                .system
+                                .as_ref()
+                                .is_some_and(|s| s.network_details.removable.contains(&j))
+                    }
+                    (Page::Remove(Bluetooth, i, origin), Command::Remove(j)) => {
+                        *origin == revision
+                            && *i == j
+                            && self.state().bluetooth_on
+                            && self
+                                .state()
+                                .devices
+                                .get(j)
+                                .is_some_and(|d| d.paired && !d.connected)
+                    }
+                    (Page::Network(i), Command::AutoConnect(j)) => {
+                        *i == j
+                            && self
+                                .state()
+                                .system
+                                .as_ref()
+                                .is_some_and(|s| s.network_details.editable.contains(&j))
+                    }
                     (Page::Network(i), Command::Connect(j) | Command::ConnectNew(j))
                     | (Page::Device(i), Command::Pair(j) | Command::ToggleDevice(j)) => *i == j,
                     _ => false,
                 };
                 if matches_page
+                    && !self.state().read_only()
                     && panel.output == output
                     && self.state().system.as_ref().is_some_and(|s| {
                         let health = s.health(kind);

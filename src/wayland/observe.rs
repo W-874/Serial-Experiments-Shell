@@ -75,6 +75,7 @@ fn snapshot(shell: &Shell, kind: Module, topic: &str) -> Value {
             }
             Notifications => json!({"count":state.notifications.len(),"quiet":state.quiet}),
             Power => json!({"active":true}),
+            PowerProfiles => json!({"active":state.mode.id(), "count":3, "degraded":false}),
             _ => json!({}),
         };
         fields["mode"] = json!("mock");

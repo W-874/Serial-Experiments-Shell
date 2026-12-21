@@ -2,11 +2,11 @@
 //! latest demand for each adapter, including across rapid configuration edits.
 use super::{
     AudioSnapshot, BacklightSnapshot, BatterySnapshot, BluetoothSnapshot, Bus, Feedback, Inbox,
-    MediaSnapshot, NetworkSnapshot, NotificationsSnapshot, Plan, Provider, Publisher, Request,
-    Result, Service, SessionSnapshot, Signals, Snapshot, Status, TraySnapshot, art, audio,
-    backlight, bluetooth,
+    MediaSnapshot, NetworkSnapshot, NotificationsSnapshot, Plan, ProfilesSnapshot, Provider,
+    Publisher, Request, Result, Service, SessionSnapshot, Signals, Snapshot, Status, TraySnapshot,
+    art, audio, backlight, bluetooth,
     bus::{self, Arg, Backoff, Kind, LOGIN, LOGIN_PATH, Link, Login, OBJECTS, PROPS, Pool},
-    media, network, notifications, power, revision, session, tray,
+    media, network, notifications, power, profiles, revision, session, tray,
 };
 use dbus::message::MatchRule;
 use std::{
@@ -79,6 +79,9 @@ impl Driver {
                         let links = pool.clone();
                         workers.spawn_local(async move {
                             match kind {
+                                Provider::Profiles => {
+                                    run::<ProfilesSnapshot>(adapter, plans, links).await
+                                }
                                 Provider::Battery => {
                                     run::<BatterySnapshot>(adapter, plans, links).await
                                 }
@@ -245,6 +248,7 @@ macro_rules! remote {
 }
 
 remote!(BatterySnapshot, Battery, Some(UPOWER), power);
+remote!(ProfilesSnapshot, Profiles, Some(profiles::NAME), profiles);
 remote!(BluetoothSnapshot, Bluetooth, Some(BLUEZ), bluetooth);
 remote!(NetworkSnapshot, Network, Some(NM), network);
 remote!(MediaSnapshot, Media, None, media);
@@ -255,19 +259,21 @@ remote!(SessionSnapshot, Session, Some(LOGIN), session);
 async fn listen<T: Remote>(service: &mut Service<T>, mut link: Link) -> Result<()> {
     loop {
         let connection = link.borrow_and_update().clone();
-        if let Some(bus) = connection {
+        if let bus::ConnectionState::Online(bus) = connection {
             tokio::select! {
                 biased;
                 changed = link.changed() => changed.map_err(|_| Feedback::Stale)?,
                 result = connected(service, &bus) => return result,
             }
         } else {
-            service.tx.publish(
-                revision(),
-                Status::Unavailable,
-                T::default(),
-                Feedback::Idle,
-            );
+            if matches!(connection, bus::ConnectionState::Offline) {
+                service.tx.publish(
+                    revision(),
+                    Status::Unavailable,
+                    T::default(),
+                    Feedback::Idle,
+                );
+            }
             link.changed().await.map_err(|_| Feedback::Stale)?;
         }
     }
@@ -301,8 +307,17 @@ async fn connected<T: Remote>(service: &mut Service<T>, bus: &Bus) -> Result<()>
         return T::observe(service, bus, "", &mut events).await;
     };
     let mut watcher = bus.watch_owner(name).await?;
+    if T::PROVIDER == Provider::Profiles {
+        watcher
+            .add(bus::owners(), Some(Arg::Exact(profiles::LEGACY)))
+            .await?;
+    }
     loop {
-        let Some(owner) = bus.owner(name).await? else {
+        let mut current = bus.owner(name).await?;
+        if current.is_none() && T::PROVIDER == Provider::Profiles {
+            current = bus.owner(profiles::LEGACY).await?;
+        }
+        let Some(owner) = current else {
             service.tx.publish(
                 revision(),
                 Status::Unavailable,
@@ -330,7 +345,7 @@ async fn connected<T: Remote>(service: &mut Service<T>, bus: &Bus) -> Result<()>
 async fn subscribe(bus: &Bus, name: &str, owner: &str) -> Result<Signals> {
     let mut events = Signals::new(bus);
     let (root, objects) = match name {
-        LOGIN => return Ok(events),
+        LOGIN | profiles::NAME => return Ok(events),
         NM => ("/org/freedesktop/NetworkManager", Some("/org/freedesktop")),
         BLUEZ => ("/org/bluez", Some("/")),
         UPOWER => ("/org/freedesktop/UPower", None),
@@ -353,15 +368,17 @@ async fn subscribe(bus: &Bus, name: &str, owner: &str) -> Result<Signals> {
     }
     if name == NM {
         events
-            .add(
-                rule(
-                    "org.freedesktop.NetworkManager.Settings.Connection",
-                    "Updated",
-                )
-                .with_namespaced_path(root),
-                None,
-            )
+            .add(rule(NM, "CheckPermissions").with_path(root), None)
             .await?;
+        for signal in ["Updated", "Removed"] {
+            events
+                .add(
+                    rule("org.freedesktop.NetworkManager.Settings.Connection", signal)
+                        .with_namespaced_path(root),
+                    None,
+                )
+                .await?;
+        }
     } else if name == UPOWER {
         for action in ["DeviceAdded", "DeviceRemoved"] {
             events
@@ -378,7 +395,7 @@ async fn resume(mut link: Link, login: watch::Sender<Option<Login>>, inbox: Arc<
     let mut delay = Backoff::default();
     loop {
         let connection = link.borrow_and_update().clone();
-        if let Some(bus) = connection {
+        if let bus::ConnectionState::Online(bus) = connection {
             let observer = async {
                 let since = Instant::now();
                 let _ = watch_sleep(&bus, &login, &inbox).await;

@@ -1,7 +1,7 @@
 //! BlueZ only receives user-initiated writes. The optional local agent is
 //! scoped to one explicit pairing. SES never changes device trust.
 use super::{
-    Bus, Request, Result, Service, Settings, Signals,
+    Bus, Publisher, Request, Result, Service, Settings, Signals,
     agent::{Action, Guard},
     bus::PROPS,
     radio::{Call, Objects, Path, View, deadline},
@@ -11,9 +11,11 @@ use crate::{
     config::Module,
 };
 use dbus::arg::{PropMap, Variant, prop_cast};
+use removal::{Bond, Removal};
 use std::time::Duration;
 use tokio::time::{Instant, sleep};
 
+mod removal;
 #[cfg(test)]
 mod tests;
 
@@ -24,10 +26,19 @@ const DISCOVERY: Duration = Duration::from_secs(12);
 
 fn keep(interface: &str, key: &str) -> bool {
     match interface {
-        ADAPTER => key == "Powered",
+        ADAPTER => matches!(key, "Powered" | "Address"),
         DEVICE => matches!(
             key,
-            "Adapter" | "Alias" | "Name" | "Icon" | "Class" | "Paired" | "Trusted" | "Connected"
+            "Adapter"
+                | "Address"
+                | "AddressType"
+                | "Alias"
+                | "Name"
+                | "Icon"
+                | "Class"
+                | "Paired"
+                | "Trusted"
+                | "Connected"
         ),
         BATTERY => key == "Percentage",
         _ => false,
@@ -39,11 +50,13 @@ fn device_kind(props: &PropMap) -> DeviceKind {
     let class = prop_cast::<u32>(props, "Class").copied().unwrap_or(0);
     match icon {
         Some("audio-headset" | "audio-headphones") => DeviceKind::Headphones,
+        Some("audio-speakers" | "audio-speaker") => DeviceKind::Speaker,
         Some("input-keyboard") => DeviceKind::Keyboard,
         Some("phone") => DeviceKind::Phone,
         _ => match class & 0x1f00 {
             0x0200 => DeviceKind::Phone,
             0x0400 if matches!(class & 0xfc, 0x04 | 0x08 | 0x18) => DeviceKind::Headphones,
+            0x0400 if class & 0xfc == 0x14 => DeviceKind::Speaker,
             0x0500 if class & 0x40 != 0 => DeviceKind::Keyboard,
             _ => DeviceKind::Other,
         },
@@ -75,8 +88,16 @@ fn device_name(props: &PropMap) -> String {
 struct Targets {
     adapter: Option<Path>,
     powered: bool,
-    // Paired / connected change what the next row activation does.
-    devices: Vec<(Path, bool, bool)>,
+    devices: Vec<Target>,
+}
+
+#[derive(PartialEq)]
+struct Target {
+    path: Path,
+    paired: bool,
+    connected: bool,
+    // A change of bond identity invalidates even an identically named row.
+    removable: Option<Bond>,
 }
 
 fn snapshot(cache: &Objects, previous: &Targets, panel: bool) -> (Targets, BluetoothSnapshot) {
@@ -91,10 +112,10 @@ fn snapshot(cache: &Objects, previous: &Targets, panel: bool) -> (Targets, Bluet
                 .iter(ADAPTER)
                 .min_by_key(|(_, p)| prop_cast(p, "Powered") != Some(&true))
         });
-    let Some((adapter, props)) = selected else {
+    let Some((adapter, controller)) = selected else {
         return Default::default();
     };
-    let powered = prop_cast(props, "Powered") == Some(&true);
+    let powered = prop_cast(controller, "Powered") == Some(&true);
     let mut devices = Vec::new();
     for (path, props) in cache.iter(DEVICE) {
         if prop_cast(props, "Adapter") != Some(adapter) {
@@ -110,7 +131,12 @@ fn snapshot(cache: &Objects, previous: &Targets, panel: bool) -> (Targets, Bluet
             .copied()
             .filter(|value| *value <= 100);
         devices.push((
-            (path.clone(), paired, connected),
+            Target {
+                path: path.clone(),
+                paired,
+                connected,
+                removable: Bond::eligible(adapter, controller, path, props),
+            },
             Device {
                 name: device_name(props),
                 kind: device_kind(props),
@@ -184,13 +210,14 @@ enum Goal {
     Power(bool),
     Connection(bool),
     Pair,
+    Remove(Removal),
 }
 
 impl Goal {
     fn feedback(self) -> Feedback {
         match self {
             Self::Discovery => Feedback::Scanning,
-            Self::Power(_) => Feedback::Applying,
+            Self::Power(_) | Self::Remove(_) => Feedback::Applying,
             Self::Connection(true) | Self::Pair => Feedback::Connecting,
             Self::Connection(false) => Feedback::Disconnecting,
         }
@@ -200,11 +227,19 @@ impl Goal {
         Duration::from_secs(match self {
             Self::Pair => 90,
             Self::Power(_) => 8,
+            Self::Remove(_) => 12,
             Self::Discovery | Self::Connection(_) => 25,
         })
     }
 
-    async fn execute(self, bus: &Bus, owner: &str, path: Path) -> Result<()> {
+    async fn execute(
+        self,
+        bus: &Bus,
+        owner: &str,
+        path: Path,
+        adapter: Path,
+        tx: &Publisher<BluetoothSnapshot>,
+    ) -> Result<()> {
         let method = match self {
             Self::Discovery => return discover(bus, owner, &path).await,
             Self::Power(on) => {
@@ -221,6 +256,7 @@ impl Goal {
             Self::Connection(true) => "Connect",
             Self::Connection(false) => "Disconnect",
             Self::Pair => "Pair",
+            Self::Remove(removal) => return removal.execute(bus, owner, adapter, path, tx).await,
         };
         bus.call_timeout(owner, &path, DEVICE, method, (), self.timeout())
             .await
@@ -253,13 +289,18 @@ impl Operation {
         let goal = match request.command {
             Command::Bluetooth => Goal::Power(!ids.powered),
             Command::Scan(Module::Bluetooth) if settings.panel && ids.powered => Goal::Discovery,
-            Command::ToggleDevice(i) | Command::Pair(i) if ids.powered => {
-                let (target, paired, connected) = ids.devices.get(i).ok_or(Feedback::Stale)?;
-                path = target.clone();
+            Command::ToggleDevice(i) | Command::Pair(i) | Command::Remove(i) if ids.powered => {
+                let target = ids.devices.get(i).ok_or(Feedback::Stale)?;
+                path = target.path.clone();
                 match request.command {
-                    Command::ToggleDevice(_) if *paired => Goal::Connection(!connected),
+                    Command::ToggleDevice(_) if target.paired => {
+                        Goal::Connection(!target.connected)
+                    }
+                    Command::Remove(_) if settings.panel && target.paired && !target.connected => {
+                        Goal::Remove(Removal::new(target.removable.ok_or(Feedback::Stale)?))
+                    }
                     Command::Pair(_)
-                        if !paired
+                        if !target.paired
                             && settings.panel
                             && (settings.native_agent || settings.external_agents) =>
                     {
@@ -284,7 +325,7 @@ impl Operation {
 
     // Method completion acknowledges a request. Only a property change
     // confirms the new state, and it may precede the method's reply.
-    fn observed(&self, cache: &Objects, pending: bool) -> Option<Feedback> {
+    fn observed(&mut self, cache: &Objects, pending: bool, started: bool) -> Option<Feedback> {
         if matches!(self.goal, Goal::Pair | Goal::Connection(true)) {
             let adapter = cache.property::<Path>(&self.path, DEVICE, "Adapter");
             if adapter != Some(&self.adapter)
@@ -298,6 +339,9 @@ impl Operation {
             Goal::Power(on) => (ADAPTER, "Powered", on),
             Goal::Connection(on) => (DEVICE, "Connected", on),
             Goal::Pair => (DEVICE, "Paired", true),
+            Goal::Remove(ref mut removal) => {
+                return removal.observed(cache, &self.adapter, &self.path, pending, started);
+            }
         };
         let Some(value) = cache.property::<bool>(&self.path, interface, key) else {
             return Some(Feedback::Stale);
@@ -315,6 +359,7 @@ impl Operation {
         owner: &'a str,
         cache: &Objects,
         settings: Settings,
+        tx: &'a Publisher<BluetoothSnapshot>,
     ) -> Result<Action<'a, ()>> {
         let register: Option<Call<'a, Guard>> = if self.goal == Goal::Pair && settings.native_agent
         {
@@ -330,7 +375,10 @@ impl Operation {
         };
         Ok(Action::new(
             bus,
-            Box::pin(self.goal.execute(bus, owner, self.path.clone())),
+            Box::pin(
+                self.goal
+                    .execute(bus, owner, self.path.clone(), self.adapter.clone(), tx),
+            ),
             register,
         ))
     }
@@ -359,14 +407,14 @@ pub(super) async fn run(
     let mut action = Action::default();
     let mut dirty = true;
     loop {
-        if let Some(done) = op.as_ref().and_then(|p| {
+        if let Some(done) = op.as_mut().and_then(|p| {
             if !action.started()
                 && p.goal == Goal::Pair
                 && cache.property(&p.path, DEVICE, "Paired") != Some(&false)
             {
                 Some(Feedback::Stale)
             } else {
-                p.observed(&cache, action.pending())
+                p.observed(&cache, action.pending(), action.started())
             }
         }) {
             feedback = done;
@@ -386,6 +434,21 @@ pub(super) async fn run(
             }
         }
         dirty = true;
+        // A fresh read can race hotplug, a reordered list, or a closing
+        // panel. Re-enter the biased select before polling RemoveDevice.
+        if let Some(p) = &op
+            && let Goal::Remove(removal) = p.goal
+            && removal.before_write(action.started())
+            && (!settings.panel || settings.read_only || p.revision != view.revision)
+        {
+            abort(&mut op, &mut action);
+            feedback = if settings.panel {
+                Feedback::Stale
+            } else {
+                Feedback::Cancelled
+            };
+            continue;
+        }
         tokio::select! {
             // Process queued cancellation and hotplug before dispatch.
             biased;
@@ -427,7 +490,7 @@ pub(super) async fn run(
                     }
                 } else if request.command != Command::Cancel(Module::Bluetooth) {
                     match Operation::new(&view, settings, request).and_then(|next| {
-                        let call = next.action(bus, owner, &cache, settings)?;
+                        let call = next.action(bus, owner, &cache, settings, &service.tx)?;
                         Ok((next, call))
                     }) {
                         Ok((next, call)) => {
@@ -440,9 +503,20 @@ pub(super) async fn run(
                 }
             }
             result = action.progress() => {
-                if let Err(error) = result {
-                    abort(&mut op, &mut action);
-                    feedback = error;
+                match result {
+                    Err(error) => {
+                        abort(&mut op, &mut action);
+                        feedback = error;
+                    }
+                    Ok(Some(())) => {
+                        if let Some(p) = &mut op
+                            && let Goal::Remove(removal) = &mut p.goal
+                            && removal.checked()
+                        {
+                            action = p.action(bus, owner, &cache, settings, &service.tx)?;
+                        }
+                    }
+                    Ok(None) => {}
                 }
             }
         }

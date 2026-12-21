@@ -61,7 +61,7 @@ modules! {
     Power => "power", Mic => "microphone", Night => "night-light", Display => "display",
     Keyboard => "keyboard", Lock => "lock", Nearby => "nearby", Calendar => "calendar",
     Media => "media", Notifications => "notifications", Clipboard => "clipboard",
-    Tray => "tray", Osd => "osd", Wallpaper => "wallpaper",
+    Tray => "tray", Osd => "osd", Wallpaper => "wallpaper", PowerProfiles => "power-profiles",
 }
 
 use Module::*;
@@ -94,6 +94,7 @@ impl Module {
                 | Launcher
                 | Tray
                 | Clipboard
+                | PowerProfiles
         )
     }
     pub fn label(self) -> &'static str {
@@ -122,6 +123,7 @@ impl Module {
             Tray => "系统托盘",
             Osd => "屏幕提示",
             Wallpaper => "壁纸",
+            PowerProfiles => "电源模式",
         }
     }
     pub fn from_panel(id: &str) -> Option<Self> {
@@ -412,10 +414,10 @@ impl Config {
         if m == Nearby && !self.extensions.nearby.enable {
             return false;
         }
-        self.modules
-            .get(&m)
-            .copied()
-            .unwrap_or(!matches!(m, Tray | Clipboard | Wallpaper | Osd))
+        self.modules.get(&m).copied().unwrap_or(!matches!(
+            m,
+            Tray | Clipboard | Wallpaper | Osd | PowerProfiles
+        ))
     }
     pub fn bar_for(&self, name: &str) -> Bar {
         let mut bar = self.bar.clone();

@@ -12,6 +12,7 @@ mod media;
 mod network;
 mod notifications;
 mod power;
+mod profiles;
 mod radio;
 mod session;
 mod supervisor;
@@ -111,6 +112,7 @@ impl<T> Publisher<T> {
 
 enum Snapshot {
     Battery(BatterySnapshot),
+    Profiles(ProfilesSnapshot),
     Backlight(BacklightSnapshot),
     Audio(AudioSnapshot),
     Network(NetworkSnapshot),
@@ -125,6 +127,7 @@ impl Snapshot {
     fn empty(kind: Provider) -> Self {
         match kind {
             Provider::Battery => Self::Battery(Default::default()),
+            Provider::Profiles => Self::Profiles(Default::default()),
             Provider::Backlight => Self::Backlight(Default::default()),
             Provider::Audio => Self::Audio(Default::default()),
             Provider::Network => Self::Network(Default::default()),
@@ -196,6 +199,7 @@ fn provider(command: Command) -> Option<Provider> {
             Some(Provider::Audio)
         }
         Session(_) => Some(Provider::Session),
+        Profile(_) => Some(Provider::Profiles),
         TrayActivate(_)
         | TraySecondary(_)
         | TrayMenu(_)
@@ -206,12 +210,17 @@ fn provider(command: Command) -> Option<Provider> {
         Quiet | Clear | Dismiss(_) | InvokeNotice(_, _) => Some(Provider::Notifications),
         Set(Slider::Brightness, _) => Some(Provider::Backlight),
         PlayPause | Skip(_) | Seek(_) | CyclePlayer => Some(Provider::Media),
-        Wifi | Connect(_) | ConnectNew(_) | Scan(Module::Network) | Cancel(Module::Network) => {
-            Some(Provider::Network)
-        }
+        Wifi
+        | Connect(_)
+        | ConnectNew(_)
+        | AutoConnect(_)
+        | Forget(_)
+        | Scan(Module::Network)
+        | Cancel(Module::Network) => Some(Provider::Network),
         Bluetooth
         | Pair(_)
         | ToggleDevice(_)
+        | Remove(_)
         | Scan(Module::Bluetooth)
         | Cancel(Module::Bluetooth) => Some(Provider::Bluetooth),
         _ => None,
@@ -366,6 +375,7 @@ impl Native {
         let s = &mut self.state;
         let sys = s.system.as_mut().unwrap();
         match update.data {
+            Snapshot::Profiles(data) => sys.profiles = data,
             Snapshot::Battery(data) => {
                 s.battery = data.percent;
                 s.charging = data.state == Charge::Charging;
@@ -395,6 +405,7 @@ impl Native {
                 sys.wired = data.wired;
                 sys.vpn = data.vpn;
                 sys.connecting = data.connecting;
+                sys.network_details = data.network_details;
             }
             Snapshot::Bluetooth(data) => {
                 s.bluetooth_on = data.bluetooth_on;
@@ -650,6 +661,13 @@ impl Backend for Native {
         // target, untrusted text or a raw service error.
         for kind in Provider::ALL {
             let (key, mut fields) = match kind {
+                Provider::Profiles => (
+                    "power-profiles",
+                    json!({
+                        "count":sys.profiles.modes.len(), "active":sys.profiles.active.map(PowerMode::id),
+                        "degraded":sys.profiles.degraded,
+                    }),
+                ),
                 Provider::Battery => (
                     "battery",
                     json!({
@@ -679,6 +697,10 @@ impl Backend for Native {
                         "count":s.networks.len(), "powered":s.wifi_on, "available":sys.wifi_available,
                         "connected":s.network().is_some(), "online":sys.online, "wired":sys.wired,
                         "vpn":sys.vpn, "saved":s.networks.iter().filter(|n| n.saved).count(),
+                        "addresses":sys.network_details.addresses.len(),"gateways":sys.network_details.gateways.len(),
+                        "dns":sys.network_details.dns.len(),"editable":sys.network_details.editable.len(),
+                        "removable":sys.network_details.removable.len(),
+                        "autoConnect":s.networks.iter().filter(|n|n.saved && n.auto_connect).count(),
                     }),
                 ),
                 Provider::Bluetooth => (

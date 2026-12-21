@@ -4,6 +4,15 @@ use crate::backend::native::radio::fixtures::{objects, value};
 const RADIO: &str = "/fixture/adapter";
 const PEER: &str = "/fixture/headset";
 
+#[test]
+fn speaker_icon_and_loudspeaker_class_both_support_audio_routing() {
+    let class = PropMap::from([("Class".into(), value(0x240414u32))]);
+    let icon = PropMap::from([("Icon".into(), value("audio-speakers".to_owned()))]);
+    for props in [class, icon] {
+        assert_eq!(device_kind(&props), DeviceKind::Speaker);
+    }
+}
+
 fn cache(connected: bool, percent: u8) -> Objects {
     objects(
         keep,
@@ -73,12 +82,15 @@ fn battery_change_preserves_actions_but_connection_change_rejects_a_stale_toggle
     let (ids, data) = snapshot(&cache(false, 50), &view.targets, true);
     assert!(view.update(ids, data, Status::Ready, Feedback::Idle));
     assert_eq!(request.revision, view.revision);
-    let connect = Operation::new(&view, settings, request).unwrap();
+    let mut connect = Operation::new(&view, settings, request).unwrap();
     let connecting = cache(false, 50);
-    assert_eq!(connect.observed(&connecting, false), None);
+    assert_eq!(connect.observed(&connecting, false, true), None);
     let connected = cache(true, 50);
-    assert_eq!(connect.observed(&connected, true), None);
-    assert_eq!(connect.observed(&connected, false), Some(Feedback::Success));
+    assert_eq!(connect.observed(&connected, true, true), None);
+    assert_eq!(
+        connect.observed(&connected, false, true),
+        Some(Feedback::Success)
+    );
     let (ids, data) = snapshot(&connected, &view.targets, true);
     assert!(view.update(ids, data, Status::Ready, Feedback::Idle));
     assert!(matches!(
@@ -133,6 +145,7 @@ fn pairing_requires_an_opt_in_and_read_only_blocks_every_write() {
     for cmd in [
         Command::Bluetooth,
         Command::Pair(1),
+        Command::Remove(0),
         Command::ToggleDevice(0),
         Command::Scan(Module::Bluetooth),
     ] {
@@ -141,4 +154,142 @@ fn pairing_requires_an_opt_in_and_read_only_blocks_every_write() {
             Err(Feedback::Denied)
         ));
     }
+}
+
+const ADAPTER_PATH: &str = "/org/bluez/hci7";
+const DEVICE_PATH: &str = "/org/bluez/hci7/test_headset";
+
+fn bond_cache(edit: impl FnOnce(&mut PropMap, &mut PropMap)) -> Objects {
+    let mut adapter = PropMap::from([
+        ("Powered".into(), value(true)),
+        ("Address".into(), value("02:00:00:00:00:01".to_owned())),
+    ]);
+    let mut peer = PropMap::from([
+        ("Adapter".into(), value(Path::from(ADAPTER_PATH))),
+        ("Address".into(), value("02:00:00:00:00:02".to_owned())),
+        ("AddressType".into(), value("public".to_owned())),
+        ("Paired".into(), value(true)),
+        ("Connected".into(), value(false)),
+    ]);
+    edit(&mut adapter, &mut peer);
+    objects(
+        keep,
+        [
+            (ADAPTER_PATH, ADAPTER, adapter),
+            (DEVICE_PATH, DEVICE, peer),
+        ],
+    )
+}
+
+fn removal_view(cache: &Objects) -> View<BluetoothSnapshot, Targets> {
+    let mut view = View::new();
+    let (ids, data) = snapshot(cache, &view.targets, true);
+    view.update(ids, data, Status::Ready, Feedback::Idle);
+    view
+}
+
+fn remove(view: &View<BluetoothSnapshot, Targets>, panel: bool) -> Result<Operation> {
+    Operation::new(
+        view,
+        Settings {
+            panel,
+            ..Default::default()
+        },
+        Request {
+            command: Command::Remove(0),
+            revision: view.revision,
+        },
+    )
+}
+
+#[test]
+fn removal_needs_an_unambiguous_disconnected_bond_and_visible_panel() {
+    let valid = bond_cache(|_, _| {});
+    let view = removal_view(&valid);
+    assert!(remove(&view, true).is_ok());
+    assert!(matches!(remove(&view, false), Err(Feedback::Stale)));
+    for invalid in [
+        bond_cache(|a, _| {
+            a.insert("Powered".into(), value(false));
+        }),
+        bond_cache(|a, _| {
+            a.remove("Address");
+        }),
+        bond_cache(|_, d| {
+            d.remove("Connected");
+        }),
+        bond_cache(|_, d| {
+            d.insert("Connected".into(), value(true));
+        }),
+        bond_cache(|_, d| {
+            d.insert("Paired".into(), value(false));
+        }),
+        bond_cache(|_, d| {
+            d.insert("Connected".into(), value(0u8));
+        }),
+        bond_cache(|_, d| {
+            d.insert("AddressType".into(), value("alien".to_owned()));
+        }),
+        bond_cache(|_, d| {
+            d.insert("Address".into(), value("malformed".to_owned()));
+        }),
+        bond_cache(|_, d| {
+            d.insert("Adapter".into(), value(Path::from("/wrong")));
+        }),
+    ] {
+        assert!(matches!(
+            remove(&removal_view(&invalid), true),
+            Err(Feedback::Stale)
+        ));
+        let mut op = remove(&view, true).unwrap();
+        assert_eq!(op.observed(&invalid, true, true), Some(Feedback::Stale));
+    }
+}
+
+#[test]
+fn reusing_a_path_with_a_different_address_retires_the_confirmation() {
+    let original = bond_cache(|_, _| {});
+    for replacement in [
+        bond_cache(|a, _| {
+            a.insert("Address".into(), value("02:00:00:00:00:03".to_owned()));
+        }),
+        bond_cache(|_, d| {
+            d.insert("Address".into(), value("02:00:00:00:00:03".to_owned()));
+        }),
+        bond_cache(|_, d| {
+            d.insert("AddressType".into(), value("random".to_owned()));
+        }),
+    ] {
+        let mut view = removal_view(&original);
+        let mut op = remove(&view, true).unwrap();
+        assert_eq!(op.observed(&replacement, true, true), Some(Feedback::Stale));
+        let (ids, data) = snapshot(&replacement, &view.targets, true);
+        assert_eq!(data, view.data);
+        view.update(ids, data, Status::Ready, Feedback::Idle);
+        assert_ne!(view.revision, op.revision);
+    }
+}
+
+#[test]
+fn removal_needs_a_sent_write_a_matching_disappearance_and_a_successful_reply() {
+    let initial = bond_cache(|_, _| {});
+    let unpaired = bond_cache(|_, d| {
+        d.insert("Paired".into(), value(false));
+    });
+    let gone = bond_cache(|_, d| d.clear());
+    let view = removal_view(&initial);
+    let mut op = remove(&view, true).unwrap();
+    let observe = |op: &mut Operation, cache| op.observed(cache, true, true);
+    assert_eq!(observe(&mut op, &gone), Some(Feedback::Stale));
+    let Goal::Remove(removal) = &mut op.goal else {
+        panic!()
+    };
+    assert!(removal.checked());
+    assert!(!removal.checked());
+    assert_eq!(op.observed(&gone, true, false), Some(Feedback::Stale));
+    assert_eq!(op.observed(&initial, false, true), None);
+    assert_eq!(op.observed(&unpaired, false, true), None);
+    assert_eq!(observe(&mut op, &gone), None);
+    assert_eq!(op.observed(&gone, false, true), Some(Feedback::Success));
+    assert_eq!(op.observed(&initial, false, true), Some(Feedback::Stale));
 }

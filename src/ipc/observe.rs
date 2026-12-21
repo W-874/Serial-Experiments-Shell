@@ -44,6 +44,7 @@ impl Query {
                         Audio
                             | Mic
                             | Battery
+                            | PowerProfiles
                             | Brightness
                             | Network
                             | Bluetooth

@@ -81,8 +81,16 @@ pub(super) struct Bus {
     pub counts: Arc<Counts>,
 }
 
-pub(super) type Link = watch::Receiver<Option<Bus>>;
-type Supply = watch::Sender<Option<Bus>>;
+// Opening the first shared connection is an in-flight observation. Do not
+// report "unavailable" to a one-shot reader until an attempt has failed.
+#[derive(Clone)]
+pub(super) enum ConnectionState {
+    Opening,
+    Offline,
+    Online(Bus),
+}
+pub(super) type Link = watch::Receiver<ConnectionState>;
+type Supply = watch::Sender<ConnectionState>;
 
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
@@ -146,7 +154,7 @@ impl Pool {
         if let Some(driver) = slot.upgrade() {
             return driver.subscribe();
         }
-        let (tx, rx) = watch::channel(None);
+        let (tx, rx) = watch::channel(ConnectionState::Opening);
         let tx = Rc::new(tx);
         *slot = Rc::downgrade(&tx);
         let counts = self.counts.clone();
@@ -186,18 +194,24 @@ async fn drive(kind: Kind, tx: &Supply, counts: &Arc<Counts>, prompts: &Arc<Prom
         {
             let _count = Count::new(&counts.connections);
             connection.set_signal_match_mode(true);
-            tx.send_replace(Some(Bus {
+            tx.send_replace(ConnectionState::Online(Bus {
                 prompts: prompts.clone(),
                 connection,
                 counts: counts.clone(),
             }));
             let since = std::time::Instant::now();
             let _ = driver.await;
-            tx.send_replace(None);
             if since.elapsed() >= Duration::from_secs(10) {
                 delay = Backoff::default();
             }
         }
+        tx.send_if_modified(|connection| {
+            if matches!(connection, ConnectionState::Offline) {
+                return false;
+            }
+            *connection = ConnectionState::Offline;
+            true
+        });
         delay.wait(counts).await;
     }
 }

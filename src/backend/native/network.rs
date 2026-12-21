@@ -1,8 +1,11 @@
 //! NetworkManager. The bar observes connection state and the current AP.
 //! Detailed profile matching is scoped to an open view and never scans.
+mod edit;
+mod ip;
 mod profiles;
 #[cfg(test)]
 mod tests;
+mod wire;
 
 use super::{
     Bus, Request, Result, Service, Settings, Signals,
@@ -11,12 +14,12 @@ use super::{
     radio::{Call, Interfaces, Objects, Path, View, deadline, reply},
 };
 use crate::{
-    backend::{Command, Feedback, Network, NetworkSnapshot, Status, label},
+    backend::{Command, Feedback, Network, NetworkDetails, NetworkSnapshot, Status, label},
     config::Module,
 };
 use dbus::arg::{PropMap, Variant, prop_cast};
 use profiles::{Auth, Profiles, SETTINGS};
-use std::{collections::BTreeMap, time::Duration};
+use std::{cell::Cell, collections::BTreeMap, rc::Rc, time::Duration};
 use tokio::time::{Instant, timeout};
 
 const ROOT: &str = "/org/freedesktop";
@@ -31,7 +34,11 @@ fn keep(interface: &str, key: &str) -> bool {
     match interface {
         NM => matches!(
             key,
-            "State" | "NetworkingEnabled" | "WirelessEnabled" | "WirelessHardwareEnabled"
+            "State"
+                | "NetworkingEnabled"
+                | "WirelessEnabled"
+                | "WirelessHardwareEnabled"
+                | "ActiveConnections"
         ),
         DEVICE => matches!(
             key,
@@ -42,13 +49,26 @@ fn keep(interface: &str, key: &str) -> bool {
                 | "Managed"
                 | "ActiveConnection"
                 | "AvailableConnections"
+                | "Ip4Config"
+                | "Ip6Config"
         ),
         WIRELESS => matches!(key, "ActiveAccessPoint" | "AccessPoints" | "LastScan"),
         AP => matches!(
             key,
             "Ssid" | "Strength" | "Flags" | "WpaFlags" | "RsnFlags" | "Mode"
         ),
-        ACTIVE => matches!(key, "State" | "Vpn" | "Type" | "Uuid" | "Connection"),
+        ACTIVE => matches!(
+            key,
+            "State"
+                | "Vpn"
+                | "Type"
+                | "Uuid"
+                | "Connection"
+                | "Devices"
+                | "Ip4Config"
+                | "Ip6Config"
+        ),
+        SETTINGS => matches!(key, "VersionId" | "Flags" | "Unsaved"),
         _ => false,
     }
 }
@@ -70,6 +90,8 @@ struct Target {
     ssid: Vec<u8>,
     auth: Auth,
     profile: Option<Path>,
+    ambiguous: bool,
+    edit: Option<Box<edit::Edit>>,
 }
 
 #[derive(Default, PartialEq)]
@@ -183,34 +205,52 @@ fn rows(
         *entry = candidate.max(*entry);
     }
     let mut rows = Vec::new();
+    let mut saved_labels = BTreeMap::<String, usize>::new();
     for ((ssid, auth), (current, signal, path)) in best {
-        let (profile, auto_connect) = profiles.matching(ssid, auth).unzip();
-        let name = label(&String::from_utf8_lossy(ssid));
+        let selected = profiles.matching(cache, ssid, auth);
+        let mut name = label(&String::from_utf8_lossy(ssid));
+        if name.is_empty() {
+            name = "隐藏网络".into();
+        }
+        if selected.is_some() {
+            *saved_labels.entry(name.clone()).or_default() += 1;
+        }
         rows.push((
             current,
             Network {
-                name: if name.is_empty() {
-                    "隐藏网络".into()
-                } else {
-                    name
-                },
+                name,
                 signal,
                 secured: auth != Auth::Open,
-                saved: profile.is_some(),
-                auto_connect: auto_connect.unwrap_or(false),
+                saved: selected.is_some(),
+                auto_connect: selected.as_ref().is_some_and(|p| p.auto_connect),
             },
             Target {
                 ap: path.clone(),
                 ssid: ssid.clone(),
                 auth,
-                profile,
+                profile: selected.as_ref().map(|p| p.profile.clone()),
+                ambiguous: selected.as_ref().is_some_and(|p| p.ambiguous),
+                edit: selected.and_then(|p| p.edit).map(Box::new),
             },
         ));
     }
     rows.sort_by_key(|(current, network, _)| (!current, !network.saved));
-    for (current, network, id) in rows.into_iter().take(128) {
+    for (current, network, mut id) in rows.into_iter().take(128) {
+        // Even distinct raw SSIDs can become indistinguishable after UTF-8
+        // replacement or truncation. Never pick between those saved rows.
+        if network.saved && saved_labels[&network.name] > 1 {
+            id.ambiguous = true;
+            id.edit = None;
+        }
+        let index = data.networks.len();
         if current {
-            data.connected = Some(data.networks.len());
+            data.connected = Some(index);
+        }
+        if let Some(edit) = &id.edit {
+            data.network_details.editable.push(index);
+            if !current && edit.removable {
+                data.network_details.removable.push(index);
+            }
         }
         data.networks.push(network);
         targets.rows.push(id);
@@ -220,6 +260,7 @@ fn rows(
 enum Goal {
     Power(bool),
     Scan(i64),
+    Manage(Rc<Cell<bool>>),
     Activate {
         target: Target,
         uuid: Option<String>,
@@ -296,9 +337,23 @@ impl Operation {
                 };
                 (Goal::Scan(last), 20, Feedback::Scanning, Box::pin(call))
             }
+            Command::AutoConnect(i) | Command::Forget(i) if ids.powered && settings.panel => {
+                if let Some(error) = profiles_error {
+                    return Err(error);
+                }
+                let target = ids.rows.get(i).ok_or(Feedback::Stale)?;
+                let forget = matches!(request.command, Command::Forget(_));
+                if target.ambiguous || (forget && ids.current.as_ref() == Some(&target.ap)) {
+                    return Err(Feedback::Stale);
+                }
+                let change = edit::Change::new(cache, &device, target, forget)?;
+                let sent = Rc::new(Cell::new(false));
+                let call = Box::pin(change.run(bus, owner, sent.clone()));
+                (Goal::Manage(sent), 15, Feedback::Applying, call)
+            }
             Command::Connect(i) | Command::ConnectNew(i) if ids.powered && settings.panel => {
                 let target = ids.rows.get(i).ok_or(Feedback::Stale)?;
-                if ids.current.as_ref() == Some(&target.ap) {
+                if target.ambiguous || ids.current.as_ref() == Some(&target.ap) {
                     return Err(Feedback::Stale);
                 }
                 let ap = target.ap.clone();
@@ -419,6 +474,7 @@ impl Operation {
         };
         match &mut self.goal {
             Goal::Power(on) => (targets.powered == *on).then_some(Feedback::Success),
+            Goal::Manage(_) => Some(Feedback::Success),
             _ if !targets.powered => Some(Feedback::Cancelled),
             Goal::Scan(last) => cache
                 .property::<i64>(&self.device, WIRELESS, "LastScan")
@@ -538,6 +594,10 @@ pub(super) async fn run(
     let mut paths = Vec::new();
     let mut profiles = Profiles::default();
     let mut loading: Option<Call<'_, Profiles>> = None;
+    let mut refresh = false;
+    let mut source: Option<ip::Source> = None;
+    let mut details = NetworkDetails::default();
+    let mut fetching: Option<Call<'_, NetworkDetails>> = None;
     let mut action = Activation::default();
     let mut op: Option<Operation> = None;
     let mut feedback = Feedback::Idle;
@@ -545,24 +605,48 @@ pub(super) async fn run(
     loop {
         if dirty {
             let (mut targets, mut data) = overview(&cache)?;
+            let next = ip::Source::current(&cache, &targets, settings.panel);
+            if source != next {
+                source = next;
+                details = NetworkDetails::default();
+                fetching = if let Some(current) = source.clone() {
+                    Some(Box::pin(current.read(bus, owner)))
+                } else {
+                    None
+                };
+            }
+            data.network_details = details.clone();
             let wanted = available(&cache, &targets, settings.panel);
-            if wanted != paths {
+            if refresh || wanted != paths {
+                refresh = false;
                 paths = wanted;
                 profiles = Profiles::default();
                 loading = if paths.is_empty() {
                     None
                 } else {
-                    Some(Box::pin(Profiles::load(bus, owner, paths.clone())))
+                    let may_edit = !settings.read_only
+                        && targets
+                            .device
+                            .as_ref()
+                            .is_some_and(|card| edit::available(&cache, card));
+                    Some(Box::pin(Profiles::load(
+                        bus,
+                        owner,
+                        paths.clone(),
+                        may_edit,
+                    )))
                 };
             }
             rows(&cache, &mut targets, &mut data, &profiles, settings.panel);
             if action.expired() {
                 feedback = abort(&mut op, &mut action, bus, owner).await;
-            } else if action.native()
+            } else if (action.native()
                 && ((!action.started() && (loading.is_some() || profiles.error.is_some()))
                     || op
                         .as_ref()
-                        .is_some_and(|p| !p.valid(&cache, &targets, action.started())))
+                        .is_some_and(|p| !p.valid(&cache, &targets, action.started()))))
+                || (matches!(op.as_ref().map(|p| &p.goal), Some(Goal::Manage(sent)) if !sent.get())
+                    && (loading.is_some() || view.targets != targets))
             {
                 abort(&mut op, &mut action, bus, owner).await;
                 feedback = Feedback::Stale;
@@ -597,11 +681,16 @@ pub(super) async fn run(
                     paths.clear();
                     profiles = Profiles::default();
                     loading = None;
+                    source = None;
+                    fetching = None;
+                    details = NetworkDetails::default();
                     view = View::new();
                     feedback = Feedback::Idle;
                 }
+                refresh |= settings.read_only != next.read_only;
                 settings = next;
                 if action.expired() || (action.native() && (!settings.native_agent || !settings.panel || settings.read_only))
+                    || ((!settings.panel || settings.read_only) && op.as_ref().is_some_and(|p| matches!(p.goal, Goal::Manage(_))))
                     || (!settings.panel && op.as_ref().is_some_and(|p| matches!(p.goal, Goal::Scan(_)))) {
                     feedback = abort(&mut op, &mut action, bus, owner).await;
                 } else if !settings.panel && op.is_none() {
@@ -610,14 +699,29 @@ pub(super) async fn run(
             }
             event = signals.recv() => {
                 let event = event?;
-                if event.interface().as_deref() == Some(SETTINGS)
-                    && event.member().as_deref() == Some("Updated")
-                    && event.path().is_some_and(|path| paths.contains(&path.into_static()))
-                {
-                    paths.clear();
-                } else {
-                    dirty = cache.update(bus, owner, &event).await?;
+                let ip_changed = source.as_ref().is_some_and(|s| s.changed(&event));
+                if ip_changed {
+                    if event.member().as_deref() != Some("InterfacesRemoved") {
+                        source = None;
+                    }
+                    fetching = None;
+                    details = NetworkDetails::default();
                 }
+                refresh = !paths.is_empty() && match (event.interface().as_deref(), event.member().as_deref()) {
+                    (Some(NM), Some("CheckPermissions")) => event.path().as_deref() == Some(MANAGER),
+                    (Some(SETTINGS), Some("Updated" | "Removed")) => {
+                        event.path().is_some_and(|path| paths.contains(&path.into_static()))
+                    }
+                    (Some(PROPS), Some("PropertiesChanged")) => event.get1::<&str>() == Some(SETTINGS)
+                        && event.path().is_some_and(|path| paths.contains(&path.into_static())),
+                    (Some(super::bus::OBJECTS), _) => event.get1::<Path>().is_some_and(|p| paths.contains(&p)),
+                    _ => false,
+                };
+                dirty = cache.update(bus, owner, &event).await? || refresh || ip_changed;
+            }
+            result = reply(&mut fetching) => {
+                fetching = None;
+                details = result?;
             }
             result = reply(&mut loading) => {
                 loading = None;
@@ -653,9 +757,19 @@ pub(super) async fn run(
                             *active = Some(path);
                         }
                     }
+                    Ok(Some(None)) if op.as_ref().is_some_and(|p| matches!(p.goal, Goal::Manage(_))) => {
+                        refresh = loading.is_none();
+                    }
                     Ok(_) => {}
                     Err(error) => {
+                        let managing = op.as_ref().is_some_and(|p| matches!(p.goal, Goal::Manage(_)));
                         abort(&mut op, &mut action, bus, owner).await;
+                        if managing {
+                            refresh = true;
+                            if error == Feedback::Stale {
+                                cache = Objects::load(bus, owner, ROOT, keep).await?;
+                            }
+                        }
                         feedback = error;
                     }
                 }

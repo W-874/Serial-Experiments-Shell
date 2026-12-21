@@ -1,15 +1,19 @@
 //! Only inspect profiles made available to the selected Wi-Fi device.
 //! GetSettings omits secrets. Retain only the identity and display fields,
 //! and release them when the detailed view is no longer needed.
-use super::{Bus, Feedback, Interfaces, Path, Result};
+use super::{
+    Bus, Feedback, Interfaces, MANAGER, NM, Objects, Path, Result,
+    edit::{Edit, Identity, inactive, version},
+    wire::Document,
+};
 use dbus::arg::{PropMap, RefArg, Variant, prop_cast};
 use rustix::rand::{GetRandomFlags, getrandom};
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 use tokio::time::timeout;
 
 pub(super) const SETTINGS: &str = "org.freedesktop.NetworkManager.Settings.Connection";
-const WIFI: &str = "802-11-wireless";
-const SECURITY: &str = "802-11-wireless-security";
+pub(super) const WIFI: &str = "802-11-wireless";
+pub(super) const SECURITY: &str = "802-11-wireless-security";
 const PSK: u32 = 0x100;
 const EAP: u32 = 0x200;
 const SAE: u32 = 0x400;
@@ -120,19 +124,22 @@ impl Auth {
     }
 }
 
-struct Profile {
-    path: Path,
-    ssid: Vec<u8>,
-    method: Option<String>,
-    auto_connect: bool,
+pub(super) struct Profile {
+    pub path: Path,
+    pub ssid: Vec<u8>,
+    pub method: Option<String>,
+    pub auto_connect: bool,
+    pub identity: Option<Identity>,
 }
 
 impl Profile {
-    fn parse(path: Path, settings: Interfaces) -> Option<Self> {
+    pub(super) fn parse<const FULL: bool>(path: Path, doc: &Document<FULL>) -> Option<Self> {
+        let settings = &doc.data;
         let connection = settings.get("connection")?;
         let wireless = settings.get(WIFI)?;
         if prop_cast::<String>(connection, "type")? != WIFI
-            || prop_cast::<String>(wireless, "mode").is_some_and(|mode| mode != "infrastructure")
+            || (wireless.contains_key("mode")
+                && prop_cast::<String>(wireless, "mode")?.as_str() != "infrastructure")
         {
             return None;
         }
@@ -141,12 +148,40 @@ impl Profile {
             None => None,
         };
         let ssid = prop_cast::<Vec<u8>>(wireless, "ssid")?;
+        let auto_connect = if connection.contains_key("autoconnect") {
+            *prop_cast::<bool>(connection, "autoconnect")?
+        } else {
+            true
+        };
         (1..=32).contains(&ssid.len()).then(|| Self {
             path,
             ssid: ssid.clone(),
             method,
-            auto_connect: prop_cast(connection, "autoconnect") != Some(&false),
+            auto_connect,
+            identity: Identity::parse(connection, doc.supported),
         })
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Permissions {
+    system: bool,
+    own: bool,
+}
+
+impl Permissions {
+    pub(super) async fn query(bus: &Bus, owner: &str) -> Result<Self> {
+        let (values,): (HashMap<String, String>,) =
+            bus.call(owner, MANAGER, NM, "GetPermissions", ()).await?;
+        let yes = |name: &str| values.get(name).is_some_and(|result| result == "yes");
+        Ok(Self {
+            system: yes("org.freedesktop.NetworkManager.settings.modify.system"),
+            own: yes("org.freedesktop.NetworkManager.settings.modify.own"),
+        })
+    }
+
+    pub(super) fn allows(&self, id: &Identity) -> bool {
+        id.writable && if id.own { self.own } else { self.system }
     }
 }
 
@@ -154,21 +189,46 @@ impl Profile {
 pub(super) struct Profiles {
     saved: Vec<Profile>,
     pub error: Option<Feedback>,
+    permissions: Permissions,
+}
+
+pub(super) struct Selection {
+    pub profile: Path,
+    pub auto_connect: bool,
+    pub ambiguous: bool,
+    pub edit: Option<Edit>,
 }
 
 impl Profiles {
-    pub(super) async fn load(bus: &Bus, owner: &str, paths: Vec<Path>) -> Result<Self> {
+    pub(super) async fn load(
+        bus: &Bus,
+        owner: &str,
+        paths: Vec<Path>,
+        may_edit: bool,
+    ) -> Result<Self> {
         // One outstanding call, one deadline for the whole batch. A large
         // profile list must not multiply the bus timeout by its length.
         let mut out = Self::default();
+        let count = paths.len();
         let fetch = async {
             for path in paths {
-                let settings: Result<(Interfaces,)> =
+                let settings: Result<(Document<false>,)> =
                     bus.call(owner, &path, SETTINGS, "GetSettings", ()).await;
                 match settings {
-                    Ok((data,)) => out.saved.extend(Profile::parse(path, data)),
+                    Ok((doc,)) => out.saved.extend(Profile::parse(path, &doc)),
                     Err(error) => out.error = Some(error),
                 }
+            }
+            if may_edit
+                && out.error.is_none()
+                && out.saved.len() == count
+                && out.saved.iter().all(|p| p.identity.is_some())
+                && out
+                    .saved
+                    .iter()
+                    .any(|p| p.identity.as_ref().is_some_and(|id| id.writable))
+            {
+                out.permissions = Permissions::query(bus, owner).await.unwrap_or_default();
             }
         };
         if timeout(Duration::from_secs(5), fetch).await.is_err() {
@@ -177,12 +237,41 @@ impl Profiles {
         Ok(out)
     }
 
-    pub(super) fn matching(&self, ssid: &[u8], auth: Auth) -> Option<(Path, bool)> {
-        self.saved
+    pub(super) fn matching(&self, cache: &Objects, ssid: &[u8], auth: Auth) -> Option<Selection> {
+        let mut candidates = self
+            .saved
             .iter()
-            .filter(|p| p.ssid == ssid && auth.accepts(p.method.as_deref()))
-            .max_by_key(|p| p.auto_connect)
-            .map(|p| (p.path.clone(), p.auto_connect))
+            .filter(|p| p.ssid == ssid && auth.accepts(p.method.as_deref()));
+        let selected = candidates.next()?;
+        let ambiguous = candidates.next().is_some();
+        let edit = selected.identity.as_ref().and_then(|id| {
+            if ambiguous
+                || self.error.is_some()
+                || !self.permissions.allows(id)
+                || self.saved.iter().any(|other| {
+                    other.path != selected.path
+                        && (other.ssid == selected.ssid
+                            || other.identity.as_ref().is_some_and(|p| {
+                                p.id == id.id || p.uuid.eq_ignore_ascii_case(&id.uuid)
+                            }))
+                })
+            {
+                return None;
+            }
+            Some(Edit {
+                identity: id.clone(),
+                method: selected.method.clone(),
+                auto_connect: selected.auto_connect,
+                version: version(cache, &selected.path)?,
+                removable: inactive(cache, &selected.path, &id.uuid),
+            })
+        });
+        Some(Selection {
+            profile: selected.path.clone(),
+            auto_connect: !ambiguous && selected.auto_connect,
+            ambiguous,
+            edit,
+        })
     }
 }
 
@@ -194,16 +283,26 @@ mod tests {
     fn an_open_ap_cannot_reuse_a_protected_profile() {
         let auth = Auth::Protected(PSK | SAE);
         let ssid = b"same label".to_vec();
-        let profile = auth.transient(ssid.clone()).unwrap().settings;
+        let profile = Document::<false> {
+            data: auth.transient(ssid.clone()).unwrap().settings,
+            supported: true,
+        };
         let path = Path::from("/fixture/profile");
         let profiles = Profiles {
-            saved: vec![Profile::parse(path.clone(), profile).unwrap()],
-            error: None,
+            saved: vec![Profile::parse(path.clone(), &profile).unwrap()],
+            ..Default::default()
         };
-        assert_eq!(profiles.matching(&ssid, auth), Some((path, false)));
-        assert!(profiles.matching(&ssid, Auth::Open).is_none());
-        assert!(profiles.matching(&ssid, Auth::Protected(EAP)).is_none());
-        assert!(profiles.matching(b"same label\0", auth).is_none());
+        let cache = Objects::from_objects(Default::default(), super::super::keep);
+        let matched = profiles.matching(&cache, &ssid, auth).unwrap();
+        assert_eq!(matched.profile, path);
+        assert!(!matched.auto_connect && matched.edit.is_none());
+        assert!(profiles.matching(&cache, &ssid, Auth::Open).is_none());
+        assert!(
+            profiles
+                .matching(&cache, &ssid, Auth::Protected(EAP))
+                .is_none()
+        );
+        assert!(profiles.matching(&cache, b"same label\0", auth).is_none());
     }
 
     #[test]

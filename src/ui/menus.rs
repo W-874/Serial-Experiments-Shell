@@ -21,8 +21,9 @@ impl Shell {
     ) -> Option<Frame> {
         let p = self.panel.as_ref()?;
         let mut v = View::new(&self.cfg.theme, width.min(360), 1, p.focused(), hover);
-        v.back_to_controls =
-            p.root == Controls && matches!(p.location.page, Page::Main(m) if m != Controls);
+        v.back_to_controls = (p.root == Controls
+            && matches!(p.location.page, Page::Main(m) if m != Controls))
+            || (p.root == Bluetooth && p.location.page == Page::Main(Audio));
         let s = self.state();
         let h = if let Some(height) = v.services(self, p) {
             height
@@ -53,7 +54,10 @@ impl Shell {
                         58
                     }
                 }
-                Page::Main(Battery) => v.battery(s),
+                Page::Main(Battery) => {
+                    v.battery(s, self.cfg.modules.get(&PowerProfiles) != Some(&false))
+                }
+                Page::Main(PowerProfiles) => v.mock_profiles(s, 29),
                 Page::Main(Power) => v.power(self),
                 Page::Main(Nearby) => v.extension(self, p),
                 Page::Network(i) => v.network_details(s, *i),
@@ -309,7 +313,7 @@ impl View<'_> {
         }
         y + 14
     }
-    fn battery(&mut self, s: &State) -> i32 {
+    fn battery(&mut self, s: &State, profiles: bool) -> i32 {
         let n = s.battery.unwrap_or_default();
         let state = if n == 100 {
             "已充满"
@@ -327,6 +331,14 @@ impl View<'_> {
             )
             .detail(state),
         );
+        if profiles {
+            self.mock_profiles(s, 77)
+        } else {
+            58
+        }
+    }
+
+    fn mock_profiles(&mut self, s: &State, start: i32) -> i32 {
         for (i, (mode, icon)) in [
             (PowerMode::Saver, Icon::Moon),
             (PowerMode::Balanced, Icon::Sun),
@@ -336,13 +348,13 @@ impl View<'_> {
         .enumerate()
         {
             self.row_with_height(
-                77 + 42 * i as i32,
+                start + 42 * i as i32,
                 42,
                 Row::new(icon, mode.label(), Action::Device(Cmd::Profile(mode)))
                     .checked(s.mode == mode),
             );
         }
-        188
+        start + 111
     }
     fn power(&mut self, shell: &Shell) -> i32 {
         use SessionAction as S;

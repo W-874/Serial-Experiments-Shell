@@ -109,9 +109,10 @@ pub enum Provider {
     Session,
     Notifications,
     Tray,
+    Profiles,
 }
 impl Provider {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Battery,
         Self::Backlight,
         Self::Audio,
@@ -121,6 +122,7 @@ impl Provider {
         Self::Session,
         Self::Notifications,
         Self::Tray,
+        Self::Profiles,
     ];
     pub fn module(self) -> Module {
         match self {
@@ -133,6 +135,7 @@ impl Provider {
             Self::Session => Module::Power,
             Self::Notifications => Module::Notifications,
             Self::Tray => Module::Tray,
+            Self::Profiles => Module::PowerProfiles,
         }
     }
     pub fn of(module: Module) -> Option<Self> {
@@ -168,6 +171,13 @@ impl Charge {
             Self::PendingDischarge => "等待放电",
         }
     }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProfilesSnapshot {
+    pub active: Option<super::PowerMode>,
+    pub modes: Vec<super::PowerMode>,
+    pub degraded: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -209,7 +219,18 @@ pub(crate) struct AudioSnapshot {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NetworkDetails {
+    pub addresses: Vec<String>,
+    pub gateways: Vec<String>,
+    pub dns: Vec<String>,
+    /// Row numbers scoped to the current provider revision.
+    pub editable: Vec<usize>,
+    pub removable: Vec<usize>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct NetworkSnapshot {
+    pub network_details: NetworkDetails,
     pub wifi_available: bool,
     pub wifi_on: bool,
     pub networks: Vec<Network>,
@@ -344,6 +365,7 @@ pub struct TraySnapshot {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct System {
+    pub network_details: NetworkDetails,
     pub tray: TraySnapshot,
     pub notices: NotificationsSnapshot,
     pub session: SessionSnapshot,
@@ -352,6 +374,7 @@ pub struct System {
     pub external_agents: bool,
     pub agent: Option<Provider>,
     pub battery: BatterySnapshot,
+    pub profiles: ProfilesSnapshot,
     pub backlight: BacklightSnapshot,
     pub mic_volume: u8,
     pub inputs: Vec<String>,

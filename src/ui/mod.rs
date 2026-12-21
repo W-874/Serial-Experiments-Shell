@@ -30,6 +30,7 @@ pub enum Page {
     Confirm(SessionAction),
     SessionRequest(SessionAction),
     RadioPower(Module),
+    Remove(Module, usize, u64),
     Message(String),
     Share(String),
     Notice(usize),

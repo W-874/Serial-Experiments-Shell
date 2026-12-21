@@ -110,10 +110,62 @@ impl View<'_> {
                 self.slider(29, Slider::Brightness, Leading::Icon(Icon::Sun), s);
                 self.operation_note(sys, Provider::Backlight, 58)
             }
-            Page::Main(Battery) => self.live_battery(sys),
+            Page::Main(Battery) => {
+                let h = self.live_battery(sys);
+                if shell.cfg.enabled(PowerProfiles)
+                    && sys.health(Provider::Profiles).status == Status::Ready
+                {
+                    self.divider(h - 10);
+                    self.power_profiles(sys, h + 17)
+                } else {
+                    h
+                }
+            }
+            Page::Main(PowerProfiles) => self.power_profiles(sys, 29),
             Page::Main(Network | Bluetooth) => self.radios(s, sys, panel, module, kind),
             Page::Network(i) => self.live_network(s, sys, i),
-            Page::Device(i) => self.live_device(s, sys, i),
+            Page::Device(i) => self.live_device(s, sys, i, shell.cfg.enabled(Audio)),
+            Page::Remove(m, i, revision) => {
+                let current = if sys.read_only || revision != health.revision || m != module {
+                    None
+                } else if m == Network {
+                    s.networks
+                        .get(i)
+                        .filter(|n| {
+                            n.saved
+                                && s.connected != Some(i)
+                                && sys.network_details.removable.contains(&i)
+                        })
+                        .map(|n| {
+                            (
+                                &n.name,
+                                Cmd::Forget(i),
+                                "删除已保存的配置和凭据",
+                                "确认忘记网络",
+                            )
+                        })
+                } else {
+                    s.devices
+                        .get(i)
+                        .filter(|d| d.paired && !d.connected && s.bluetooth_on)
+                        .map(|d| {
+                            (
+                                &d.name,
+                                Cmd::Remove(i),
+                                "删除配对信息，使用时需要重新配对",
+                                "确认移除设备",
+                            )
+                        })
+                };
+                let Some((label, command, note, confirm)) = current else {
+                    self.back_heading("设备已变化，请重新选择");
+                    return Some(52);
+                };
+                self.back_heading(label);
+                self.message(67, note);
+                self.choice(112, Action::ConfirmDevice(command, revision), confirm, true);
+                142
+            }
             Page::RadioPower(m) => self.switch(s, sys, m, kind),
             _ => return None,
         };
@@ -133,6 +185,46 @@ impl View<'_> {
         };
         self.message(h + 11, note);
         h + 36
+    }
+
+    fn power_profiles(&mut self, sys: &System, mut y: i32) -> i32 {
+        use crate::backend::PowerMode;
+        let health = sys.health(Provider::Profiles);
+        let data = &sys.profiles;
+        for &mode in &data.modes {
+            let glyph = match mode {
+                PowerMode::Saver => Icon::Moon,
+                PowerMode::Balanced => Icon::Sun,
+                PowerMode::Performance => Icon::Bolt,
+            };
+            let row = Row::new(
+                glyph,
+                mode.label(),
+                Action::ConfirmDevice(Cmd::Profile(mode), health.revision),
+            )
+            .checked(data.active == Some(mode));
+            self.row(
+                y,
+                if sys.read_only || health.feedback.busy() {
+                    row.disabled()
+                } else {
+                    row
+                },
+            );
+            y += ROW;
+        }
+        if data.degraded || data.modes.is_empty() {
+            self.message(
+                y,
+                if data.modes.is_empty() {
+                    "系统未提供电源模式"
+                } else {
+                    "系统暂时限制性能模式"
+                },
+            );
+            y += 34;
+        }
+        self.operation_note(sys, Provider::Profiles, y - 14)
     }
 
     fn live_battery(&mut self, sys: &System) -> i32 {
@@ -393,8 +485,46 @@ impl View<'_> {
         };
         let security = if n.secured { "加密" } else { "开放" };
         self.message(67, &format!("{kind}   {security}   信号 {}%", n.signal));
+        let mut y = 101;
+        let data = &sys.network_details;
+        if connected {
+            for (label, items) in [
+                ("IP", &data.addresses),
+                ("网关", &data.gateways),
+                ("DNS", &data.dns),
+            ] {
+                for value in items {
+                    self.message(y, &format!("{label}    {value}"));
+                    y += 30;
+                }
+            }
+        }
+        if !sys.read_only && n.saved {
+            let version = sys.health(Provider::Network).revision;
+            let enabled = data.editable.contains(&i);
+            let row = Row::new(
+                Icon::Wifi,
+                "自动连接",
+                Action::ConfirmDevice(Cmd::AutoConnect(i), version),
+            )
+            .checked(n.auto_connect);
+            self.row(y + 6, if enabled { row } else { row.disabled() });
+            y += ROW;
+            if !connected && data.removable.contains(&i) {
+                self.row(
+                    y + 6,
+                    Row::new(
+                        Icon::Delete,
+                        "忘记网络",
+                        Action::Page(Page::Remove(Network, i, version)),
+                    )
+                    .danger(),
+                );
+                y += ROW;
+            }
+        }
         if connected || sys.read_only {
-            return 98;
+            return y - 3;
         }
         if !n.saved && !sys.external_agents && sys.agent != Some(Provider::Network) {
             self.message(101, "新网络需要启用认证代理");
@@ -412,17 +542,17 @@ impl View<'_> {
         } else {
             "临时连接 · 由系统代理处理认证"
         };
-        self.message(101, notice);
+        self.message(y, notice);
         self.choice(
-            146,
+            y + 45,
             Action::ConfirmDevice(cmd, sys.health(Provider::Network).revision),
             "确认连接",
             false,
         );
-        176
+        y + 75
     }
 
-    fn live_device(&mut self, s: &State, sys: &System, i: usize) -> i32 {
+    fn live_device(&mut self, s: &State, sys: &System, i: usize, route: bool) -> i32 {
         let Some(d) = s.devices.get(i) else {
             self.back_heading("设备已移除");
             return 52;
@@ -440,8 +570,34 @@ impl View<'_> {
             .map(|n| format!("{state}   电池 {n}%"))
             .unwrap_or_else(|| state.into());
         self.message(67, &detail);
+        let mut y = 112;
+        let revision = sys.health(Provider::Bluetooth).revision;
+        use crate::backend::DeviceKind;
+        if d.connected && route && matches!(d.kind, DeviceKind::Headphones | DeviceKind::Speaker) {
+            self.row(
+                y,
+                Row::new(
+                    Icon::Volume,
+                    "音频输入与输出",
+                    Action::Page(Page::Main(Audio)),
+                ),
+            );
+            y += ROW;
+        }
         if sys.read_only || d.connected && !d.paired {
-            return 98;
+            return y - 14;
+        }
+        if d.paired && !d.connected && s.bluetooth_on {
+            self.row(
+                y,
+                Row::new(
+                    Icon::Delete,
+                    "移除设备",
+                    Action::Page(Page::Remove(Bluetooth, i, revision)),
+                )
+                .danger(),
+            );
+            y += ROW;
         }
         let (cmd, label) = if d.paired {
             (
@@ -460,12 +616,7 @@ impl View<'_> {
             self.message(101, "配对需要启用认证代理");
             return 132;
         };
-        self.choice(
-            112,
-            Action::ConfirmDevice(cmd, sys.health(Provider::Bluetooth).revision),
-            label,
-            d.connected,
-        );
-        142
+        self.choice(y, Action::ConfirmDevice(cmd, revision), label, d.connected);
+        y + 30
     }
 }
