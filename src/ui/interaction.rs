@@ -36,7 +36,7 @@ pub struct Shell {
     pub nearby: Option<Session>,
     visibility_until: Option<Instant>,
     external: Option<Provider>,
-    tray_pending: Option<(usize, u64)>,
+    pub(super) tray_pick: Option<super::tray::Pick>,
     pub(crate) wake: Option<smithay_client_toolkit::reexports::calloop::ping::Ping>,
     pub(super) programs: Option<super::search::Programs>,
     pub(super) search: super::search::Search,
@@ -56,7 +56,7 @@ impl Shell {
             nearby,
             visibility_until: None,
             external: None,
-            tray_pending: None,
+            tray_pick: None,
             wake: None,
             programs: None,
             search: Default::default(),
@@ -75,16 +75,7 @@ impl Shell {
     }
     pub(crate) fn demand(&mut self, demand: Demand) {
         self.devices.demand(demand);
-        if let Some((index, revision)) = self.tray_pending.take()
-            && self.panel.as_ref().is_some_and(|p| p.section() == Tray)
-            && self
-                .state()
-                .system
-                .as_ref()
-                .is_some_and(|s| s.health(Provider::Tray).revision == revision)
-        {
-            self.command(Command::TrayMenu(index));
-        }
+        self.request_tray_menu();
     }
 
     pub(crate) fn panel_demand(&self, layout: &crate::layout::Layout, demand: &mut Demand) {
@@ -325,17 +316,10 @@ impl Shell {
     pub fn close(&mut self) {
         self.reject_approval();
         self.devices.revoke_approval();
-        self.tray_pending = None;
         self.programs = None;
         self.search = Default::default();
         self.editor_epoch = self.editor_epoch.wrapping_add(1);
-        if self.panel.as_ref().is_some_and(|p| p.section() == Tray)
-            && self
-                .state()
-                .system
-                .as_ref()
-                .is_some_and(|s| s.tray.menu.is_some())
-        {
+        if self.tray_pick.take().is_some() {
             let _ = self.devices.send(Command::TrayClose);
         }
         if let Some(ext) = &mut self.nearby {
@@ -348,14 +332,7 @@ impl Shell {
         if self.clipboard_panel() {
             self.search = Default::default();
         }
-        if self.panel.as_ref().is_some_and(|p| p.section() == Tray)
-            && self
-                .state()
-                .system
-                .as_ref()
-                .is_some_and(|s| s.tray.menu.is_some())
-        {
-            self.command(Command::TrayBack);
+        if self.tray_back() {
             return;
         }
         if let Some(ext) = &mut self.nearby {
@@ -486,36 +463,12 @@ impl Shell {
             ));
         }
     }
-    pub(crate) fn tray_item(&mut self, output: &str, index: usize, menu: bool) {
-        let Some(sys) = self.state().system.as_deref() else {
-            return;
-        };
-        let Some(item) = sys.tray.items.get(index) else {
-            return;
-        };
-        if menu || item.is_menu {
-            if self
-                .panel
-                .as_ref()
-                .is_some_and(|p| p.output == output && p.section() == Tray)
-            {
-                self.command(Command::TrayMenu(index));
-            } else {
-                let version = sys.health(Provider::Tray).revision;
-                if self.open(output, Tray, false) {
-                    self.tray_pending = Some((index, version));
-                }
-            }
-        } else {
-            self.command(Command::TrayActivate(index));
-        }
-    }
-
     pub fn activate(&mut self, output: &str, action: Action, value: Option<u8>, now: Instant) {
         match action {
             Action::Entry(module) if self.available(module) => match module {
                 Mic => self.command(Command::Mic),
                 Night => self.command(Command::Night),
+                Tray => self.tray_overflow(output),
                 _ => {
                     self.open(output, module, true);
                 }
@@ -953,14 +906,18 @@ impl Shell {
                 _ => {}
             }
         }
+        if matches!(key, Key::PageUp | Key::PageDown) && self.cycle_tray(&key) {
+            return;
+        }
         let Some(p) = &mut self.panel else {
             return;
         };
         if p.section() == Tray {
             match (key.clone(), p.focused()) {
                 (Key::Right, Some(Action::TrayItem(i))) => {
-                    let i = *i;
-                    self.command(Command::TrayMenu(i));
+                    let token = *i;
+                    let output = p.output.clone();
+                    self.tray_item(&output, token, true);
                     return;
                 }
                 (Key::Right, Some(Action::Device(Command::TraySelect(i))))

@@ -227,7 +227,6 @@ impl App {
         let mut demand = Demand {
             services: self.shell.cfg.services,
             notifications: self.shell.cfg.notifications,
-            tray_limit: self.shell.cfg.tray.max_items,
             ..Default::default()
         };
         for screen in &self.screens {
@@ -240,9 +239,14 @@ impl App {
                     }
                 }
             }
-            if self.shell.panel.as_ref().is_some_and(|p| p.output == *name) {
+            let has_panel = self.shell.panel.as_ref().is_some_and(|p| p.output == *name);
+            if has_panel || self.shell.cfg.enabled(Module::Tray) {
                 let layout = self.shell.layout(name, screen.w, &self.desktop(name));
-                self.shell.panel_demand(&layout, &mut demand);
+                demand.tray_limit = demand.tray_limit.max(layout.tray_visible);
+                if has_panel {
+                    self.shell.sync_tray(&layout);
+                    self.shell.panel_demand(&layout, &mut demand);
+                }
             }
         }
         // Only explicitly requested background services may own a bus name.
@@ -331,7 +335,12 @@ impl App {
                 let frame =
                     self.shell
                         .panel_frame(&layout, w, h, self.hover_action(&name, Role::Panel))?;
-                let rect = layout.panel_rect(p.root, w, (frame.scene.w, frame.scene.h));
+                let mut rect = layout.panel_rect(p.root, w, (frame.scene.w, frame.scene.h));
+                if p.root == Module::Tray
+                    && let Some(cell) = self.shell.tray_anchor(&layout)
+                {
+                    rect.x = (cell.cx() - rect.w / 2).clamp(0, w - rect.w);
+                }
                 Some((rect, frame))
             });
             let bounds = panel.as_ref().map(|(rect, _)| *rect);
@@ -506,7 +515,16 @@ impl App {
                         .or(self.screens.first())
                         .ok_or("no-output")?
                 };
-                if !self.shell.open(&screen.name, module, req.op == Op::Toggle) {
+                let opened = if module == Module::Tray {
+                    let layout =
+                        self.shell
+                            .layout(&screen.name, screen.w, &self.desktop(&screen.name));
+                    self.shell
+                        .open_tray(&screen.name, &layout, req.op == Op::Toggle)
+                } else {
+                    self.shell.open(&screen.name, module, req.op == Op::Toggle)
+                };
+                if !opened {
                     return Err("unavailable".into());
                 }
                 self.clear_input();
@@ -548,6 +566,7 @@ impl App {
                     "shmBytes": screen.layers().map(Surface::memory).sum::<usize>(),
                     "surfaces": screen.layers().count(),
                     "slots": screen.layers().map(Surface::slot_count).sum::<usize>(),
+                    "trayVisible": self.shell.layout(&screen.name,screen.w,&desktop).tray_visible,
                     "workspaces": desktop.workspaces.len(),
                     "activeWorkspace": active.map(|w| w.id),
                     "hasTitle": desktop.title.as_deref().is_some_and(|s| s != "Desktop"),

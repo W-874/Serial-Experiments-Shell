@@ -175,6 +175,8 @@ impl Item {
         }
         Some(Self {
             display: TrayItem {
+                token: 0,
+                has_menu: menu.is_some(),
                 title: title.unwrap_or_else(|| "应用".into()),
                 icon_name,
                 icon,

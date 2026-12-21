@@ -60,9 +60,6 @@ timeoutMs = 5000
 quiet = false
 popups = true
 
-[tray]
-maxItems = 6
-
 [services]
 volumeLimit = 100
 readOnly = false

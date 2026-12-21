@@ -48,7 +48,7 @@ pub enum Action {
     Device(Command),
     ConfirmDevice(Command, u64),
     ShowNotice(u32),
-    TrayItem(usize),
+    TrayItem(u64),
     Launch(usize, Option<usize>),
     ProgramOptions(usize),
     ProgramBack,

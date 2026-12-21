@@ -2,6 +2,8 @@
 use crate::config::{Bar, Config, Module, Module::*};
 use std::collections::BTreeSet;
 
+pub(crate) const TRAY_CELL: i32 = 28;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rect {
     pub x: i32,
@@ -75,6 +77,7 @@ pub struct Layout {
     pub height: i32,
     pub slots: Vec<Slot>,
     pub collection: Collection,
+    pub tray_visible: usize,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -86,7 +89,10 @@ pub struct Capabilities {
 }
 impl Capabilities {
     pub fn allows(&self, cfg: &Config, m: Module) -> bool {
-        cfg.enabled(m) && !self.unavailable.contains(&m) && (m != Workspaces || self.workspaces > 0)
+        cfg.enabled(m)
+            && !self.unavailable.contains(&m)
+            && (m != Workspaces || self.workspaces > 0)
+            && (m != Tray || self.tray_items > 0)
     }
 }
 
@@ -101,7 +107,7 @@ fn collect(cfg: &Config, caps: &Capabilities, visible: &[Slot]) -> Collection {
         m.collectable() && caps.allows(cfg, *m) && !c.exclude.contains(m) && seen.insert(*m)
     };
     for &m in &c.pinned {
-        if eligible(&m) {
+        if eligible(&m) && !(m == Tray && visible.iter().any(|s| s.module == Tray)) {
             result.pinned.push(m);
         }
     }
@@ -146,18 +152,30 @@ fn right_slots(
             if m == Tray {
                 let count = caps.tray_items.min(cfg.tray.max_items)
                     + usize::from(caps.tray_items > cfg.tray.max_items);
-                (28 * count as i32).max(35)
+                TRAY_CELL * count as i32
             } else {
                 width(m, true)
             }
         })
         .collect::<Vec<i32>>();
     let mut need = sizes.iter().sum::<i32>();
+    // Take only the necessary whole cells from the tray. Its last remaining
+    // cell becomes the overflow button if not all applications fit.
+    if need > limit
+        && let Some(i) = right.iter().position(|m| *m == Tray)
+    {
+        let cells = ((need - limit + TRAY_CELL - 1) / TRAY_CELL).min(sizes[i] / TRAY_CELL - 1);
+        need -= cells * TRAY_CELL;
+        sizes[i] -= cells * TRAY_CELL;
+    }
     // Shrink values before dropping entire actions. Keep connection and panel
     // navigation reachable for as long as the physical space permits.
     for (m, size) in right.iter().zip(&mut sizes) {
         if need <= limit {
             break;
+        }
+        if *m == Tray {
+            continue;
         }
         let compact = width(*m, false);
         need -= *size - compact;
@@ -238,17 +256,26 @@ impl Layout {
                 });
             }
         }
-        let mut right = right_slots(&bar, cfg, caps, total, left_limit, false);
+        let right_limit = if clock { left_limit } else { total - x };
+        let mut right = right_slots(&bar, cfg, caps, total, right_limit, false);
         let mut collection = collect(cfg, caps, &right);
         if !collection.is_empty() && bar.right.contains(&Controls) {
-            right = right_slots(&bar, cfg, caps, total, left_limit, true);
+            right = right_slots(&bar, cfg, caps, total, right_limit, true);
             collection = collect(cfg, caps, &right);
         }
+        let cells = right
+            .iter()
+            .find(|s| s.module == Tray)
+            .map_or(0, |s| (s.rect.w / TRAY_CELL) as usize);
+        let tray_visible = cells
+            .saturating_sub(usize::from(caps.tray_items > cells))
+            .min(cfg.tray.max_items);
         slots.extend(right);
         Self {
             height,
             slots,
             collection,
+            tray_visible,
         }
     }
     pub fn slot(&self, module: Module) -> Option<Rect> {
@@ -256,6 +283,11 @@ impl Layout {
             .iter()
             .find(|s| s.module == module)
             .map(|s| s.rect)
+    }
+    pub(crate) fn tray_cell(&self, index: usize) -> Option<Rect> {
+        let strip = self.slot(Tray)?;
+        let cell = index.min(self.tray_visible) as i32 * TRAY_CELL;
+        (cell < strip.w).then(|| Rect::new(strip.x + cell, strip.y, TRAY_CELL, strip.h))
     }
     pub fn panel_rect(&self, module: Module, output_width: i32, size: (i32, i32)) -> Rect {
         let w = size.0.min(output_width);
@@ -348,6 +380,48 @@ mod tests {
         c.bar.enable = false;
         assert!(measure(&c, 420).slots.is_empty());
     }
+    #[test]
+    fn tray_uses_only_the_available_cells_and_never_duplicates_visible_items() {
+        let mut config = Config::parse(
+            "[bar]\nleft=[]\ncenter=[]\nright=['tray','power']\n[modules]\ntray=true",
+        )
+        .unwrap();
+        let mut caps = Capabilities::default();
+        let at = |cfg: &Config, caps: &Capabilities, w| Layout::measure(cfg, caps, "test", w);
+        assert_eq!(at(&config, &caps, 400).slot(Tray), None);
+        caps.tray_items = 10;
+        for width in 1..=500 {
+            let layout = at(&config, &caps, width);
+            let cells = ((width - 35).max(0) / TRAY_CELL) as usize;
+            let visible = if cells >= 10 {
+                10
+            } else {
+                cells.saturating_sub(1)
+            };
+            assert_eq!(layout.tray_visible, visible, "width {width}");
+            assert_eq!(
+                layout.tray_cell(visible).is_some(),
+                (1..10).contains(&cells)
+            );
+            for i in 0..visible {
+                assert_eq!(layout.tray_cell(i).unwrap().w, TRAY_CELL);
+            }
+            if let Some(rect) = layout.slot(Tray) {
+                assert_eq!(rect.x + rect.w, width - 35);
+                assert_eq!(rect.w % TRAY_CELL, 0);
+            }
+        }
+        config.tray.max_items = 2;
+        let layout = at(&config, &caps, 800);
+        assert_eq!(layout.tray_visible, 2);
+        assert_eq!(layout.slot(Tray).unwrap().w, 3 * TRAY_CELL);
+        assert_eq!(layout.tray_cell(9), layout.tray_cell(2));
+        caps.tray_items = 3;
+        let capped = at(&config, &caps, 800);
+        assert_eq!(capped.tray_visible, 2);
+        assert_eq!(capped.tray_cell(2), layout.tray_cell(2));
+    }
+
     #[test]
     fn no_overlap_or_clock_drift() {
         for w in 1..=1920 {

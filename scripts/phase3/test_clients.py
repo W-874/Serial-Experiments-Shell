@@ -7,6 +7,8 @@ import argparse
 import json
 from pathlib import Path
 
+from PIL import Image
+
 from test_fcitx import Session, check_private, private_session_bus, until
 
 CONF = """
@@ -24,7 +26,7 @@ terminal = ["foot", "--config=/dev/null", "--title=SES-Terminal", "--"]
 """
 
 
-def exercise(s, fcitx, notify, shots):
+def exercise(s, fcitx, notify, shots, adwaita):
     private_session_bus(s)
     s.seat()
     s.nest_niri()
@@ -36,6 +38,16 @@ def exercise(s, fcitx, notify, shots):
                  XDG_CURRENT_DESKTOP="niri", LANG="C.UTF-8", LC_ALL="C.UTF-8", TMPDIR=str(s.root))
     apps = s.root / "data/applications"
     apps.mkdir(parents=True)
+    # Expose only the chosen icon directories from the local packages. Keep the user's
+    # application list, configuration, input history and session bus isolated.
+    icon_root = fcitx.parent.parent / "share/icons"
+    if icon_root.is_dir():
+        (s.root / "empty").mkdir(exist_ok=True)
+        (s.root / "empty/icons").symlink_to(icon_root, target_is_directory=True)
+    if adwaita:
+        theme = apps.parent / "icons/Adwaita"
+        theme.parent.mkdir()
+        theme.symlink_to(adwaita.resolve(strict=True), target_is_directory=True)
     (apps / "terminal.desktop").write_text("""[Desktop Entry]
 Name=Terminal Test
 Type=Application
@@ -83,13 +95,24 @@ Exec=timeout 45 cat
     peer = s.spawn(fcitx, "-D", "--disable", "all", "--enable",
                    "keyboard,wayland,dbus,classicui,notificationitem")
     s.wait(lambda st: st["services"]["tray"]["count"] == 1, "Fcitx SNI registration")
-    s.ses("open", "tray")
-    s.wait(lambda st: st["keyboardFocus"] and st["outputs"][0]["panel"], "tray panel")
-    s.key("Home", "Right")
+    if adwaita:
+        s.wait(lambda st: st["services"]["tray"]["icons"] == 1, "Fcitx named icon")
+
+        def keyboard_visible():
+            frame = s.root / "keyboard.png"
+            s.run("grim", "-g", "1344,5 16x16", str(frame))
+            with Image.open(frame) as im:
+                return sum(min(rgb[:3]) > 150 for rgb in im.get_flattened_data()) >= 10
+
+        until(keyboard_visible, message="light keyboard on the black Bar")
+        shot("tray-icon")
+    s.click(1352, 12)
+    s.wait(lambda st: st["keyboardFocus"] and st["outputs"][0]["panel"], "direct tray menu")
     s.wait(lambda st: st["services"]["tray"]["menu"]
            and st["services"]["tray"]["entries"] > 0, "Fcitx DBusMenu")
     shot("tray")
-    s.ses("close")
+    s.key("Escape")
+    s.wait(lambda st: st["panel"] is None and not st["keyboardFocus"], "direct menu closed")
     peer.terminate()
     peer.wait(timeout=5)
     s.wait(lambda st: st["services"]["tray"]["count"] == 0, "Fcitx SNI removed")
@@ -102,7 +125,8 @@ if __name__ == "__main__":
     parser.add_argument("--binary", type=Path, default=Path("target/release/ses"))
     parser.add_argument("--fcitx", type=Path, required=True)
     parser.add_argument("--notify", type=Path, required=True)
+    parser.add_argument("--adwaita", type=Path, help="Adwaita theme directory for keyboard icon checks")
     parser.add_argument("--shots", type=Path)
     args = parser.parse_args()
     with Session(args.binary) as session:
-        exercise(session, args.fcitx.resolve(strict=True), args.notify.resolve(strict=True), args.shots)
+        exercise(session, args.fcitx.resolve(strict=True), args.notify.resolve(strict=True), args.shots, args.adwaita)

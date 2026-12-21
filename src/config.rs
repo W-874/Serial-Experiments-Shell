@@ -340,7 +340,7 @@ pub struct TrayConfig {
 }
 impl Default for TrayConfig {
     fn default() -> Self {
-        Self { max_items: 6 }
+        Self { max_items: 64 }
     }
 }
 
@@ -480,8 +480,8 @@ impl Config {
         self.validate_display()?;
         self.launcher.validate()?;
         self.clipboard.validate()?;
-        if !(1..=16).contains(&self.tray.max_items) {
-            return Err("tray.maxItems must be 1..16".into());
+        if !(1..=64).contains(&self.tray.max_items) {
+            return Err("tray.maxItems must be 1..64".into());
         }
         if !(1..=200).contains(&self.notifications.history_limit)
             || !(500..=60000).contains(&self.notifications.timeout_ms)

@@ -349,6 +349,9 @@ pub struct NotificationsSnapshot {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TrayItem {
+    /// Adapter-local identity. Survives title/icon updates and row reordering.
+    pub token: u64,
+    pub has_menu: bool,
     pub title: String,
     pub icon_name: String,
     pub icon: Option<Artwork>,

@@ -348,7 +348,7 @@ impl Native {
             let settings = Settings {
                 panel,
                 tray_limit: if kind == Provider::Tray {
-                    demand.tray_limit.clamp(1, 16)
+                    demand.tray_limit.min(64)
                 } else {
                     6
                 },

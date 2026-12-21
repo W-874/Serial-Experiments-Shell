@@ -268,23 +268,44 @@ async def external(s, app, other, shots):
     await calls(app, "GetAll", reads + 1)
     await asyncio.sleep(0.1)
     await status(s, icons=0)
+    export = s.root / "tray-icon" / "tray-icon-fixture-1.png"
+    export.parent.mkdir()
+    Image.new("RGBA", (256, 256), (55, 155, 205, 255)).save(export)
+    app.change(IconName=V("s", str(export)), IconThemePath=V("s", str(export.parent)))
+    state = await status(s, icons=1)
+    assert str(export) not in str(state)
+
+    def pixel(color):
+        frame = s.root / "tray-cell.png"
+        s.run("grim", "-g", "1344,5 16x16", str(frame))
+        with Image.open(frame) as im:
+            return im.getpixel((8, 8))[:3] == color
+
+    await asyncio.to_thread(until, lambda: pixel((55, 155, 205)), message="runtime icon")
+    Image.new("RGBA", (256, 256), (188, 70, 31, 255)).save(export)
+    app.signal("NewIcon")
+    await asyncio.to_thread(until, lambda: pixel((188, 70, 31)), message="replaced runtime icon")
+    link = export.with_name("tray-icon-link.png")
+    link.symlink_to(export)
+    app.change(IconName=V("s", str(link)))
+    await status(s, icons=0)
     app.change(IconName=V("s", THEME_ICON))
     await status(s, icons=1)
     app.change(IconPixmap=V("a(iiay)", [[32, 32, bytes([240, 62, 159, 126]) * 1024]]))
     await status(s, icons=1)
-    await open_panel(s, "tray")
+    # A client without a DBusMenu keeps its own primary and context actions.
+    # Neither action creates a redundant SES panel.
     shot(s, shots, "item")
-    await keys(s, "Home", "Return")
+    x, y = 1352, 12
+    await asyncio.to_thread(s.click, x, y)
     await calls(app, "Activate", 1)
-    await open_panel(s, "tray")
-    await keys(s, "Home", "Right")
+    assert s.ses("stats")["panel"] is None
+    s.ses("open", "tray")
     await calls(app, "ContextMenu", 1)
     for button, method in ((2, "SecondaryActivate"), (4, "Scroll"), (3, "ContextMenu")):
-        await open_panel(s, "tray")
         state = await status(s, count=1)
-        panel = state["outputs"][0]["panel"]
+        assert state["panel"] is None and state["outputs"][0]["trayVisible"] == 1
         previous = app.calls[method]
-        x, y = panel["x"] + panel["width"] // 2, panel["y"] + 68
         if button == 4:
             # Sway turns both cursor press and cursor release of button4
             # into wheel events. Emit exactly one step.
@@ -328,15 +349,32 @@ async def local(s, app, other, shots):
     await rpc(app.bus, REGISTER, "s", ["org.example.DoesNotExist"], error=True)
     await rpc(peer.bus, REGISTER, "s", [peer.path])
     await rpc(peer.bus, REGISTER, "s", [peer.path])
-    other.props.update(IconName=V("s", THEME_ICON), IconPixmap=V("a(iiay)", []))
+    other.props.update(IconName=V("s", THEME_ICON), IconPixmap=V("a(iiay)", []),
+                       Menu=V("o", MENU_PATH), Title=V("s", "另一应用"))
+    other.pages[0] = [row(12, "通知")]
     await rpc(other.bus, REGISTER, "s", ["org.example.Other"], interface=FDO + "Watcher", name=FDO + "Watcher")
     await status(s, count=2, icons=1)
     items, = await rpc(app.bus, "Get", "ss", [WATCH, ITEMS], interface=PROPS)
     assert set(items.value) == {peer.bus.unique_name + peer.path, "org.example.Other" + DEFAULT}
     assert peer.calls["GetAll"] == 1
-    await open_panel(s, "tray")
+    # The first icon is visible. Only the other one may be in overflow.
+    await asyncio.to_thread(s.click, 1352, 12)
     await status(s, count=2, icons=2)
+    folded = await asyncio.to_thread(s.wait, lambda st: st["keyboardFocus"] and
+                                     (st["outputs"][0]["panel"] or {}).get("height") == 96,
+                                     "one hidden item, no duplicate visible item")
+    assert folded["outputs"][0]["trayVisible"] == 1
+    shot(s, shots, "overflow")
+    await keys(s, "Home", "Right")
+    await status(s, menu=True, entries=1, canBack=False)
+    await calls(other, "AboutToShow", 1)
+    await keys(s, "Escape")
+    await status(s, menu=False, icons=2)
     await keys(s, "Home", "Return")
+    await calls(other, "AboutToShow", 2)
+    await status(s, menu=True, entries=1)
+    # Switch from a folded app to the visible app with one click.
+    await asyncio.to_thread(s.click, 1324, 12)
     await status(s, menu=True, entries=4, canBack=False)
     await calls(peer, "AboutToShow", 1)
     shot(s, shots, "menu")
@@ -348,29 +386,55 @@ async def local(s, app, other, shots):
     await status(s, entries=5)
     peer.update(16, "visible", V("b", False))
     await status(s, entries=4)
-    await keys(s, "Home", "Tab", "Return")
+    await keys(s, "Home", "Right")
     await status(s, entries=1, canBack=True)
     shot(s, shots, "submenu")
     await keys(s, "Left")
     await status(s, entries=4, canBack=False)
-    await keys(s, "Home", "Tab", "Tab", "Return")
+    await keys(s, "Home", "Tab", "Return")
     await calls(peer, "Event", 1)
     assert peer.events == [12]
     reads = peer.calls["GetLayout"]
     peer.update(12, "toggle-state", V("i", 0))
     await calls(peer, "GetLayout", reads + 1)
     await status(s, menu=True, entries=4, feedback="success")
-    await keys(s, "Home", "Tab", "Return")
+    await keys(s, "Home", "Return")
     await status(s, canBack=True, entries=1)
     await keys(s, "Home", "Tab", "Return")
     await calls(peer, "Event", 2)
     assert peer.events == [12, 21]
     await status(s, menu=False)
-    await open_panel(s, "tray")
-    await keys(s, "Home", "Right")
+    await asyncio.to_thread(s.wait, lambda st: st["panel"] is None, "leaf closes direct menu")
+    await asyncio.to_thread(s.click, 1324, 12, 3)
     await status(s, entries=4)
-    s.ses("close")
+    await keys(s, "Escape")
+    await asyncio.to_thread(s.wait, lambda st: st["panel"] is None, "no parent for inline menu")
     await status(s, menu=False, entries=0, icons=1)
+
+    # With enough space both apps own one direct bar cell. In-flight DBusMenu
+    # fetches must not bring the old application back after switching.
+    await asyncio.to_thread(s.change, CONFIG.replace("maxItems=1", "maxItems=64"))
+    state = await status(s, icons=2)
+    assert state["outputs"][0]["trayVisible"] == 2
+    peer.hold = "GetLayout"
+    await asyncio.to_thread(s.click, 1324, 12)
+    await asyncio.to_thread(until, lambda: bool(peer.held), message="delayed first direct menu")
+    await asyncio.to_thread(s.click, 1352, 12)
+    await status(s, entries=1, menu=True)
+    peer.flush()
+    await asyncio.sleep(0.12)
+    await status(s, entries=1, menu=True)
+    await asyncio.to_thread(s.click, 1352, 12)
+    await asyncio.to_thread(s.wait, lambda st: st["panel"] is None, "same app closes")
+    await open_panel(s, "tray")
+    await status(s, menu=True, entries=4)
+    await keys(s, "Page_Down")
+    await status(s, menu=True, entries=1)
+    await keys(s, "Page_Up")
+    await status(s, menu=True, entries=4)
+    await keys(s, "Left")
+    await asyncio.to_thread(s.wait, lambda st: st["panel"] is None, "keyboard direct menu closed")
+    await status(s, menu=False, entries=0, icons=2)
     reads = peer.calls["GetLayout"]
     peer.layout()
     await asyncio.sleep(0.15)

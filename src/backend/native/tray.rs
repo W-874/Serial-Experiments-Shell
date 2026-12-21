@@ -65,6 +65,7 @@ struct Address {
 
 #[derive(Clone, PartialEq, Eq)]
 struct Target {
+    token: u64,
     item: Address,
     menu: Option<String>,
     is_menu: bool,
@@ -97,6 +98,7 @@ struct Item {
     after: Option<Instant>,
     changed: bool,
     named: Option<Artwork>,
+    reload_export: bool,
     retry: Option<Instant>,
 }
 
@@ -118,6 +120,7 @@ impl Item {
             after: None,
             changed: false,
             named: None,
+            reload_export: false,
             retry: None,
         }
     }
@@ -154,7 +157,12 @@ impl Item {
         {
             self.named = None;
             self.retry = None;
+        } else if self.reload_export && data.display.icon_name.starts_with('/') {
+            // A client may replace a runtime PNG in place. Keep the previous
+            // image visible until the rate-limited refresh has resolved it.
+            self.retry = None;
         }
+        self.reload_export = false;
         // Identical icon bytes should not force damage on every title update.
         if let Some(old) = self
             .data
@@ -165,6 +173,15 @@ impl Item {
         {
             *icon = old.clone();
         }
+        data.display.token = self
+            .data
+            .as_ref()
+            .filter(|old| {
+                old.menu == data.menu
+                    && self.endpoint.api == api
+                    && old.display.is_menu == data.display.is_menu
+            })
+            .map_or_else(revision, |old| old.display.token);
         self.data = Some(data);
         self.endpoint.api = api;
     }
@@ -267,6 +284,9 @@ impl Tray {
         {
             return;
         }
+        if matches!(&*member, "NewIcon" | "NewAttentionIcon") {
+            item.reload_export = true;
+        }
         if member == "NewMenu"
             && self
                 .menu
@@ -288,6 +308,7 @@ impl Tray {
     fn resolved(&mut self, result: Resolved) {
         if let Some(item) = self.items.get_mut(&result.key)
             && item.endpoint == result.endpoint
+            && item.retry.is_some()
             && let Some(data) = &item.data
             && data.display.icon.is_none()
             && data.display.icon_name == result.name
@@ -313,7 +334,7 @@ impl Tray {
                 display.icon = item.named.clone();
                 // At most one filesystem job and no polling timer. A miss
                 // can be retried on the next update after its short TTL.
-                if display.icon.is_none()
+                if (display.icon.is_none() || item.retry.is_none())
                     && self.icons.is_empty()
                     && item.retry.is_none_or(|at| at <= Instant::now())
                 {
@@ -334,6 +355,7 @@ impl Tray {
             }
             data.items.push(display);
             targets.rows.push(Target {
+                token: content.display.token,
                 item: item.endpoint.clone(),
                 menu: content.menu.clone(),
                 is_menu: content.display.is_menu,
@@ -376,7 +398,11 @@ impl Tray {
             self.menu = None;
             return Ok(Feedback::Idle);
         }
-        if request.revision != self.view.revision {
+        // A menu refresh can race a click on another icon. Only the row
+        // actions are positional. Bar actions carry a unique app token.
+        if matches!(request.command, Command::TraySelect(_) | Command::TrayBack)
+            && request.revision != self.view.revision
+        {
             return Err(Feedback::Stale);
         }
         match request.command {
@@ -400,15 +426,16 @@ impl Tray {
                     }
                 }
             }
-            Command::TrayActivate(i)
-            | Command::TraySecondary(i)
-            | Command::TrayMenu(i)
-            | Command::TrayScroll(i, _) => {
+            Command::TrayActivate(token)
+            | Command::TraySecondary(token)
+            | Command::TrayMenu(token)
+            | Command::TrayScroll(token, _) => {
                 let target = self
                     .view
                     .targets
                     .rows
-                    .get(i)
+                    .iter()
+                    .find(|row| row.token == token)
                     .cloned()
                     .ok_or(Feedback::Stale)?;
                 let (method, delta) = match request.command {

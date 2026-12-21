@@ -8,23 +8,22 @@ tray = true
 
 [bar]
 right = ["tray", "network", "audio"]
-
-[tray]
-maxItems = 6
 ```
 
-`maxItems` 范围为 1 到 16，默认 6。空间不足时可从展开入口查看列表，也可直接运行 `ses open tray`。只读模式、模拟模式和禁用模块均不会申请托盘服务名。
+每个输出根据 Bar 剩余空间独立排列图标。没有项目时不占位。能放下时，每个应用都直接显示在 Bar 上。只有放不下时才出现箭头，“更多应用”里只列出折叠项。要提前限制数量，可以显式设置 `[tray]` 下的 `maxItems`，取值 1 到 64，默认 64，与服务容量一致。只读模式、模拟模式和禁用模块均不会申请托盘服务名。
+
+`ses open tray` 优先打开当前输出的折叠列表。没有折叠项时直接展开第一个可用的应用菜单。如果所有应用都没有导出菜单，就向第一个应用请求上下文菜单。可通过 `ses stats` 对照每个输出的 `trayVisible` 与 `services.tray.count`。
 
 ## 操作
 
 | 输入 | 效果 |
 | --- | --- |
-| 左键或 Enter | 激活应用。声明为菜单的项目直接打开菜单 |
-| 中键 | 请求应用的次要操作 |
-| 右键、列表右侧箭头或键盘右键 | 展开应用菜单。没有导出菜单时请求应用自行显示上下文菜单 |
-| 图标上滚动滚轮 | 把垂直滚动请求发送给应用 |
-| Tab、Enter | 选择并执行菜单项。不可用项和分隔线跳过 |
-| 键盘左键或菜单顶部的返回入口 | 返回上一级 |
+| 左键或右键点图标 | 直接展开该应用的菜单。点同一图标关闭，点另一图标切换 |
+| 没有导出菜单时 | 左键激活应用，右键请求应用自行弹出上下文菜单。声明为纯菜单的应用两键均请求上下文菜单 |
+| 中键、滚轮 | 分别请求次要操作与垂直滚动 |
+| Tab、Enter、方向右键 | 选择、执行或进入子菜单。不可用项和分隔线跳过 |
+| Page Up、Page Down | 在 Bar 上可见且导出菜单的应用之间切换 |
+| Esc、方向左键 | 返回上一级。直接打开的根菜单会关闭，折叠项的根菜单会返回“更多应用” |
 
 Wayland 不提供全局光标坐标。向应用发送 `Activate`、`SecondaryActivate` 和 `ContextMenu` 时使用坐标 `(0, 0)`，应用自行弹出的菜单位置由应用和合成器决定。
 
@@ -43,7 +42,8 @@ SES 在会话总线上先查找 [KDE Watcher](https://github.com/KDE/kstatusnoti
 - 缺少位图时，在后台按名称查找 [XDG 图标主题](https://specifications.freedesktop.org/icon-theme/latest/)。优先读取 GTK 4 / 3 的 `gtk-icon-theme-name`，未设置时从 Adwaita 开始。依次检查继承的主题、hicolor 和无主题图标，支持 `index.theme` 的普通及缩放目录、无索引的常用目录、`~/.icons`、XDG 的 `icons` 与 `pixmaps`。应用与图标共享最多 64 个 XDG 根目录。
 - 本地图标文件上限 1 MiB，位图边长上限 2048 像素。PNG 与 SVG 可按名称查找。SVG 在目标尺寸直接栅格化，限制节点数及嵌套深度，不解析外部文件、字体、内嵌图像或压缩 SVG。找不到时显示标题首字符。
 - 托盘不采用应用提供的任意目录或绝对路径。仅另行允许 `$XDG_RUNTIME_DIR/tray-icon/tray-icon-*.png`，要求当前用户拥有的普通文件、单一硬链接、无符号链接、组和其他用户不可写，边长最多 512 像素。所有查找都不访问网络。
-- 托盘同时最多进行一次本地图标查找。折叠时只为 Bar 限额内的项目查找名称。缓存不持有像素的强引用，查询失败后 15 秒内不重复查找。
+- 文件名以 `-symbolic` 结尾的单色图标按前景色显示，普通图标保留原色。应用在原路径更新运行时 PNG 并发出 `NewIcon` 或 `NewAttentionIcon` 后会重新读取。
+- 托盘同时最多进行一次本地图标查找。平时只为各输出可见的项目查找名称，展开折叠列表时按需补齐。缓存不持有像素的强引用，普通名称查询失败后 15 秒内不重复查找。
 
 ## 隔离验证
 
@@ -56,4 +56,4 @@ nix develop .#test -c cargo build --locked --bin ses --example test-seat
 nix develop .#test -c python3 scripts/phase3/test_tray.py --binary target/debug/ses --shots renders/m3/tray
 ```
 
-实机仍需确认目标应用是否导出菜单，应用自行显示的窗口能否获得焦点，以及本地安装的图标格式是否受支持。传统 XEmbed 托盘需要独立的转换服务。
+[真实 Fcitx5 的直接下拉菜单](../screenshots/native/client-tray.png)与[仅含隐藏项的折叠列表](../screenshots/native/private-tray-overflow.png)均来自隔离桌面。应用自行显示的窗口能否获得焦点取决于合成器。传统 XEmbed 托盘需要独立的转换服务。

@@ -155,7 +155,12 @@ impl Shell {
             if m == Tray
                 && let Some(sys) = s.system.as_deref()
             {
-                v.tray_bar(sys, r, self.cfg.tray.max_items);
+                let selected = if active == Some(Tray) {
+                    self.tray_anchor(layout)
+                } else {
+                    None
+                };
+                v.tray_bar(sys, layout, selected);
                 continue;
             }
             if m == Title {

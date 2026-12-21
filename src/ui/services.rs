@@ -12,7 +12,12 @@ use crate::{
 };
 
 impl View<'_> {
-    pub(super) fn services(&mut self, shell: &Shell, panel: &Panel) -> Option<i32> {
+    pub(super) fn services(
+        &mut self,
+        shell: &Shell,
+        panel: &Panel,
+        layout: &crate::layout::Layout,
+    ) -> Option<i32> {
         if let Some(a) = shell.approval() {
             self.back_to_controls = false;
             self.heading(a.target, None, None);
@@ -108,7 +113,7 @@ impl View<'_> {
                 );
                 58
             }
-            Page::Main(Tray) => self.tray(sys),
+            Page::Main(Tray) => self.tray(sys, shell, layout),
             Page::Main(Audio) => self.live_audio(s, sys, shell.cfg.enabled(Mic)),
             Page::Main(Mic) => {
                 let end = self.live_inputs(s, sys, 29);

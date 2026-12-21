@@ -25,7 +25,7 @@ impl Shell {
             && matches!(p.location.page, Page::Main(m) if m != Controls))
             || (p.root == Bluetooth && p.location.page == Page::Main(Audio));
         let s = self.state();
-        let h = if let Some(height) = v.services(self, p) {
+        let h = if let Some(height) = v.services(self, p, layout) {
             height
         } else {
             match &p.location.page {
