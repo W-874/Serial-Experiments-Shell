@@ -1,5 +1,7 @@
 # Phase 1 性能测量
 
+本文保留第一阶段的版本和结果。后续进展见[X280 已保留数据和当前暂停范围](phase2/PERFORMANCE.md)。
+
 [单轮明细](performance/RESULTS.md) · [原始记录](performance/raw) · [按字体族启动](performance/startup.jsonl) · [按文件路径启动](performance/startup-direct.jsonl) · [字体解析](performance/font-cost.jsonl) · [测量脚本](../scripts/bench.py) · [核验与制表](../scripts/report.py)
 
 ## 结果

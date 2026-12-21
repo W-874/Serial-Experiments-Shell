@@ -6,9 +6,9 @@
 
 [DESIGN.md 0.2](../DESIGN.md)、[SES-04.pdf](../assets/SES-04.pdf)、附录六张 PNG、[原始配置](../example.toml)和 [fixtures](../fixtures) 由项目提供，保留在初始交接提交 `8ae58ab`。尚无单独确认的再发行授权。使用方式如下。
 
-- 原稿只用于视觉对照。应用没有读取原图、壁纸或 PDF。离屏截图的桌面区域填充单色，以便观察面板边界。播放区域只使用用户声明的 PNG 或系统图标字体中的专辑符号，没有自带封面。
+- 原稿只用于视觉对照。应用不读取原稿中的图片或 PDF。离屏截图的桌面区域填充单色。运行时可使用自己声明的背景和本地封面，播放器也可提供本地图片。安装包不带字体、壁纸、封面和图标素材。
 - 离线扩展从配置声明的文件读取快照。[示例 TOML](../examples/nearby.toml) 指向 `nearby.json`，测试核对 `action.json`。原始 TOML 用于兼容性测试和精简布局的条目顺序。测试用输入没有编进发布程序。
-- [截图](screenshots) 均由 SES 渲染或从一次性测试合成器抓取，无手工覆盖或拼贴参考图。版面对照页的拼版由 `ses render review` 完成。
+- [截图](screenshots)均由 SES 渲染或从一次性测试合成器抓取，无手工覆盖或拼贴参考图。版面对照页由 `ses render review` 拼版。[日用截图](phase2/VALIDATION.md)标注了真实服务、合成数据及来自外部程序的终端装饰和输入法候选窗。
 
 ## 参考项目
 
@@ -20,7 +20,7 @@
 | [quickshell/Services/DMSNetworkService.qml](https://github.com/duxlabs-dev/dux-shell/blob/e8b7204a3f3feca8d4838b1b31e37f91d40c79ce/quickshell/Services/DMSNetworkService.qml) | 将凭据请求限制在对应页面的生命周期。模拟页只存输入字符数，退出就清空 |
 | [quickshell/Services/BluetoothService.qml](https://github.com/duxlabs-dev/dux-shell/blob/e8b7204a3f3feca8d4838b1b31e37f91d40c79ce/quickshell/Services/BluetoothService.qml) | 区分配对、连接与信任，关闭适配器时拒绝过期操作 |
 | [quickshell/Services/AudioService.qml](https://github.com/duxlabs-dev/dux-shell/blob/e8b7204a3f3feca8d4838b1b31e37f91d40c79ce/quickshell/Services/AudioService.qml) | 总音量、应用流、默认输出分开管理，耳机失联时回到内置扬声器 |
-| [core/go.mod](https://github.com/duxlabs-dev/dux-shell/blob/e8b7204a3f3feca8d4838b1b31e37f91d40c79ce/core/go.mod) | 了解真实后端依赖范围。真实服务保留到 M2 |
+| [core/go.mod](https://github.com/duxlabs-dev/dux-shell/blob/e8b7204a3f3feca8d4838b1b31e37f91d40c79ce/core/go.mod) | 了解后端依赖范围。原生服务的实现选择见[架构](phase2/ARCHITECTURE.md) |
 
 ## 原生栈与协议
 
@@ -34,6 +34,10 @@
 | [cosmic-text 0.19.0](https://docs.rs/cosmic-text/0.19.0/cosmic_text/) · MIT 或 Apache-2.0 | 字体选择、整形和掩膜。复用其公开的 fontdb 和 Swash 接口 |
 | [libxkbcommon 1.13.2](https://github.com/xkbcommon/libxkbcommon/blob/xkbcommon-1.13.2/LICENSE) | 动态链接的键盘映射库。上游按文件列出 MIT、HPND 等授权和历史声明 |
 | [niri 26.04 IPC](https://docs.rs/niri-ipc/26.4.0/niri_ipc/) | 依照公开的 [请求](https://docs.rs/niri-ipc/26.4.0/niri_ipc/enum.Request.html)和[事件](https://docs.rs/niri-ipc/26.4.0/niri_ipc/enum.Event.html)格式，在 [compositor.rs](../src/backend/compositor.rs) 用 serde 解析标题和工作区的必要字段。事件流与工作区动作分别建连接 |
+
+M2 与 M3 的运行时代码还使用 [dbus-rs 和 dbus-tokio](https://github.com/diwic/dbus-rs)、[Tokio](https://github.com/tokio-rs/tokio)、[libpulse-binding](https://github.com/jnqnfe/pulse-binding-rust)、[zune-jpeg](https://github.com/etemesi254/zune-image) 和 [zeroize](https://github.com/RustCrypto/utils)。锁定版本及各 Rust 包声明的条款见[清单](DEPENDENCIES.md)。打包时动态链接 libdbus、libpulse 与 libxkbcommon，系统库与分发材料另行核查。
+
+具体接口和实现约束见[服务与代理](phase2/ARCHITECTURE.md)、[通知](phase3/NOTIFICATIONS.md)、[托盘](phase3/TRAY.md)、[桌面项](phase3/LAUNCHER.md)、[数据控制](phase3/CLIPBOARD.md)及[会话管理](phase3/SESSION.md)。行为测试用的 Sway、niri、mpv、PulseAudio、Fcitx5、libnotify 和临时总线均独立于 SES 运行包。
 
 早期验证链接过 `niri-ipc 26.4.0`。该包[继承](https://github.com/niri-wm/niri/blob/v26.04/niri-ipc/Cargo.toml)上游 [GPL-3.0-or-later 声明](https://github.com/niri-wm/niri/blob/v26.04/Cargo.toml)。考虑到 [GPLv3 第 7 和第 10 节](https://github.com/niri-wm/niri/blob/v26.04/LICENSE)与本项目尚待确认的附加条款，交付版删除了该链接依赖，保留由合成器实现的 Unix socket 协议。适配器可以跳过新增字段与无关事件，协议发生不兼容变化时仍需更新测试。没有对未来许可证作兼容性承诺。
 

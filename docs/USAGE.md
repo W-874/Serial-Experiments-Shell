@@ -1,51 +1,79 @@
 # 使用与配置
 
-## 在已有桌面上试用
+## 选择启动方式
 
-只想看效果时可直接执行 `nix run . -- render all --out renders`。要和已有顶栏并用，可在仓库根目录构建后运行以下命令。
+在仓库根目录执行 `nix build`。下文的 `ses` 可换成 `./result/bin/ses` 或 `target/release/ses`。同一 Wayland 显示只运行一个实例。命令行与守护进程使用同一个登录环境，保留原有 `XDG_RUNTIME_DIR` 和合成器套接字。
 
-```sh
-./result/bin/ses daemon --mock --config examples/standalone.toml
-```
+| 场景 | 前台命令 |
+|---|---|
+| 保留 DMS，仅在需要时显示真实只读面板 | `ses daemon --read-only --config examples/standalone.toml` |
+| 保留 DMS，独立面板可控制真实硬件 | `ses daemon --config examples/standalone.toml` |
+| 仅使用 MPRIS 播放器 | `ses daemon --config examples/media.toml` |
+| 使用默认布局和 XDG 配置 | `ses daemon` |
+| 独立会话，含壁纸、OSD、通知、托盘、剪贴板历史 | `ses daemon --config examples/daily.toml` |
+| 使用第一阶段的固定演示数据 | `ses daemon --mock --fixed-time --config examples/full.toml` |
 
-然后在同一会话的另一个终端执行 `./result/bin/ses toggle audio`。也可以把这条命令交给已有工具的点击动作。没有内置 Bar 时，面板从输出顶部展开，不建立 niri 事件订阅。预览完成后用前台终端的 Ctrl+C 停止该测试实例。不要在真实会话里手动覆盖 `XDG_RUNTIME_DIR` 或 `NIRI_SOCKET`。
+[standalone.toml](../examples/standalone.toml) 关闭顶栏、启动器和通知接收，空闲时无图层。另开终端运行 `ses open battery` 或 `ses toggle audio`。面板从屏幕顶部展开，打开时获得键盘焦点，关闭后交还焦点。若需要备用启动器，可以从该示例移除 `launcher = false`，或在[声明式设置](phase3/NIX.md)中启用它。只读模式允许搜索，拒绝启动程序。
 
-## 命令
+[日用配置](../examples/daily.toml)显式开启多个后台角色。运行前确认当前桌面是否已提供这些功能。需要保留已有剪贴板管理器时设 `modules.clipboard = false`，通知、托盘、OSD 和壁纸也能分别关闭。日用示例保留现有凭据代理。若原来的锁屏依赖另一套 Shell，先确保独立的[可信锁屏器](phase3/SESSION.md)可用。
 
-下表把已安装的程序简写为 `ses`，在仓库根目录可换为 `./result/bin/ses` 或 `target/release/ses`。执行 `ses --help` 可查看全部离屏场景。
+## 命令与调试
 
 | 命令 | 行为 |
 |---|---|
-| `ses daemon [--config PATH] [--mock] [--fixed-time] [--no-icons]` | 前台运行。默认读取当地时间并按需连接 niri。所有硬件与会话服务均为模拟。`--mock` 也模拟合成器数据，不连接 niri，但仍需 Wayland。`--fixed-time` 固定日期和进度，操作超时仍按单调时钟计算 |
-| `ses open PANEL [--output NAME]` | 打开面板，同一输出上的相同面板保持打开 |
-| `ses toggle PANEL [--output NAME]` | 打开、切换或收起。默认优先使用已订阅 niri 的聚焦输出，其次使用首个已知输出 |
-| `ses close` | 关闭当前面板，取消未确认的离线动作 |
-| `ses reload` | 让已运行的进程重新读取原路径，失败时报告错误 |
-| `ses check-config [--config PATH]` | 独立检查 TOML、字段、色彩对比、布局冲突，以及已启用的本地快照与封面。不连接桌面。字体在创建渲染器时才加载 |
-| `ses stats` | 输出 JSON，含输出名与尺寸、缩放、帧数、计时器、缓冲和 niri 连接状态。省略窗口标题、设备名和输入内容 |
-| `ses render SCENE --out PATH` | 无 Wayland 亦可用。单一场景输出 PNG。`all` 和 `review` 写到目录。指定同名路径会覆盖已有输出 |
+| `ses daemon [--config PATH] [--mock] [--read-only] [--fixed-time] [--no-icons]` | 默认连接真实服务。`--read-only` 是强制只读，重载不能撤销。`--mock` 使用模拟设备、合成器数据与动作，仍需要 Wayland。`--fixed-time` 用于演示。`--no-icons` 使用标签回退 |
+| `ses open PANEL [--output NAME]` | 打开面板，已在同一输出打开时保持当前页面 |
+| `ses toggle PANEL [--output NAME]` | 打开、切换或收起。未指定输出时先找已订阅 niri 的焦点输出，再用首个已知输出 |
+| `ses close` | 收起当前面板，取消未提交的确认。已发出的系统请求可能继续完成 |
+| `ses get TOPIC --json` | 读取一份脱敏状态。没有可见入口时也可按需订阅后取值 |
+| `ses subscribe TOPIC` | 以每行一个 JSON 对象输出初值和变化。已建立的连接断开后自动重连。按 Ctrl+C 停止该客户端 |
+| `ses key ACTION` | 只接受[指定的音频、背光与媒体键](phase3/DISPLAY.md#硬件键)，超时不重放 |
+| `ses reload` | 校验并重载当前配置。失败时报告错误，原配置继续生效 |
+| `ses check-config [--config PATH]` | 校验 TOML、颜色对比、布局冲突及启用的本地快照与封面。字体在创建渲染器时加载，壁纸加载失败用底色 |
+| `ses stats` | 输出 JSON，含显示几何、焦点、图层、帧、缓冲、计时器、服务状态。省略窗口与曲目标题、设备名称、凭据、查询文本和通知正文 |
+| `ses quit` | 退出当前显示上的 SES，释放控制套接字和服务。由用户服务托管时也可运行 `systemctl --user stop ses.service` |
+| `ses render SCENE --out PATH` | 离屏渲染，单场景写 PNG，`all` 和 `review` 写目录。已有同名文件会被覆盖。场景见 `ses --help` |
 
-`PANEL` 可用 `hub`（也接受 `clock`）、`network`、`bluetooth`、`audio`、`brightness`、`battery`、`control-center`、`power`、`nearby`。IPC 结果中时钟面板使用稳定 ID `clock`。没有任意执行命令、真实分享或关机的 IPC。
+- 面板名有 `hub`（`clock`）、`media`、`calendar`、`notifications`、`launcher`、`tray`、`clipboard`、`network`、`bluetooth`、`audio`、`microphone`、`brightness`、`battery`、`power-profiles`、`control-center`、`session`（`power`）、`lock`、`nearby`。IPC 结果分别用 `clock` 和 `power` 表示信息中心与会话菜单。
+- 状态主题有 `audio`、`microphone`、`battery`、`brightness`、`power-profiles`、`network`、`bluetooth`、`media`、`notifications`、`tray`、`session`。`get` 和 `subscribe` 默认输出 JSON，也接受 `--json`。没有通用执行程序、读取剪贴板内容或直接关机的 IPC 指令。
+- 状态为 `ready` 时使用对应的设备值。未启用、正在加载、设备不受支持、服务不可用和失败分别为 `disabled`、`loading`、`unsupported`、`unavailable`、`error`。面板被打开只表示请求已受理，尚未就绪的服务会在面板内提示。
+- 成功退出码为 0，失败为 1。常见错误有 `disabled`、`unavailable`、`no-output`、`output-unavailable`、`invalid-panel`、`invalid-topic`。启动第二个实例会报 `SES already running on this display`。不要直接删除活动进程的套接字。
 
-成功退出码为 0，失败为 1。错误诊断写入标准错误。常见错误包括 `disabled`（未启用）、`unavailable`（缺少对应能力）、`no-output`、`output-unavailable` 和 `invalid-panel`。启动第二个实例会报 `SES already running on this display`。连接失败时先核对客户端和守护进程是否处于同一个 Wayland 会话。
+## 面板操作
 
-## 操作
+点击另一入口一次切换。重复点击、点击外部或在主页按 Esc 收起。二级页 Esc 返回上层。普通菜单可用 Tab、Shift+Tab、方向键、Home、End、Enter 和空格。长列表可滚轮和翻页。悬停查看短标签与截断内容。主面板同时只在一个输出上打开。
 
 | 位置 | 操作 |
 |---|---|
-| 工作区 | 点击切换。当前工作区色块顶满 Bar。出现大量工作区时保留活动项。非活动工作区悬停显示名称 |
-| 时间 | 打开信息中心。播放进度只在可见、播放中且未固定时间时按秒更新。点击进度条可定位，左右按钮切换曲目 |
-| 月历 | 点击左右箭头或按左右方向键换月，点击年月回到本月。焦点在进度条时左右键改为调整进度 |
-| 通知 | 点击读详情，Delete 移除焦点通知，月亮切换勿扰，垃圾桶清空。多于可见条目时在列表内滚动。无媒体时通知上移 |
-| Wi‑Fi | 左键直接打开，右键切换模拟无线电。列表标题也可关闭无线电。刷新按钮再次点击取消。已连接项打开详情，已保存项可直接连接，右键查看保存的连接。未保存的加密网络只检查模拟输入长度，至少 8 个字符，请勿输入真实密码 |
-| 蓝牙 | 右键切换模拟适配器。已配对设备可连接、断开、切换信任或移除。未配对设备进入数字确认。耳机断开后音频回到内置扬声器 |
-| 音量和亮度 | 顶栏滚轮每步 2%，音量中键静音。面板内点击或拖动段条，也可以滚轮或左右键调节。应用流和总音量分开保存。亮度模拟一个内屏，夜间色温仅有开关 |
-| 电池 | 查看当前状态，切换三种模拟模式。没有电池的样本隐藏入口 |
-| 控制中心 | 自动收纳在上，固定操作在下。点击收纳项可进入二级页。点击滑块前的图标打开对应完整面板。显示与键盘提示由合成器管理 |
-| 会话 | 锁定和睡眠只给模拟提示，注销、重启、关机先确认。没有执行系统动作的后端 |
-| 附近分享 | 开关模拟十分钟可见性，选择设备后可取消或确认。5 秒无回应恢复列表和键盘焦点。只读本地快照，没有网络发现或文件传输 |
+| 工作区 | 点击切换，悬停非活动工作区看名称。只读模式不切换工作区 |
+| 时钟与播放器 | 打开信息中心。多播放器时点击标题切换来源。点击进度条定位，焦点在进度条时用左右键调整。支持的操作取决于当前播放器 |
+| 月历 | 左右箭头换月，点击年月回到本月 |
+| 网络 | 点击查看 Wi-Fi 列表，详情中确认连接。当前项显示可用的地址、网关、DNS。部分已保存网络支持切换自动连接，非活动项可二次确认忘记。右键顶栏图标可进入无线开关确认。右键已保存网络进入详情，刷新可取消 |
+| 蓝牙 | 按需扫描。设备详情里配对、连接、断开，已配对设备可单独确认信任或取消信任。右键顶栏图标可进入蓝牙开关确认。只允许移除已断开的配对。已连接耳机或音箱可以进入音频页选择路由 |
+| 音频与亮度 | 顶栏滚轮每步 2 个百分点，音量中键静音。段条可拖动、点击或用左右键。音频支持选择默认输入、输出和单独调整应用音量。麦克风入口控制静音 |
+| 电池 | 查看系统汇总电量、充放电、外部电源、剩余时间和健康度。启用 `power-profiles` 后按系统能力显示电源模式，也可单独打开 |
+| 控制中心 | 显示收纳项和固定操作。点击滑块前的图标进入完整面板。显示器排列和键盘布局由合成器管理 |
+| 会话 | 锁定、睡眠、休眠、注销、重启和关机逐项确认。实机确认会调用 logind。演示锁屏不提供保护 |
+| 附近分享 | 仅供离线交互演示，不进行设备发现或文件传输 |
 
-主面板同时只在一个输出上打开。点击另一入口一次即可切换。重复点击、点击外部、主页 Esc 均可收起。二级页 Esc 或返回按钮回到上一层。Tab、上下键顺序移动，Shift+Tab 反向移动，Home 和 End 跳到首尾。Enter 或空格激活焦点。长列表用滚轮或 Page Up、Page Down 滚动，焦点移出视窗时自动跟随。短图标和被截断的标签可通过悬停查看提示。
+日用功能各有单独文档，见[应用搜索与 Desktop Actions](phase3/LAUNCHER.md)、[剪贴板隐私与清空](phase3/CLIPBOARD.md)、[通知历史与勿扰](phase3/NOTIFICATIONS.md)、[系统托盘菜单](phase3/TRAY.md)、[分屏壁纸和 OSD](phase3/DISPLAY.md)、[会话与锁屏](phase3/SESSION.md)。
+
+## 真实服务与权限
+
+```toml
+[services]
+readOnly = false
+volumeLimit = 100
+externalAgents = false
+networkAgent = false
+bluetoothAgent = false
+```
+
+以上为默认值。`volumeLimit` 取 1 到 100，仅限制 SES 发出的音量请求。原生背光调节的下限为 5%。音频经 PulseAudio 或 PipeWire 的 Pulse 兼容层，背光控制使用 logind。无需常驻命令行调节工具。
+
+1. 只查看状态时使用 `--read-only` 或 `readOnly = true`。不会启动 SES 凭据代理、剪贴板监听、通知接收和托盘托管。仍按配置显示顶栏、壁纸和外部变化触发的 OSD。
+2. 允许控制时，默认可使用已有配置与配对。要让现有桌面代理处理临时网络连接和新配对，可设置 `externalAgents = true`。SES 会让出输入焦点，授权能力取决于现有服务。
+3. 要在 SES 内按次处理请求，可分别打开 `networkAgent` 或 `bluetoothAgent`。只为当前显式操作注册，面板关闭、目标失效或请求结束时撤销。新的 Wi-Fi 配置只在连接期间有效。详见[代理边界与取消语义](phase2/ARCHITECTURE.md#无线设备与认证)。不要把密码、PIN 或令牌放入 TOML、命令行参数或 Nix store。
 
 ## 系统字体和素材
 
@@ -60,9 +88,9 @@ iconFont = "JetBrainsMono Nerd Font"
 ```
 
 - **字体族**由运行 SES 的用户环境中的 `fc-match` 查找。可先用 `fc-match -f '%{family} %{file}\n' 'JetBrainsMono Nerd Font'` 检查实际匹配。正文允许系统替代，找不到可读的正文字体时启动失败。中文字体族缺失时还会尝试 `Source Han Sans SC`，缺少中文覆盖的系统可能出现缺字。
-- **图标**要求匹配指定字体族。图标字体或单个字形缺失时使用短标签。`--no-icons` 可预览此状态。未声明封面时，播放区域直接显示同一图标字体中的专辑符号。映射按 [Nerd Fonts 3.5](../src/render/icon.rs) 的码位选择，暂不支持逐项改码。
+- **图标**要求匹配指定字体族。图标字体或单个字形缺失时使用短标签。`--no-icons` 可预览此状态。没有可用封面时使用专辑符号。映射按 [Nerd Fonts 3.5](../src/render/icon.rs) 的码位选择，暂不支持逐项改码。
 - **字体路径**直接打开指定文件。三项均使用有效绝对路径时不需要 Fontconfig 命令。启用的字体显式路径无效时启动失败，热重载失败则保留原配置。为便于精确复现，使用对应的默认字体族名时，还可以通过 `SES_FONT`、`SES_CJK_FONT` 和 `SES_ICON_FONT` 指向已安装文件。自定义族名或配置中的绝对路径优先。
-- **封面**仅接受本地常规 PNG 文件，最多 4 MiB，宽和高各不超过 2048 像素。按原比例缩放到 72 × 72 的逻辑区域。媒体禁用时跳过读取。程序不下载图片，也不更改桌面壁纸。
+- **封面**可用 `theme.mediaCover` 声明本地 PNG，最多 4 MiB，宽和高各不超过 2048 像素。原生 MPRIS 还支持曲目提供的受限本地 PNG 和 JPEG。程序不下载远程封面。壁纸独立配置，不随曲目改变。
 
 附近分享默认禁用。要运行交接样例，直接传 `--config examples/nearby.toml`。如需自备快照，以下配置假定 `nearby.json` 与配置文件同目录。格式见[示例](../fixtures/nearby.json)，上限 16 KiB。
 
@@ -75,6 +103,8 @@ snapshot = "nearby.json"
 `mediaCover` 和启用的 `snapshot` 可用绝对路径或相对 TOML 文件所在目录的路径。路径均不展开 `~` 或环境变量。只改了封面或快照文件时执行 `ses reload`。切换字体文件请修改配置中的路径。只有显式生成附近分享离屏场景（含 `render all`）时，未指定数据源才尝试读取当前工作目录的 `fixtures/nearby.json`。守护进程启用该扩展时必须声明快照。
 
 ## TOML
+
+Home Manager 用户在 `programs.ses.settings` 声明设置，生成一份 `ses/config.toml`。用法见 [Nix 配置说明](phase3/NIX.md)。独立运行也可手写同样的 TOML。显式 `--config` 只读指定文件。否则依次查找 `$XDG_CONFIG_HOME/ses/config.toml`（通常为 `~/.config/ses/config.toml`）和 `$XDG_CONFIG_DIRS` 中的 `ses/config.toml`（默认 `/etc/xdg`）。只取首个存在的文件。没有配置时使用内置值。文件损坏、链接断开或文件不可读会明确报错。重载监听启动时选定的同一路径，新建、替换 Home Manager 文件链接会重新读取目标。加载失败时保留运行中的配置。
 
 内置默认值由 [Config 和 Theme](../src/config.rs) 定义。省略的字段继承默认值。数组出现时替换整个数组。未知字段、重复的 Bar ID、不允许的区域、错误颜色和固定项与排除项冲突都会导致整份配置被拒绝。
 
@@ -110,11 +140,11 @@ exclude = ["clipboard"]
 
 - `theme` 颜色为 `#RRGGBB`。直角半径只能为 0。正文与背景、正文与悬停背景、强调色和反色文字要求至少 4.5:1，强调色、次要文字、危险色与背景要求至少 3:1。变更字体声明时重建字体和字形缓存。
 - `bar.height` 允许 20–64 个逻辑像素。`left` 和 `center` 允许的 ID 见上方示例。`right` 可放控制中心和任意可收纳项。空数组隐藏该区域的入口。`[outputs."输出名"]` 可分别覆盖 `enable`、`height`、`left`、`center`、`right`。名称与合成器报告的值精确匹配。
-- `[modules]` 按稳定 ID 设置布尔值。除下述扩展外，支持的模块默认启用。信息中心子项为 `media`、`calendar`、`notifications`。`clipboard` 只保留为兼容配置名，尚未实现。`nearby` 还需 `[extensions.nearby]` 中的 `enable = true`。
-- 可收纳项依次为 `bluetooth`、`network`、`audio`、`brightness`、`battery`、`power`、`nearby`、`microphone`、`night-light`、`display`、`keyboard`、`lock`。`order` 中的 ID 优先，其余按此顺序。排除项不自动收纳。固定项可与 Bar 同时出现，在控制中心只保留一次。关闭自动收纳后只保留固定项。无条目则省去控制中心按钮。
-- 例如，从 `bar.right` 删去 `bluetooth`，仍能从控制中心和 `ses open bluetooth` 访问。写入 `[modules]` 下的 `bluetooth = false` 后，任何固定和自动收纳都不能重新启用该模块。关闭模拟蓝牙适配器时仍保留开启入口。
+- `[modules]` 按稳定 ID 设置布尔值。原生通知接收、托盘、剪贴板、壁纸、OSD 和电源模式分别通过 `notifications`、`tray`、`clipboard`、`wallpaper`、`osd`、`power-profiles` 显式启用。信息中心的播放器与月历分别为 `media` 和 `calendar`。附近分享还需 `extensions.nearby.enable = true`。夜间色温仅有模拟开关。
+- 可收纳项依次为 `bluetooth`、`network`、`audio`、`brightness`、`battery`、`power`、`nearby`、`microphone`、`night-light`、`display`、`keyboard`、`lock`、`tray`、`clipboard`。`order` 中的 ID 优先，其余按此顺序。排除项不自动收纳。固定项可与 Bar 同时出现，在控制中心只保留一次。若要固定剪贴板，从显式的 `exclude` 数组移除它。关闭自动收纳后只保留固定项。无条目则省去控制中心按钮。
+- 例如，从 `bar.right` 删去 `bluetooth`，仍能从控制中心和 `ses open bluetooth` 访问。写入 `[modules]` 下的 `bluetooth = false` 后，任何固定和自动收纳都不能重新启用该模块。关闭蓝牙适配器时仍保留开启入口。
 
-父目录通过 inotify 监听，兼容文件写完关闭与编辑器原子替换。成功且内容有变化时关闭当前面板并整体换用新配置。设备状态只保存在进程内。路径不可监听时用 `ses reload`。只读文件和 Home Manager 管理的链接由其来源工具维护，SES 不会写回。
+父目录通过 inotify 监听，兼容文件写完关闭与编辑器原子替换。成功且内容有变化时关闭当前面板并整体换用新配置。设备控制通过系统服务完成，SES 不会把设备值写回配置。路径不可监听时用 `ses reload`。只读文件和 Home Manager 管理的链接由其来源工具维护，SES 不会写回。
 
 ## 离屏排查
 

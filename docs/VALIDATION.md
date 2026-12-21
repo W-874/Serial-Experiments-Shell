@@ -1,5 +1,7 @@
 # Phase 1 验收与画面对照
 
+本文保留第一阶段的版本和结果。后续进展见[M2 与 M3 验收及当前复验命令](phase2/VALIDATION.md)。
+
 在 x86_64 NixOS 上用正式构建、无头 Sway 1.12 和嵌套 niri 26.04 验证。所有输入都发往新建的临时会话。对照基准是 [DESIGN.md v0.2](../DESIGN.md) 和 [SES-04 PDF](../assets/SES-04.pdf)。原稿只给人和几何检查程序读取，SES 渲染器不加载它们。
 
 [构建与运行](../README.md) · [详细操作](USAGE.md) · [测量](PERFORMANCE.md) · [技术限制](ENGINEERING.md)
