@@ -7,6 +7,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from headless import Session, until
+from test_clipboard import CONFIG as CLIPS, copy
 
 CONF = """
 [bar]
@@ -78,6 +79,28 @@ def main():
                 until(lambda: exchange() == (1, 0), message="fresh editor state")
                 s.ses("close")
                 until(lambda: exchange()[0] == 0, message="IME disabled on close")
+                s.stop()
+
+                # Test in a second, disposable, writable daemon. The IME may
+                # commit characters but must not receive the clipboard query.
+                s.start("--fixed-time", config=CLIPS)
+                s.wait(lambda st: st["clipboard"]["listening"], "private data-control ready")
+                copy(s, "蓝色".encode())
+                s.wait(lambda st: st["clipboard"]["count"] == 1, "first selection")
+                copy(s, "白色".encode())
+                s.wait(lambda st: st["clipboard"]["count"] == 2, "second selection")
+                s.ses("open", "clipboard")
+                until(lambda: exchange() == (1, 0), message="private editor ready")
+                exchange("commit")
+                s.wait(lambda st: st["clipboard"]["matches"] == 1, "private CJK search")
+                assert exchange() == (1, 0), "clipboard query leaked into surrounding text"
+                s.key("F2")
+                until(lambda: exchange()[0] == 0, message="IME released on privacy")
+                s.wait(lambda st: not st["clipboard"]["listening"], "no privacy listener")
+                s.config.write_text(CLIPS.replace("historyLimit=4", "historyLimit=2"))
+                s.ses("reload")
+                s.wait(lambda st: st["clipboard"]["privacy"] and not st["clipboard"]["listening"],
+                       "manual pause survives a setting change")
                 s.stop()
             finally:
                 peer.stdin.close()

@@ -219,7 +219,7 @@ impl Shell {
     pub fn reload(&mut self, cfg: Config) {
         self.close();
         if cfg.clipboard != self.cfg.clipboard || !cfg.enabled(Clipboard) {
-            self.clips = Default::default();
+            self.reset_clips(cfg.enabled(Clipboard));
         }
         if cfg.enabled(Nearby) != self.cfg.enabled(Nearby)
             || cfg.extensions.nearby != self.cfg.extensions.nearby

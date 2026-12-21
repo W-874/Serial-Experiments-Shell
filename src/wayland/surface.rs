@@ -173,6 +173,13 @@ impl Buffers {
         }
         slot.contents = Some(scene);
         slot.buffer.attach_to(surface).map_err(|e| e.to_string())?;
+        // Keep the current list for incremental damage. A released older slot
+        // must not retain removed private rows or their decoded thumbnails.
+        for (index, old) in self.slots.iter_mut().enumerate() {
+            if index != i && old.contents.as_ref().is_some_and(|s| s.private) {
+                old.contents = None;
+            }
+        }
         self.front = Some(i);
         Ok(Some(damage))
     }

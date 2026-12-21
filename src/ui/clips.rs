@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 pub(super) struct Clips {
     client: Option<Client>,
     started: bool,
+    paused: bool,
     error: Option<&'static str>,
     filtered: Vec<usize>,
 }
@@ -36,13 +37,22 @@ impl Shell {
             return;
         }
         if let Some(wake) = self.wake.clone() {
-            match Client::start(&self.cfg.clipboard, wake) {
+            let mut settings = self.cfg.clipboard.clone();
+            settings.privacy |= self.clips.paused;
+            match Client::start(&settings, wake) {
                 Ok(client) => self.clips.client = Some(client),
                 Err(error) => self.clips.error = Some(error),
             }
         }
     }
 
+    pub(super) fn reset_clips(&mut self, keep_pause: bool) {
+        let paused = keep_pause && self.clips.paused;
+        self.clips = Clips {
+            paused,
+            ..Default::default()
+        };
+    }
     pub(crate) fn clipboard_stats(&self) -> Value {
         let client = self.clips.client.as_ref();
         let items = client.map_or(&[][..], |c| c.items.as_slice());
@@ -124,6 +134,9 @@ impl Shell {
         match action {
             Action::ClipSelect(_) => self.close(),
             Action::ClipPrivacy | Action::ClipClear => {
+                if action == Action::ClipPrivacy {
+                    self.clips.paused = client.privacy;
+                }
                 self.search = Default::default();
                 self.editor_epoch = self.editor_epoch.wrapping_add(1);
                 self.clips.filtered.clear();
@@ -177,6 +190,7 @@ impl View<'_> {
             self.message(28, shell.clips.error.unwrap_or("剪贴板不可用"));
             return 58;
         };
+        self.frame.scene.private = client.listening;
         if client.listening {
             self.search_heading(&shell.search, "搜索剪贴板", w - 92);
         } else {

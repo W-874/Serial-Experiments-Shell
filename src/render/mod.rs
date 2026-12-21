@@ -38,6 +38,7 @@ pub struct Scene {
     pub h: i32,
     pub background: Color,
     ops: Vec<Primitive>,
+    pub(crate) private: bool,
 }
 
 impl Scene {
@@ -47,6 +48,7 @@ impl Scene {
             h,
             background,
             ops: vec![],
+            private: false,
         }
     }
     pub fn fill(&mut self, rect: Rect, color: Color) {
@@ -102,7 +104,9 @@ impl Scene {
     /// Include erased ink as well as new ink. Match the two unchanged ends
     /// so inserting a hover rectangle doesn't damage all subsequent rows.
     pub fn damage(&self, previous: &Self) -> Option<Rect> {
-        if (self.w, self.h, self.background) != (previous.w, previous.h, previous.background) {
+        if self.private != previous.private
+            || (self.w, self.h, self.background) != (previous.w, previous.h, previous.background)
+        {
             return Some(self.bounds());
         }
         let prefix = self
@@ -127,6 +131,7 @@ impl Scene {
     }
 
     pub fn append(&mut self, other: &Self, x: i32, y: i32) {
+        self.private |= other.private;
         self.fill(Rect::new(x, y, other.w, other.h), other.background);
         self.ops.extend(other.ops.iter().cloned().map(|mut op| {
             op.rect = op.rect.translate(x, y);
@@ -325,6 +330,7 @@ impl Renderer {
                     text::Label::Text(label, *align),
                     *size as f32 * scale,
                     op.color,
+                    scene.private,
                 ),
                 Shape::Icon(icon, size) => self.text.draw(
                     &mut image,
@@ -332,6 +338,7 @@ impl Renderer {
                     text::Label::Icon(*icon),
                     *size as f32 * scale,
                     op.color,
+                    scene.private,
                 ),
             }
         }

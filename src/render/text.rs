@@ -232,6 +232,7 @@ impl Fonts {
         label: Label<'_>,
         px: f32,
         color: Color,
+        private: bool,
     ) {
         if self.lines.len() >= 512 {
             self.lines.clear();
@@ -239,18 +240,27 @@ impl Fonts {
         if self.masks.image_cache.len() >= 2048 {
             self.masks = SwashCache::new();
         }
-        let (key, align) = match label {
-            Label::Text(s, a) => (Key::Text(s.to_owned(), px.to_bits(), rect.w), a),
-            Label::Icon(i) => (Key::Icon(i, px.to_bits()), Align::Center),
-        };
-        let line = if self.lines.contains_key(&key) {
-            &self.lines[&key]
+        // Clipboard previews and private search queries must not outlive
+        // their display list as string keys in the shared glyph-line cache.
+        let temporary;
+        let (line, align) = if private && let Label::Text(text, align) = label {
+            temporary = self.fit(text, px, rect.w);
+            (&temporary, align)
         } else {
-            let line = match label {
-                Label::Text(s, _) => self.fit(s, px, rect.w),
-                Label::Icon(icon) => self.icon_line(icon, px),
+            let (key, align) = match label {
+                Label::Text(s, a) => (Key::Text(s.to_owned(), px.to_bits(), rect.w), a),
+                Label::Icon(i) => (Key::Icon(i, px.to_bits()), Align::Center),
             };
-            self.lines.entry(key).or_insert(line)
+            let line = if self.lines.contains_key(&key) {
+                &self.lines[&key]
+            } else {
+                let line = match label {
+                    Label::Text(s, _) => self.fit(s, px, rect.w),
+                    Label::Icon(icon) => self.icon_line(icon, px),
+                };
+                self.lines.entry(key).or_insert(line)
+            };
+            (line, align)
         };
         let x = match align {
             Align::Left => rect.x,
