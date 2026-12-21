@@ -148,6 +148,7 @@ fn pairing_requires_an_opt_in_and_read_only_blocks_every_write() {
         Command::Bluetooth,
         Command::Pair(1),
         Command::Remove(0),
+        Command::Trust(0),
         Command::ToggleDevice(0),
         Command::Scan(Module::Bluetooth),
     ] {
@@ -284,7 +285,7 @@ fn removal_needs_a_sent_write_a_matching_disappearance_and_a_successful_reply() 
     let mut op = remove(&view, true).unwrap();
     let observe = |op: &mut Operation, cache| op.observed(cache, true, true);
     assert_eq!(observe(&mut op, &gone), Some(Feedback::Stale));
-    let Goal::Remove(removal) = &mut op.goal else {
+    let Goal::Edit(removal) = &mut op.goal else {
         panic!()
     };
     assert!(removal.checked());
@@ -295,4 +296,71 @@ fn removal_needs_a_sent_write_a_matching_disappearance_and_a_successful_reply() 
     assert_eq!(observe(&mut op, &gone), None);
     assert_eq!(op.observed(&gone, false, true), Some(Feedback::Success));
     assert_eq!(op.observed(&initial, false, true), Some(Feedback::Stale));
+}
+
+#[test]
+fn trust_requires_known_current_pair_and_a_fresh_visible_confirmation() {
+    let trust = |view: &View<BluetoothSnapshot, Targets>, panel| {
+        Operation::new(
+            view,
+            Settings {
+                panel,
+                ..Default::default()
+            },
+            Request {
+                ticket: 0,
+                command: Command::Trust(0),
+                revision: view.revision,
+            },
+        )
+    };
+    let fixture = |trusted| {
+        bond_cache(|_, d| {
+            d.insert("Trusted".into(), value(trusted));
+            d.insert("Connected".into(), value(true));
+        })
+    };
+    let old = fixture(false);
+    let updated = fixture(true);
+    let mut view = removal_view(&old);
+    assert_eq!(view.data.details.can_set_trust, [0]);
+    assert!(view.data.details.can_remove.is_empty());
+    assert!(matches!(trust(&view, false), Err(Feedback::Stale)));
+    for bad in [
+        bond_cache(|_, _| {}),
+        bond_cache(|_, d| {
+            d.insert("Trusted".into(), value(0u32));
+        }),
+        bond_cache(|_, d| {
+            d.insert("Trusted".into(), value(false));
+            d.insert("Paired".into(), value(false));
+        }),
+        bond_cache(|_, d| {
+            d.insert("Trusted".into(), value(true));
+            d.remove("AddressType");
+        }),
+    ] {
+        let invalid = removal_view(&bad);
+        assert!(invalid.data.details.can_set_trust.is_empty());
+        assert!(matches!(trust(&invalid, true), Err(Feedback::Stale)));
+    }
+    let mut op = trust(&view, true).unwrap();
+    assert_eq!(op.observed(&updated, true, true), Some(Feedback::Stale));
+    let Goal::Edit(edit) = &mut op.goal else {
+        panic!()
+    };
+    assert!(edit.checked());
+    assert_eq!(op.observed(&updated, true, false), Some(Feedback::Stale));
+    assert_eq!(op.observed(&updated, true, true), None);
+    assert_eq!(op.observed(&old, false, true), None);
+    assert_eq!(op.observed(&updated, false, true), Some(Feedback::Success));
+    let other = bond_cache(|_, d| {
+        d.insert("Trusted".into(), value(true));
+        d.insert("Connected".into(), value(true));
+        d.insert("Address".into(), value("02:00:00:00:00:08".to_owned()));
+    });
+    assert_eq!(op.observed(&other, false, true), Some(Feedback::Stale));
+    let (targets, data) = snapshot(&updated, &view.targets, true);
+    view.update(targets, data, Status::Ready, Feedback::Idle);
+    assert_ne!(view.revision, op.revision);
 }

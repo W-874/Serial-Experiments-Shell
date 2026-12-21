@@ -165,7 +165,7 @@ impl Shell {
                     }
                     panel.location.focus = None;
                 }
-                if matches!(panel.location.page, Page::Remove(..)) {
+                if matches!(panel.location.page, Page::Remove(..) | Page::Trust(..)) {
                     panel.pop();
                 }
                 if matches!(
@@ -426,13 +426,17 @@ impl Shell {
                 if let Command::Session(action) = cmd {
                     p.location = Location::new(Page::SessionRequest(action));
                 }
-                if matches!(cmd, Command::Forget(_) | Command::Remove(_)) {
+                if matches!(
+                    cmd,
+                    Command::Forget(_) | Command::Remove(_) | Command::Trust(_)
+                ) {
                     p.pop(); // Retire the confirmation and the row it referenced.
                 }
                 if matches!(
                     cmd,
                     Command::Forget(_)
                         | Command::Remove(_)
+                        | Command::Trust(_)
                         | Command::AutoConnect(_)
                         | Command::Wifi
                         | Command::Bluetooth
@@ -616,6 +620,18 @@ impl Shell {
                                 .system
                                 .as_ref()
                                 .is_some_and(|s| s.network_details.removable.contains(&j))
+                    }
+                    (Page::Trust(i, origin), Command::Trust(j)) => {
+                        *origin == revision
+                            && *i == j
+                            && kind == Provider::Bluetooth
+                            && self.state().bluetooth_on
+                            && self.state().devices.get(j).is_some_and(|d| d.paired)
+                            && self
+                                .state()
+                                .system
+                                .as_ref()
+                                .is_some_and(|s| s.bluetooth_details.can_set_trust.contains(&j))
                     }
                     (Page::Remove(Bluetooth, i, origin), Command::Remove(j)) => {
                         *origin == revision

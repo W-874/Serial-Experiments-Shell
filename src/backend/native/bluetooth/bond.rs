@@ -1,4 +1,4 @@
-//! Removing a bond is irreversible. Re-read both objects before the write,
+//! Paired-device edits are explicit. Re-read both objects before each write,
 //! retaining the unique BlueZ owner and the paths from the confirmed row.
 use super::{
     ADAPTER, BluetoothSnapshot, Bus, DEVICE, Feedback, Objects, PROPS, Path, PropMap, Publisher,
@@ -13,6 +13,7 @@ pub(super) struct Bond {
     adapter: [u8; 6],
     device: [u8; 6],
     random: bool,
+    connected: bool,
 }
 
 fn address(props: &PropMap) -> Option<[u8; 6]> {
@@ -40,7 +41,7 @@ fn powered(controller: &PropMap) -> Option<[u8; 6]> {
 }
 
 impl Bond {
-    pub fn eligible(
+    pub fn paired(
         adapter: &Path,
         controller: &PropMap,
         path: &Path,
@@ -49,20 +50,14 @@ impl Bond {
         if prop_cast(peer, "Paired") != Some(&true) {
             return None;
         }
-        Self::disconnected(adapter, controller, path, peer)
+        Self::identity(adapter, controller, path, peer)
     }
 
-    fn disconnected(
-        adapter: &Path,
-        controller: &PropMap,
-        path: &Path,
-        peer: &PropMap,
-    ) -> Option<Self> {
+    fn identity(adapter: &Path, controller: &PropMap, path: &Path, peer: &PropMap) -> Option<Self> {
         // Missing or mistyped properties must not imply a safe disconnect.
         if !adapter.starts_with("/org/bluez/")
             || path.rsplit_once('/')?.0 != &**adapter
             || prop_cast(peer, "Adapter") != Some(adapter)
-            || prop_cast(peer, "Connected") != Some(&false)
         {
             return None;
         }
@@ -77,6 +72,7 @@ impl Bond {
             adapter,
             device,
             random,
+            connected: *prop_cast(peer, "Connected")?,
         })
     }
 }
@@ -89,17 +85,33 @@ enum Phase {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) struct Removal {
+pub(super) enum Change {
+    Remove,
+    SetTrust(bool),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Edit {
     bond: Bond,
+    change: Change,
     phase: Phase,
 }
 
-impl Removal {
-    pub fn new(bond: Bond) -> Self {
+impl Edit {
+    pub fn new(bond: Bond, change: Change) -> Self {
         Self {
             bond,
+            change,
             phase: Phase::Check,
         }
+    }
+
+    fn matches(&self, adapter: &Path, controller: &PropMap, path: &Path, peer: &PropMap) -> bool {
+        Bond::paired(adapter, controller, path, peer) == Some(self.bond)
+            && match self.change {
+                Change::Remove => !self.bond.connected,
+                Change::SetTrust(desired) => prop_cast(peer, "Trusted") == Some(&!desired),
+            }
     }
 
     pub fn before_write(self, started: bool) -> bool {
@@ -130,14 +142,26 @@ impl Removal {
         }
         let peer = cache.get(path, DEVICE);
         if self.before_write(started) {
-            let current = peer.and_then(|d| Bond::eligible(adapter, controller, path, d));
-            return (current != Some(self.bond)).then_some(Feedback::Stale);
+            return (!peer.is_some_and(|d| self.matches(adapter, controller, path, d)))
+                .then_some(Feedback::Stale);
+        }
+        if let Change::SetTrust(desired) = self.change {
+            let Some(peer) = peer else {
+                return Some(Feedback::Stale);
+            };
+            let Some(trusted) = prop_cast::<bool>(peer, "Trusted") else {
+                return Some(Feedback::Stale);
+            };
+            if Bond::paired(adapter, controller, path, peer) != Some(self.bond) {
+                return Some(Feedback::Stale);
+            }
+            return (!pending && *trusted == desired).then_some(Feedback::Success);
         }
         if let Some(peer) = peer {
             // BlueZ can clear Paired before removing Device1. Never attribute
             // the later removal of a replacement object to this request.
             return (self.phase == Phase::Removed
-                || Bond::disconnected(adapter, controller, path, peer) != Some(self.bond))
+                || Bond::identity(adapter, controller, path, peer) != Some(self.bond))
             .then_some(Feedback::Stale);
         }
         self.phase = Phase::Removed;
@@ -160,7 +184,7 @@ impl Removal {
                 return Err(Feedback::Stale);
             }
             let (peer,): (PropMap,) = bus.call(owner, &path, PROPS, "GetAll", (DEVICE,)).await?;
-            if Bond::eligible(&adapter, &controller, &path, &peer) != Some(self.bond) {
+            if !self.matches(&adapter, &controller, &path, &peer) {
                 return Err(Feedback::Stale);
             }
             return Ok(());
@@ -168,7 +192,24 @@ impl Removal {
         if self.phase != Phase::Write {
             return Err(Feedback::Stale);
         }
-        let write = bus.call(owner, &adapter, ADAPTER, "RemoveDevice", (path,));
+        let write = async {
+            match self.change {
+                Change::Remove => {
+                    bus.call(owner, &adapter, ADAPTER, "RemoveDevice", (path,))
+                        .await
+                }
+                Change::SetTrust(desired) => {
+                    bus.call(
+                        owner,
+                        &path,
+                        PROPS,
+                        "Set",
+                        (DEVICE, "Trusted", dbus::arg::Variant(desired)),
+                    )
+                    .await
+                }
+            }
+        };
         tokio::pin!(write);
         // The UI can retire the subscription before the supervisor sees its
         // watch update. Order the first nonblocking send with Inbox::activate,

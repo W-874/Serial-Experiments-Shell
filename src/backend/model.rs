@@ -242,7 +242,14 @@ pub(crate) struct NetworkSnapshot {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BluetoothDetails {
+    pub can_set_trust: Vec<usize>,
+    pub can_remove: Vec<usize>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct BluetoothSnapshot {
+    pub details: BluetoothDetails,
     pub bluetooth_on: bool,
     pub devices: Vec<Device>,
 }
@@ -365,6 +372,7 @@ pub struct TraySnapshot {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct System {
+    pub bluetooth_details: BluetoothDetails,
     pub network_details: NetworkDetails,
     pub tray: TraySnapshot,
     pub notices: NotificationsSnapshot,

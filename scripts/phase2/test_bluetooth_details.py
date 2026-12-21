@@ -1,4 +1,4 @@
-"""Confirm a BlueZ bond removal using a private bus and headless Sway only."""
+"""Confirm BlueZ bond removal and independent trust changes using a private bus and headless Sway only."""
 import argparse
 import asyncio
 import json
@@ -43,6 +43,25 @@ class Details(BlueZ):
         assert peer["Paired"].value and peer["Trusted"].value and not peer["Connected"].value
         if self.remove_first:
             self.removed = self.remove(HEADSET)
+        return Message.new_method_return(msg)
+
+
+class Trust(Details):
+    def __init__(self):
+        super().__init__()
+        self.requested = []
+        self.signal_first = True
+
+    def dispatch(self, msg):
+        assert (msg.path, msg.interface, msg.member) == (HEADSET, PROPS, "Set")
+        assert msg.signature == "ssv" and msg.body[:2] == [DEVICE, "Trusted"]
+        peer = self.objects[HEADSET][DEVICE]
+        assert peer["Address"].value == REMOTE and peer["Paired"].value
+        value = msg.body[2]
+        assert value.signature == "b" and value.value is not peer["Trusted"].value
+        self.requested.append(value.value)
+        if self.signal_first:
+            self.change(HEADSET, DEVICE, Trusted=value)
         return Message.new_method_return(msg)
 
 
@@ -264,6 +283,83 @@ async def routing(s, bt, shots):
     print("Connected headset routes through the active Pulse output list without radio writes OK")
 
 
+async def trust_changes(s, shots):
+    private_system_bus(s)
+    s.seat()
+    isolated(s)
+    s.swaymsg("seat seat0 cursor set 100 500")
+    bt = await Trust().start(s)
+    s.start("--fixed-time", config=CONFIG)
+    await show_list(s)
+
+    async def choose(connected=False):
+        await activate(s, 2)
+        await panel_height(s, lambda h: h > 175)
+        await activate(s, 1 if connected else 2)
+        await panel_height(s, lambda h: h == 142)
+
+    await choose()
+    await keys(s, "Escape")
+    await panel_height(s, lambda h: h > 175)
+    await keys(s, "Escape")
+    assert not bt.calls["Set"]
+
+    # A different owner or stale trust bit must invalidate the intent
+    # instead of inverting an updated value. No optimistic status change.
+    await choose()
+    props = bt.objects[HEADSET][DEVICE]
+    props["Trusted"] = V("b", False)
+    await keys(s, "End", "Return")
+    await expect(s, "bluetooth", feedback="stale")
+    props["Trusted"] = V("b", True)
+    assert not bt.calls["Set"]
+
+    await choose()
+    bt.delay_device = True
+    await keys(s, "End", "Return")
+    await asyncio.to_thread(until, lambda: bool(bt.held), message="held trust preflight")
+    await expect(s, "bluetooth", feedback="applying")
+    s.ses("close")
+    await expect(s, "bluetooth", feedback="cancelled")
+    bt.flush()
+    await show_list(s)
+    assert not bt.calls["Set"]
+
+    await choose()
+    bt.deny = "Set"
+    await keys(s, "End", "Return")
+    await calls(bt, "Set", 1)
+    await expect(s, "bluetooth", feedback="denied")
+    assert not bt.requested and props["Trusted"].value
+    bt.deny = None
+
+    await choose()
+    bt.hold = "Set"
+    await keys(s, "End", "Return")
+    await calls(bt, "Set", 2)
+    await expect(s, "bluetooth", feedback="applying")
+    assert bt.held and bt.requested == [False]
+    bt.flush()
+    await expect(s, "bluetooth", feedback="success")
+
+    bt.change(HEADSET, DEVICE, Connected=V("b", True))
+    await expect(s, "bluetooth", connected=True)
+    await choose(connected=True)
+    shot(s, shots, "bluetooth-trust")
+    bt.signal_first = False
+    await keys(s, "End", "Return")
+    await calls(bt, "Set", 3)
+    await expect(s, "bluetooth", feedback="applying")
+    assert bt.requested == [False, True]
+    bt.change(HEADSET, DEVICE, Trusted=V("b", True))
+    await expect(s, "bluetooth", feedback="success", connected=True, paired=1)
+    assert bt.writes == ["Set", "Set"] and not bt.errors
+
+    s.stop()
+    await bt.close()
+    print("Explicit BlueZ trust/revoke, cancellation, stale trust, denial and both reply orders OK")
+
+
 async def exercise(s, shots):
     private_system_bus(s)
     audio.start(s)
@@ -292,6 +388,8 @@ def main():
     args = parser.parse_args()
     with Session(args.binary) as s:
         asyncio.run(exercise(s, args.shots))
+    with Session(args.binary) as s:
+        asyncio.run(trust_changes(s, args.shots))
 
 
 if __name__ == "__main__":

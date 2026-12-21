@@ -31,6 +31,7 @@ pub enum Page {
     SessionRequest(SessionAction),
     RadioPower(Module),
     Remove(Module, usize, u64),
+    Trust(usize, u64),
     Message(String),
     Share(String),
     Notice(usize),

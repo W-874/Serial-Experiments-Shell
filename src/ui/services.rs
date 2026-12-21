@@ -133,6 +133,33 @@ impl View<'_> {
             Page::Main(Network | Bluetooth) => self.radios(s, sys, panel, module, kind),
             Page::Network(i) => self.live_network(s, sys, i),
             Page::Device(i) => self.live_device(s, sys, i, shell.cfg.enabled(Audio)),
+            Page::Trust(i, revision) => {
+                let Some(d) = s.devices.get(i).filter(|d| {
+                    !sys.read_only
+                        && s.bluetooth_on
+                        && d.paired
+                        && module == Bluetooth
+                        && health.revision == revision
+                        && sys.bluetooth_details.can_set_trust.contains(&i)
+                }) else {
+                    self.back_heading("设备已变化，请重新选择");
+                    return Some(52);
+                };
+                self.back_heading(&d.name);
+                let (note, confirm) = if d.trusted {
+                    ("保留配对，以后可能需要重新授权", "确认取消信任")
+                } else {
+                    ("允许系统信任此设备的后续连接", "确认信任设备")
+                };
+                self.message(67, note);
+                self.choice(
+                    112,
+                    Action::ConfirmDevice(Cmd::Trust(i), revision),
+                    confirm,
+                    !d.trusted,
+                );
+                142
+            }
             Page::Remove(m, i, revision) => {
                 let current = if sys.read_only || revision != health.revision || m != module {
                     None
@@ -582,6 +609,12 @@ impl View<'_> {
             .battery
             .map(|n| format!("{state}   电池 {n}%"))
             .unwrap_or_else(|| state.into());
+        let detail =
+            if sys.read_only && d.paired && sys.bluetooth_details.can_set_trust.contains(&i) {
+                format!("{detail}   {}", if d.trusted { "已信任" } else { "未信任" })
+            } else {
+                detail
+            };
         self.message(67, &detail);
         let mut y = 112;
         let revision = sys.health(Provider::Bluetooth).revision;
@@ -600,7 +633,11 @@ impl View<'_> {
         if sys.read_only || d.connected && !d.paired {
             return y - 14;
         }
-        if d.paired && !d.connected && s.bluetooth_on {
+        if d.paired
+            && !d.connected
+            && s.bluetooth_on
+            && sys.bluetooth_details.can_remove.contains(&i)
+        {
             self.row(
                 y,
                 Row::new(
@@ -609,6 +646,18 @@ impl View<'_> {
                     Action::Page(Page::Remove(Bluetooth, i, revision)),
                 )
                 .danger(),
+            );
+            y += ROW;
+        }
+        if d.paired && s.bluetooth_on && sys.bluetooth_details.can_set_trust.contains(&i) {
+            self.row(
+                y,
+                Row::new(
+                    Icon::Check,
+                    "信任设备",
+                    Action::Page(Page::Trust(i, revision)),
+                )
+                .checked(d.trusted),
             );
             y += ROW;
         }

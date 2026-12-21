@@ -243,6 +243,7 @@ fn provider(command: Command) -> Option<Provider> {
         Bluetooth
         | Pair(_)
         | ToggleDevice(_)
+        | Trust(_)
         | Remove(_)
         | Scan(Module::Bluetooth)
         | Cancel(Module::Bluetooth) => Some(Provider::Bluetooth),
@@ -433,6 +434,7 @@ impl Native {
                 sys.network_details = data.network_details;
             }
             Snapshot::Bluetooth(data) => {
+                sys.bluetooth_details = data.details;
                 s.bluetooth_on = data.bluetooth_on;
                 s.devices = data.devices;
             }
