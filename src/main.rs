@@ -42,12 +42,15 @@ fn run() -> Result<(), String> {
             "--scale" if render => opt.scale = value()?.parse().map_err(|_| "invalid scale")?,
             "--output" if render => opt.output = value()?,
             "--output" if matches!(cmd.as_str(), "open" | "toggle") => output = Some(value()?),
+            "--json" if matches!(cmd.as_str(), "get" | "subscribe") => {}
             "--mock" if daemon => mock = true,
             "--read-only" if daemon => read_only = true,
             "--fixed-time" if daemon => fixed = true,
             "--no-icons" if render || daemon => opt.icons = false,
-            s if matches!(cmd.as_str(), "render" | "open" | "toggle")
-                && !s.starts_with('-')
+            s if matches!(
+                cmd.as_str(),
+                "render" | "open" | "toggle" | "get" | "subscribe"
+            ) && !s.starts_with('-')
                 && subject.is_none() =>
             {
                 subject = Some(flag)
@@ -56,6 +59,7 @@ fn run() -> Result<(), String> {
         }
     }
     match cmd.as_str() {
+        "get" | "subscribe" => ipc::observe(subject.ok_or("missing topic")?, cmd == "subscribe"),
         "daemon" => wayland::run(wayland::Options {
             config,
             mock,
@@ -105,7 +109,7 @@ fn run() -> Result<(), String> {
         }
         "help" | "-h" | "--help" => {
             println!(
-                "SES · Serial Experiments Shell\n  ses daemon [--config FILE] [--mock] [--read-only] [--fixed-time] [--no-icons]\n  ses open|toggle PANEL [--output NAME]\n  ses close|reload|stats|quit\n  ses render [SCENE|all|review] [--out PATH] [--config FILE] [--width N --height N --scale N --no-icons]\n  ses check-config [--config FILE]\n{}",
+                "SES · Serial Experiments Shell\n  ses daemon [--config FILE] [--mock] [--read-only] [--fixed-time] [--no-icons]\n  ses open|toggle PANEL [--output NAME]\n  ses close|reload|stats|quit\n  ses get|subscribe TOPIC [--json]\n  ses render [SCENE|all|review] [--out PATH] [--config FILE] [--width N --height N --scale N --no-icons]\n  ses check-config [--config FILE]\n{}",
                 preview::SCENES.join(", ")
             );
             Ok(())

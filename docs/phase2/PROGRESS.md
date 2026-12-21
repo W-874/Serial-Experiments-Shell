@@ -24,20 +24,26 @@ M2 已接通全部六组硬件和媒体服务、两个按次授权的可选代�
 | `e50e0e8` | 原生后端、只读、独立 Mock、故障 / 权限 / 热插拔和动态启停。格式、clippy、单元 / 集成、隔离协议和 100 次开关释放检查通过。M2 Nix 包构建及闭包检查通过。授权流程只在隔离服务测试 |
 | `c15a1af` | M3 会话菜单经 logind 校验，六项操作均二次确认。临时会话上的私有总线测试通过，真实会话未执行 |
 | `89c252e`、`8f7b010` | 可选通知服务与信息中心、弹窗、历史、操作、勿扰。私有总线所有权冲突、原服务退出、切换与双屏测试通过 |
-| `f688104` | XDG 索引、检索、执行、历史和通用图片解码。启动器界面及中文输入待接入 |
+| `f688104`、`93ff155`、`2c5c305` | XDG 桌面项、中文检索、图标、执行和历史。私有 D-Bus 与 input-method-v2 对端已测 |
+| `3179104` | StatusNotifierItem、DBusMenu 与已有 watcher 交接。动态菜单、嵌套、图标和点击操作已测 |
+| `7ec7db0`、`3478b4e` | 剪贴板历史只驻留内存。文本、PNG、JPEG、敏感 MIME、手动暂停、禁用回收、两种 data-control 协议与无协议降级已测 |
+| `4477e89`、`9778db8`、`94735c6` | 壁纸及 OSD 已通过双屏像素与键鼠测试。背光同时处理内核通知和外部程序写入 |
+| `db2e6af` | NixOS、Home Manager 模块，先取用户再取系统的单文件配置。实际 Home Manager 26.11 隔离求值及 TOML 校验通过，未激活或更改主机配置 |
+
+2026-12-21 18:06 UTC 补齐第 08 节状态查询和订阅，私有音频、同服务多订阅、断线重订阅通过。下一步完善第 11 节的网络详情和配置管理、蓝牙移除与音频路由、电源模式，统一验证全功能构建、安装闭包和交接文档。M3 初次 Nix 检查在旧代码编译时收到 SIGTERM，待重新执行。
 
 在 `nix develop .#test` 内可复制以下指令。所有交互写入只发往脚本新建的总线、音频服务器或嵌套显示。末条需本机已登录，访问系统和音频只读状态，图像来自隔离桌面。
 
 ```sh
 cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo build --locked --example test-seat --bin ses
+cargo build --locked --examples --bin ses
 bash scripts/with-test-fonts.sh cargo test --workspace --locked
 cargo test --locked --lib backend::native::audio::tests::private_pulse_server -- --exact --ignored --nocapture
 for test in power audio media radios agents lifecycle; do
   python3 scripts/phase2/test_$test.py --binary target/debug/ses || exit 1
 done
-for test in session notifications tray; do
+for test in session notifications tray launcher ime clipboard wallpaper osd observe; do
   python3 scripts/phase3/test_$test.py --binary target/debug/ses || exit 1
 done
 python3 scripts/phase2/live.py --host-read-only --binary target/debug/ses --shots renders/m2/live --out renders/m2/hardware.json

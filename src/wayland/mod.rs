@@ -3,6 +3,7 @@
 mod handlers;
 mod ime;
 mod input;
+mod observe;
 mod osd;
 mod surface;
 mod wallpaper;
@@ -139,6 +140,7 @@ struct App {
     outputs: OutputState,
     seats: SeatState,
     screens: Vec<Screen>,
+    readers: observe::Readers,
     osd: Option<osd::Osd>,
     last_output: Option<String>,
     wallpapers: wallpaper::Wallpapers,
@@ -261,6 +263,7 @@ impl App {
         } else {
             self.osd = None;
         }
+        self.readers.demand(&self.shell, &mut demand);
         self.shell.demand(demand);
         self.shell.sync_clipboard(self.named_display);
     }
@@ -549,6 +552,7 @@ impl App {
             .collect::<Vec<_>>();
         json!({
             "outputs": outputs,
+            "readers":self.readers.len(),
             "services": self.shell.diagnostics(),
             "launcher": self.shell.launcher_stats(),
             "clipboard":self.shell.clipboard_stats(),
@@ -703,6 +707,7 @@ impl App {
     fn timeout(&self) -> Option<Duration> {
         [
             self.shell.deadline(),
+            self.readers.deadline(),
             self.osd.as_ref().map(|o| o.until),
             self.retry,
             self.next_second,
@@ -805,6 +810,7 @@ pub fn run(options: Options) -> Result<()> {
         wl: platform,
         seats: SeatState::new(&globals, &qh),
         screens: Vec::new(),
+        readers: observe::Readers::default(),
         osd: None,
         wallpapers: wallpaper::Wallpapers::new(wallpaper_ping),
         last_output: None,
@@ -839,6 +845,10 @@ pub fn run(options: Options) -> Result<()> {
     WaylandSource::new(conn.clone(), queue)
         .insert(event_loop.handle())
         .map_err(|e| e.to_string())?;
+    observe::Readers::install(
+        event_loop.handle(),
+        server.listener.try_clone().map_err(|e| e.to_string())?,
+    )?;
     let ipc = server.socket.try_clone().map_err(|e| e.to_string())?;
     event_loop
         .handle()
@@ -880,6 +890,7 @@ pub fn run(options: Options) -> Result<()> {
     loop {
         let now = Instant::now();
         if app.quitting {
+            app.readers.close();
             app.ime = None;
             let _ = conn.flush();
             return Ok(());
@@ -889,6 +900,9 @@ pub fn run(options: Options) -> Result<()> {
             app.sync_devices();
         }
         app.timers(now);
+        if app.readers.publish(&app.shell, event_loop.handle(), now) {
+            app.sync_devices();
+        }
         app.paint()?;
         app.sync_ime();
         let timeout = app.timeout();

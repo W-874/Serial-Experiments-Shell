@@ -1,5 +1,7 @@
-//! Small, session-local v1 command surface for the prototype. No general
-//! execution, subscriptions, device snapshots, secrets or external plugins.
+//! Small, session-local v1 command surface. Streams carry only allowlisted
+//! observations. Neither socket exposes general execution or credentials.
+pub(crate) mod observe;
+pub use observe::observe;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -9,7 +11,7 @@ use std::{
         linux::net::SocketAddrExt,
         unix::{
             fs::{DirBuilderExt, FileTypeExt, MetadataExt},
-            net::{SocketAddr, UnixDatagram},
+            net::{SocketAddr, UnixDatagram, UnixListener},
         },
     },
     path::PathBuf,
@@ -38,10 +40,7 @@ pub struct Request {
 }
 impl Request {
     pub fn new(op: Op, panel: Option<String>, output: Option<String>) -> Self {
-        let id = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos() as u64;
+        let id = request_id();
         Self {
             v: 1,
             request_id: id,
@@ -68,6 +67,13 @@ impl Request {
         }
         Ok(())
     }
+}
+
+fn request_id() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as u64
 }
 
 fn directory() -> io::Result<PathBuf> {
@@ -105,6 +111,8 @@ fn directory() -> io::Result<PathBuf> {
 pub(crate) struct Server {
     _lock: File,
     path: PathBuf,
+    events: PathBuf,
+    pub listener: UnixListener,
     pub socket: UnixDatagram,
 }
 
@@ -115,16 +123,23 @@ impl Server {
         lock.try_lock()
             .map_err(|_| io::Error::other("SES already running on this display"))?;
         let path = dir.join("v1.sock");
-        if let Ok(meta) = fs::symlink_metadata(&path) {
-            if !meta.file_type().is_socket() {
-                return Err(io::Error::other("unexpected file at SES socket path"));
+        let events = dir.join(observe::NAME);
+        for path in [&path, &events] {
+            if let Ok(meta) = fs::symlink_metadata(path) {
+                if !meta.file_type().is_socket() {
+                    return Err(io::Error::other("unexpected file at SES socket path"));
+                }
+                fs::remove_file(path)?;
             }
-            fs::remove_file(&path)?;
         }
         let socket = UnixDatagram::bind(&path)?;
+        let listener = UnixListener::bind(&events)?;
+        listener.set_nonblocking(true)?;
         socket.set_nonblocking(true)?;
         Ok(Self {
             _lock: lock,
+            events,
+            listener,
             path,
             socket,
         })
@@ -163,6 +178,7 @@ impl Server {
 impl Drop for Server {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.path);
+        let _ = fs::remove_file(&self.events);
     }
 }
 
