@@ -273,22 +273,22 @@ def backdrop(s, shots):
             middle = frame.height // 2
             edges = [x for x in range(1, frame.width) if stripe(x, middle) in (accent, gray)
                      and stripe(x - 1, middle) != stripe(x, middle)]
-            if len(edges) != 4 or edges[0] != 2 or edges[2] - edges[1] != 4:
+            if len(edges) != 4 or edges[0] != 4 or edges[2] - edges[1] != 6:
                 return False
             a, b, c, d = edges
             for start, end, color in [(a, b, gray), (c, d, accent)]:
                 for x in [start, end]:
-                    for y in (28, 29, 40, middle):
+                    for y in (30, 31, 40, middle):
                         if any(stripe(x + i, y) != color for i in (0, 1)):
                             return False
                     if stripe(x - 1, middle) == color or stripe(x + 2, middle) == color:
                         return False
                 if any(stripe(start + 10, y) != c for y, c in
-                       [(26, BACKGROUND), (27, BACKGROUND), (28, color), (29, color)]):
+                       [(26, BACKGROUND), (29, BACKGROUND), (30, color), (31, color)]):
                     return False
-            return all(stripe(b + i, middle) == BACKGROUND for i in (2, 3))
+            return all(stripe(b + i, middle) == BACKGROUND for i in (2, 3, 4, 5))
 
-    until(squares, message="2px square niri borders and gaps")
+    until(squares, message="2px square niri borders with 4px gaps")
     if shots:
         shutil.copyfile(image, shots / "niri-borders.png")
     s.stop()

@@ -3,7 +3,7 @@
 include "wallpaper.kdl"
 
 layout {
-    gaps 2
+    gaps 4
     focus-ring { off; }
     border {
         on
