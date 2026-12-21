@@ -15,7 +15,7 @@
 | [启动器](../phase3/LAUNCHER.md) | XDG 索引、模糊与关键词查询、中文输入、键盘、终端、Desktop Actions、D-Bus 激活、常用与最近排序 | 已验证真实 foot 及 Fcitx5 / Rime。查询不进入应用命令参数 |
 | [剪贴板](../phase3/CLIPBOARD.md) | UTF-8、PNG、JPEG 历史，搜索、恢复、删除、清空、隐私暂停、敏感标记过滤、禁用时释放监听 | 合成器须支持一种 data-control 协议。仅普通选择区。历史全部在内存中 |
 | [通知](../phase3/NOTIFICATIONS.md) | freedesktop 通知服务、历史、按钮、超时、勿扰、信息中心与名称冲突处理 | 须显式启用。DMS 等服务占用时等待。不读取其他服务的历史 |
-| [托盘](../phase3/TRAY.md) | StatusNotifierItem 与 DBusMenu、图标、展开、子菜单、动态更新、已有 watcher 共存 | 已测真实 Fcitx5 和协议对端。旧式 XEmbed 图标需应用或外部桥接支持 |
+| [托盘](../phase3/TRAY.md) | StatusNotifierItem 与 DBusMenu、主题图标、直接下拉、逐屏折叠、子菜单、动态更新、已有 watcher 共存 | 已测真实 Fcitx5 和协议对端。旧式 XEmbed 图标需应用或外部桥接支持 |
 | [会话](../phase3/SESSION.md) | 锁定、睡眠、休眠、注销、重启、关机，逐项确认，拒绝过期目标 | 仅在临时总线上执行六项操作。锁定依赖独立且可信的会话锁 |
 | [Nix 集成](../phase3/NIX.md) | 包、NixOS 模块、Home Manager 模块、服务单元、声明式素材、字体、外部程序、单一 TOML、CLI 与热重载 | 已对合成账号求值并验证生成配置。没有安装或激活到本机用户 |
 
