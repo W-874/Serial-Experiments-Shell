@@ -20,7 +20,7 @@ pub enum Align {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Shape {
     Fill,
-    Cover(Option<Artwork>),
+    Cover(Option<Artwork>, bool),
     Wallpaper(Artwork, WallpaperMode),
     Text(String, u8, Align),
     Icon(Icon, u8),
@@ -72,8 +72,19 @@ impl Scene {
         self.ops.push(Primitive {
             rect,
             color: self.background,
-            shape: Shape::Cover(pixels),
+            shape: Shape::Cover(pixels, false),
         });
+    }
+    pub(crate) fn app_icon(&mut self, rect: Rect, art: &Artwork, name: &str, color: Color) {
+        if crate::icons::symbolic(name) {
+            self.ops.push(Primitive {
+                rect,
+                color,
+                shape: Shape::Cover(Some(art.clone()), true),
+            });
+        } else {
+            self.cover(rect, Some(art.clone()));
+        }
     }
     pub fn text(
         &mut self,
@@ -210,6 +221,16 @@ fn draw_wallpaper(image: &mut Pixmap, bounds: Rect, source: &Pixmap, mode: Wallp
     );
 }
 
+fn tint(pixels: &Pixmap, color: Color) -> Pixmap {
+    let mut copy = pixels.clone();
+    let rgb = color.rgb();
+    for [r, g, b, a] in copy.data_mut().as_chunks_mut::<4>().0 {
+        let alpha = u16::from(*a);
+        [*r, *g, *b] = rgb.map(|c| ((u16::from(c) * alpha + 127) / 255) as u8);
+    }
+    copy
+}
+
 fn sk(c: Color) -> tiny_skia::Color {
     let [r, g, b] = c.rgb();
     tiny_skia::Color::from_rgba8(r, g, b, 255)
@@ -309,12 +330,21 @@ impl Renderer {
                 Shape::Wallpaper(art, mode) => {
                     draw_wallpaper(&mut image, r, &art.0, *mode);
                 }
-                Shape::Cover(art) => {
+                Shape::Cover(art, symbolic) => {
                     if let Some(cover) = art
                         .as_ref()
                         .map(|image| image.0.as_ref())
                         .or(self.cover.as_ref())
                     {
+                        // Symbolic exports are alpha masks. Color only the
+                        // bounded thumbnail; never modify shared pixels.
+                        let tinted;
+                        let cover = if *symbolic {
+                            tinted = tint(cover, op.color);
+                            &tinted
+                        } else {
+                            cover
+                        };
                         let (w, h) = (cover.width() as f32, cover.height() as f32);
                         let factor = (r.w as f32 / w).min(r.h as f32 / h);
                         let x = r.x as f32 + (r.w as f32 - w * factor) * 0.5;

@@ -27,6 +27,14 @@ const READ: OFlags = OFlags::RDONLY
     .union(OFlags::CLOEXEC)
     .union(OFlags::NONBLOCK);
 
+pub(crate) fn symbolic(name: &str) -> bool {
+    Path::new(name)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .and_then(theme_name)
+        .is_some_and(|s| s.ends_with("-symbolic"))
+}
+
 pub(crate) fn theme_name(name: &str) -> Option<&str> {
     let stem = name
         .strip_suffix(".png")

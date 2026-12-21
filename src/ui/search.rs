@@ -529,10 +529,12 @@ impl View<'_> {
             } else {
                 index.entries[i].icon.as_ref()
             };
-            if let Some(Some(art)) = icon.and_then(|name| p.icons.get(name)) {
+            if let Some(name) = icon
+                && let Some(Some(art)) = p.icons.get(name)
+            {
                 self.frame
                     .scene
-                    .cover(Rect::new(15, y + 14, 22, 22), Some(art.clone()));
+                    .app_icon(Rect::new(15, y + 14, 22, 22), art, name, c);
             } else {
                 self.frame
                     .scene
