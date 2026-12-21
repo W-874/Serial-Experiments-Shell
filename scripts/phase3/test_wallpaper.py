@@ -1,4 +1,4 @@
-"""Pixel and lifecycle tests for SES wallpaper on disposable headless Sway."""
+"""Wallpaper pixels and lifecycle on disposable Sway and nested niri."""
 import argparse
 from pathlib import Path
 import shutil
@@ -230,7 +230,7 @@ color="#17344b"
 
 
 def backdrop(s, shots):
-    """Only the throwaway niri socket gets a temporary config and Overview."""
+    """Run overview, window geometry and workspace motion on the throwaway socket."""
     s.nest_niri(bindings='layout { background-color "transparent"; }\n')
     s.start("--mock", "--fixed-time", config=scene("solid"))
     s.wait(lambda st: st["outputs"][0]["wallpaper"], "nested background")
@@ -261,11 +261,12 @@ def backdrop(s, shots):
         s.spawn("foot", "--title", f"Fixture {n}", "sleep", "45")
         until(lambda: len(s.niri_msg("windows")) == n + 1, message="nested fixture windows")
 
+    accent, gray = (125, 207, 255), (119, 119, 119)
+
     def squares():
         s.run("grim", "-t", "png", image)
         with Image.open(image) as frame:
             frame = frame.convert("RGB")
-            accent, gray = (125, 207, 255), (119, 119, 119)
             # Some clients size in character cells. Measure window boundaries
             # from the composited pixels instead of assuming half-screen widths.
             def stripe(x, y):
@@ -291,8 +292,38 @@ def backdrop(s, shots):
     until(squares, message="2px square niri borders with 4px gaps")
     if shots:
         shutil.copyfile(image, shots / "niri-borders.png")
+    # Slow only the private compositor's transition. Observe the actual moving
+    # window border, not a guessed time offset or a settled workspace.
+    animated = s.root / "animated.kdl"
+    animated.write_text('animations { workspace-switch { duration-ms 2200; curve "linear"; }; }\n'
+                        'hotkey-overlay { skip-at-startup; }\n'
+                        'xwayland-satellite { off; }\n'
+                        f'include "{rule}"\n')
+    s.run("niri", "validate", "-c", animated)
+    s.run("niri", "msg", "action", "load-config-file", "--path", animated)
+    s.run("niri", "msg", "action", "focus-workspace-down")
+
+    def moving():
+        s.run("grim", "-t", "png", image)
+        with Image.open(image) as frame:
+            frame = frame.convert("RGB")
+            borders = (accent, gray)
+            edge = max((y for y in range(26, frame.height)
+                        if frame.getpixel((4, y)) in borders), default=0)
+            if not frame.height // 4 < edge < frame.height * 3 // 4:
+                return False
+            # No compositor strip can appear across the wallpaper, even
+            # halfway through a workspace switch.
+            for x in (1, frame.width // 2, frame.width - 2):
+                for y in range(edge + 3, frame.height):
+                    assert frame.getpixel((x, y)) == BACKGROUND, (x, y, frame.getpixel((x, y)))
+        return True
+
+    until(moving, message="wallpaper visible across a moving workspace boundary")
+    if shots:
+        shutil.copyfile(image, shots / "wallpaper-switch.png")
     s.stop()
-    print("niri backdrop rule covers workspace gaps and overview margins")
+    print("niri wallpaper covers moving workspace gaps and overview margins, 4px gaps and 2px borders OK")
 
 
 def main():

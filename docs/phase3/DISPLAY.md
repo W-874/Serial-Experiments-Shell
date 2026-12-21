@@ -38,11 +38,11 @@ color = "#112233"
 
 niri 默认把普通背景图层放进各自的工作区，滑动时会露出工作区之间的底色。需要固定壁纸时，可在 niri 配置中引用[壁纸规则](wallpaper.kdl)。它让工作区背景透明，并且只把命名空间为 `ses-wallpaper` 的图层放入[工作区之间的背景层](https://github.com/niri-wm/niri/wiki/Configuration%3A-Layer-Rules#place-within-backdrop)。已有透明背景时只需加入 `layer-rule` 块。SES 不会写入或重载合成器配置。
 
-运行 `niri validate -c docs/phase3/wallpaper.kdl` 可检查语法。下方壁纸测试还会在嵌套 niri 中打开概览，验证规则生效前后工作区外围的实际像素。
+运行 `niri validate -c docs/phase3/wallpaper.kdl` 可检查语法。下方壁纸测试在嵌套 niri 中对比规则生效前后的概览边缘，并在[工作区切换途中](../screenshots/native/wallpaper-switch.png)检查窗口下方的背景是否连续。
 
 ### SES 独立窗口样式
 
-[可选的 niri 样式](niri.kdl)引用同目录的 `wallpaper.kdl`。把两个文件放在一起，在原有布局之后包含 `niri.kdl` 即可。此样式将窗口间距设为 4 个逻辑像素，边框宽度设为 2 个逻辑像素，直角，活动窗使用默认强调色 `#7dcfff`，非活动窗使用灰色 `#777777`。关闭额外焦点环和阴影，保留原本的按键、输出和启动项。窗口边框由 niri 绘制，若自行更换 SES 强调色，可同步调整 `border.active-color`。
+[可选的 niri 样式](niri.kdl)引用同目录的 `wallpaper.kdl`。把两个文件放在一起，在原有布局之后包含 `niri.kdl` 即可。此样式将窗口间距设为 4 个逻辑像素，边框宽度设为 2 个逻辑像素，直角，活动窗使用默认强调色 `#7dcfff`，非活动窗使用灰色 `#777777`。关闭额外焦点环和阴影，保留原本的按键、输出和启动项。窗口边框由 niri 绘制，若自行更换 SES 强调色，可同步调整 `border.active-color`。[两窗口示例](../screenshots/native/niri-borders.png)来自隔离 niri，左侧窗口未激活，右侧窗口已激活。
 
 ## 屏幕提示
 
