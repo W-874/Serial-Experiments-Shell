@@ -223,6 +223,20 @@ def radios_and_levels(s):
     print("Mock radio, discarded credentials, pairing, wheel, middle click and slider path OK")
 
 
+def late_keymap(s):
+    # wtype removes its transient keyboard after sending Escape. On this
+    # seat Sway can then send enter to a new client before the next keymap.
+    s.seat()
+    for _ in range(2):
+        s.start("--read-only", "--fixed-time", config="[bar]\nleft=[]\ncenter=[]\nright=['bluetooth']")
+        s.ses("open", "bluetooth")
+        panel(s, "bluetooth")
+        s.key("Escape")
+        panel(s, None)
+        s.stop()
+    print("Focus, late keymap and Escape across a same-seat daemon restart OK")
+
+
 def no_compositor_feed(s):
     s.seat()
     state = s.start("--fixed-time", "--read-only")
@@ -502,6 +516,8 @@ if __name__ == "__main__":
             config(s)
             hotplug(s)
             focus(s)
+        with Session(args.binary) as s:
+            late_keymap(s)
         with Session(args.binary) as s:
             no_compositor_feed(s)
         with Session(args.binary) as s:

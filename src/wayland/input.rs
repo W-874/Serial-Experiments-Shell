@@ -4,18 +4,63 @@ use crate::{
     config::Module,
     ui::{Action, Key, Page, Target},
 };
+use smithay_client_toolkit::dispatch2::Dispatch2;
 use smithay_client_toolkit::seat::{
     Capability, SeatHandler, SeatState,
-    keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
+    keyboard::{KeyEvent, KeyboardData, KeyboardHandler, Keysym, Modifiers, RawModifiers},
     pointer::{CursorIcon, PointerEvent, PointerEventKind, PointerHandler, ThemeSpec},
 };
 use std::time::{Duration, Instant};
 use wayland_client::{
     Connection, Proxy, QueueHandle,
     protocol::{
-        wl_keyboard::WlKeyboard, wl_pointer::WlPointer, wl_seat::WlSeat, wl_surface::WlSurface,
+        wl_keyboard::{self, WlKeyboard},
+        wl_pointer::WlPointer,
+        wl_seat::WlSeat,
+        wl_surface::WlSurface,
     },
 };
+
+// A headless or hot-plugged seat can send enter before its first keymap.
+// SCTK 0.21 only calls KeyboardHandler::enter once it can translate held
+// keys. Record the protocol focus independently and still use its XKB path
+// for every key. Never infer focus from an arriving keystroke.
+struct Keyboard(KeyboardData<App, ()>);
+impl Dispatch2<WlKeyboard, App> for Keyboard {
+    fn event(
+        &self,
+        app: &mut App,
+        keyboard: &WlKeyboard,
+        event: wl_keyboard::Event,
+        conn: &Connection,
+        qh: &QueueHandle<App>,
+    ) {
+        if app
+            .keyboard
+            .as_ref()
+            .is_none_or(|(_, current)| keyboard != current)
+        {
+            return;
+        }
+        if let wl_keyboard::Event::Enter { surface, .. } = &event {
+            app.keyboard_focus = app
+                .surface_mut(surface)
+                .is_some_and(|s| s.role == Role::Panel);
+        }
+        self.0.event(app, keyboard, event, conn, qh);
+    }
+}
+
+impl App {
+    fn keyboard_left(&mut self) {
+        self.keyboard_focus = false;
+        if self.shell.approval().is_some() {
+            self.shell.reject_approval();
+            self.clear_input();
+            self.dirty = true;
+        }
+    }
+}
 
 impl SeatHandler for App {
     fn seat_state(&mut self) -> &mut SeatState {
@@ -31,10 +76,8 @@ impl SeatHandler for App {
     ) {
         match capability {
             Capability::Keyboard if self.keyboard.is_none() => {
-                match self.seats.get_keyboard(qh, &seat, None) {
-                    Ok(keyboard) => self.keyboard = Some((seat, keyboard)),
-                    Err(e) => eprintln!("ses: keyboard: {e}"),
-                }
+                let keyboard = seat.get_keyboard(qh, Keyboard(KeyboardData::new(seat.clone(), ())));
+                self.keyboard = Some((seat, keyboard));
             }
             Capability::Pointer if self.pointer.is_none() => {
                 let surface = self.wl.compositor.create_surface(qh);
@@ -67,7 +110,8 @@ impl SeatHandler for App {
             {
                 kb.release();
             }
-            self.keyboard_focus = false;
+            self.ime = None;
+            self.keyboard_left();
         }
         if capability == Capability::Pointer
             && self.pointer.as_ref().is_some_and(|(s, _)| *s == seat)
@@ -88,14 +132,12 @@ impl KeyboardHandler for App {
         _: &Connection,
         _: &QueueHandle<Self>,
         _: &WlKeyboard,
-        s: &WlSurface,
+        _: &WlSurface,
         _: u32,
         _: &[u32],
         _: &[Keysym],
     ) {
-        self.keyboard_focus = self
-            .surface_mut(s)
-            .is_some_and(|surface| surface.role == Role::Panel);
+        // Keyboard::event recorded the raw enter, including on seats with no keymap.
     }
     fn leave(
         &mut self,
@@ -109,12 +151,7 @@ impl KeyboardHandler for App {
             .surface_mut(surface)
             .is_some_and(|s| s.role == Role::Panel)
         {
-            self.keyboard_focus = false;
-            if self.shell.approval().is_some() {
-                self.shell.reject_approval();
-                self.clear_input();
-                self.dirty = true;
-            }
+            self.keyboard_left();
         }
     }
     fn press_key(
