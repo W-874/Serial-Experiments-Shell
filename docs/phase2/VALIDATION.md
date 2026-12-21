@@ -1,6 +1,6 @@
 # 原生系统集成与日用桌面验收
 
-在 [X280](X280.md) 的 x86_64-linux 环境验证。包含 `939a64e` 的托盘与图标修正，以及 `fefcf96` 的电源与居中调整。实际试用只切换当前会话，未改写 niri 原配置和登录启动项。范围边界见[待验证项](KNOWN_ISSUES.md)，启动方式见[使用手册](../USAGE.md)。
+在 [X280](X280.md) 的 x86_64-linux 环境验证。运行代码截至 `3f507c9`，包含 `939a64e` 的托盘调整和 `fefcf96` 的电源与居中修正。实际试用只切换当前会话，未改写 niri 原配置和登录启动项。范围边界见[待验证项](KNOWN_ISSUES.md)，启动方式见[使用手册](../USAGE.md)。
 
 ## 与第一阶段对照
 
@@ -21,7 +21,7 @@
 
 | 数据来源 | 画面与观察 |
 |---|---|
-| X280 实体设备，只读 | [已充满与电池健康度](../screenshots/native/x280-battery-120.png)、[拔电后顶栏](../screenshots/native/x280-bar-unplugged.png)、[实际背光](../screenshots/native/x280-brightness-120.png)。使用系统总线、内核和本机 Pulse 端口，未改变设置 |
+| X280 实体设备，只读 | [已充满与电池健康度](../screenshots/native/x280-battery-120.png)、[拔电后顶栏](../screenshots/native/x280-bar-unplugged.png)、[低电量接电](../screenshots/native/x280-bar-plugged.png)、[实际背光](../screenshots/native/x280-brightness-120.png)。使用系统总线、内核和本机 Pulse 端口，未改变设置 |
 | 真实播放器 | [mpv 播放](../screenshots/native/mpv-playing.png)。私有 MPRIS 会话和程序生成的测试音频，输出为空设备 |
 | 真实输入法 | [拼音候选](../screenshots/native/fcitx-candidates.png)、[提交后中文匹配](../screenshots/native/fcitx-commit.png)。候选窗来自 Fcitx5，应用名是合成的 |
 | 真实桌面应用 | [foot 与 notify-send](../screenshots/native/client-notification.png)、[Fcitx5 键盘图标](../screenshots/native/client-tray-icon.png)、[直接下拉菜单](../screenshots/native/client-tray.png)。测试通知按钮返回 `open`，终端保留焦点 |
@@ -44,7 +44,7 @@ cargo test --locked --lib backend::native::audio::tests::private_pulse_server --
 cargo build --locked --release --bin ses
 ```
 
-标准工作区测试 140 项通过。私有 Pulse 测试单独通过，另有一项只读的本机图标覆盖检查。合计 142 个不同用例，覆盖状态模型、失效目标、顺序、边界值、组件、配置、CLI 和离屏回归。
+标准工作区测试 140 项通过。私有 Pulse 测试单独通过，另有一项[只读的本机图标覆盖检查](../phase3/LAUNCHER.md)，本次解析到全部 40 个应用的图标。合计 142 个不同用例，覆盖状态模型、失效目标、顺序、边界值、组件、配置、CLI 和离屏回归。
 
 ## 图层与像素
 
@@ -74,7 +74,7 @@ niri validate -c docs/phase3/bindings.kdl
 niri validate -c docs/phase3/niri.kdl
 ```
 
-上一轮发布版通过 23 组检查。本次日用调整后，Nix 包首轮有 22 组通过，托盘用例发现菜单请求发出后至下一帧之间的快速点击可能丢失。`3f507c9` 分开处理菜单与顶栏图标的失效。隔离调试版已验证连续切换，最终发布构建与完整复测仍待完成。[统一入口](../../scripts/test-native.sh)只使用临时环境。用例可按 `scripts/phase2/test_<名称>.py` 或 `scripts/phase3/test_<名称>.py` 单独运行。第二个日用用例为 `test_daily.py --nested`。各组不需要在登录桌面抓屏或操作输入。
+Cargo 发布版和 Nix 正式包各自通过全部 23 组检查。首轮复验发现第一个应用的菜单请求与下一帧提交之间可能丢失第二次点击。`3f507c9` 将图标列表的身份变更和菜单行刷新分开处理。用例在第一次请求到达时直接点击另一个图标，再返回上一份菜单，核实第二个应用已收到请求且菜单未被覆盖。[统一入口](../../scripts/test-native.sh)只使用临时环境。用例可按 `scripts/phase2/test_<名称>.py` 或 `scripts/phase3/test_<名称>.py` 单独运行。第二个日用用例为 `test_daily.py --nested`。各组不需要在登录桌面抓屏或操作输入。
 
 | 组 | 验证内容 |
 |---|---|
@@ -102,7 +102,7 @@ bash scripts/with-test-fonts.sh python3 scripts/phase3/test_clients.py --fcitx "
   --adwaita "/etc/profiles/per-user/$USER/share/icons/Adwaita" --shots renders/verify/clients
 ```
 
-可选的 `--adwaita` 指向已安装主题目录，额外核实黑色顶栏上的键盘图标可见。真实 Fcitx5 / Rime 在两种显示环境中均收到物理键码 `nihao`。预编辑时不提前过滤，选词“你好”后匹配数从 5 减为 2，逐字删除后为 3、5。退出面板释放输入。另一个 niri 用例从 `Terminal=true` 启动私有 foot，核实通知操作信号、焦点和 Fcitx5 的 StatusNotifierItem 登记、DBusMenu、退出清理。
+可选的 `--adwaita` 指向已安装主题目录，额外核实黑色顶栏上的键盘图标可见。嵌套 niri 中曾有一次切换输入法超时。`8cef6d2` 让用例在启动器拿到键盘焦点后继续等到 Fcitx 的输入上下文就绪，再请求切换。复测时，真实 Fcitx5 / Rime 在两种显示环境中均收到物理键码 `nihao`。预编辑时不提前过滤，选词“你好”后匹配数从 5 减为 2，逐字删除后为 3、5。退出面板释放输入。另一个 niri 用例从 `Terminal=true` 启动私有 foot，核实通知操作信号、焦点和 Fcitx5 的 StatusNotifierItem 登记、DBusMenu、退出清理。
 
 ## NixOS 与 Home Manager
 
@@ -126,7 +126,7 @@ nix develop .#test -c bash scripts/with-test-fonts.sh python3 scripts/phase3/tes
 
 仓库的 flake 检查使用真实 NixOS 模块系统及 Home Manager 的最小选项接口，不增加 flake 输入。[模块说明](../phase3/NIX.md)另给出使用真实 Home Manager 的检查入口。本次也通过 26.11 的 `9119e111` 求值并构建了相同检查，生成的日用 TOML 逐字节一致。日用测试先核对其与 `examples/daily.toml` 的解析值，再在临时 XDG 目录安装指向 Nix store 的链接。不显式指定文件启动，验证自动发现和配置替换。整个过程不激活系统或用户配置。
 
-本机的 `nix flake check` 和 `nix build` 通过。Nix 对自定义的 `homeManagerModules` 输出给出不识别警告，故另用上述真实 Home Manager 检查。默认会话目标与合成目标生成的两种用户服务都通过了 `systemd-analyze --user --man=no --generators=no verify`。只构建 x86_64-linux，检查跳过了 aarch64-linux。正式包只安装 `bin/ses`，共 10,641,688 字节。49 个闭包路径中未检出字体和图片。包测试还验证了在没有 PATH 的环境中显式指定本地文件和缺少素材时的错误行为。文件大小不代表运行内存。
+本机的 `nix flake check` 和 `nix build` 通过。Nix 对自定义的 `homeManagerModules` 输出给出不识别警告，故另用上述真实 Home Manager 检查。打包后的 SES 使用这份配置通过双屏 Sway 与嵌套 niri 验证。默认会话目标与合成目标生成的两种用户服务都通过了 `systemd-analyze --user --man=no --generators=no verify`。只构建 x86_64-linux，检查跳过了 aarch64-linux。正式包只安装 `bin/ses`，共 10,642,000 字节。49 个闭包路径中未检出字体和图片。包测试还验证了在没有 PATH 的环境中显式指定本地文件和缺少素材时的错误行为。文件大小不代表运行内存。
 
 ## 实机只读复核
 
