@@ -34,6 +34,12 @@ color = "#112233"
 
 同一路径替换图片后运行 `ses reload`。缺失、空文件或文件字节数超限会导致配置加载失败，保留现有配置。像素在后台解码，解码失败时已显示的背景会保留。首次加载失败时显示底色。`ses stats` 的 `wallpaper.loading` 和 `wallpaper.error` 可用于检查加载结果。`ses check-config` 会同步检查图片解码。
 
+### niri 工作区之间的背景
+
+niri 默认把普通背景图层放进各自的工作区，滑动时会露出工作区之间的底色。需要固定壁纸时，可在 niri 配置中引用[壁纸规则](wallpaper.kdl)。它让工作区背景透明，并且只把命名空间为 `ses-wallpaper` 的图层放入[工作区之间的背景层](https://github.com/niri-wm/niri/wiki/Configuration%3A-Layer-Rules#place-within-backdrop)。已有透明背景时只需加入 `layer-rule` 块。SES 不会写入或重载合成器配置。
+
+运行 `niri validate -c docs/phase3/wallpaper.kdl` 可检查语法。下方壁纸测试还会在嵌套 niri 中打开概览，验证规则生效前后工作区外围的实际像素。
+
 ## 屏幕提示
 
 ```toml

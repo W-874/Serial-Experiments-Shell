@@ -229,6 +229,38 @@ color="#17344b"
     print("Wallpaper passed all modes, PNG/JPEG, reload, error recovery and fractional hotplug")
 
 
+def backdrop(s, shots):
+    """Only the throwaway niri socket gets a temporary config and Overview."""
+    s.nest_niri(bindings='layout { background-color "transparent"; }\n')
+    s.start("--mock", "--fixed-time", config=scene("solid"))
+    s.wait(lambda st: st["outputs"][0]["wallpaper"], "nested background")
+    wrapper = s.root / "with-background.kdl"
+    rule = Path(__file__).resolve().parents[2] / "docs/phase3/wallpaper.kdl"
+    wrapper.write_text(f'include "niri.kdl"\ninclude "{rule}"\n')
+    s.run("niri", "validate", "-c", wrapper)
+    image = s.root / "overview.png"
+
+    def drawn(fixed):
+        s.run("grim", "-t", "png", image)
+        with Image.open(image) as frame:
+            colors = [frame.getpixel((x, y))[:3] for x in (7, frame.width - 8)
+                      for y in (68, frame.height // 2, frame.height - 8)]
+            return all((c == BACKGROUND) == fixed for c in colors)
+
+    until(lambda: drawn(True), message="normal wallpaper")
+    s.run("niri", "msg", "action", "open-overview")
+    until(lambda: drawn(False), message="uncovered overview margin without rule")
+    s.run("niri", "msg", "action", "load-config-file", "--path", wrapper)
+    until(lambda: drawn(True), message="backdrop covered on all sides")
+    if shots:
+        shots.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(image, shots / "wallpaper-backdrop.png")
+    s.run("niri", "msg", "action", "close-overview")
+    s.wait(lambda st: not st["keyboardFocus"], "background does not take focus")
+    s.stop()
+    print("niri backdrop rule covers workspace gaps and overview margins")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path, default=Path("target/debug/ses"))
@@ -236,6 +268,8 @@ def main():
     args = parser.parse_args()
     with WallpaperSession(args.binary) as s:
         exercise(s, args.shots)
+    with WallpaperSession(args.binary) as s:
+        backdrop(s, args.shots)
 
 
 if __name__ == "__main__":
