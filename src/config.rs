@@ -392,10 +392,15 @@ impl Config {
         let user = std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")).filter(|p|p.is_absolute()))
+            .or_else(|| {
+                std::env::var_os("HOME")
+                    .map(|h| PathBuf::from(h).join(".config"))
+                    .filter(|p| p.is_absolute())
+            })
             .map(|p| p.join("ses/config.toml"));
         let dirs = std::env::var_os("XDG_CONFIG_DIRS")
-            .filter(|s| !s.is_empty()).unwrap_or_else(|| "/etc/xdg".into());
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "/etc/xdg".into());
         // Choose exactly one file. A malformed or unreadable user config must
         // fail visibly rather than enabling a system-wide configuration.
         user.iter().cloned().chain(std::env::split_paths(&dirs)

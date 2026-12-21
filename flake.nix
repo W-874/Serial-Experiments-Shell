@@ -7,6 +7,14 @@
       perSystem = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ];
       packagesFor = system: nixpkgs.legacyPackages.${system};
     in {
+      nixosModules = {
+        default = self.nixosModules.ses;
+        ses = import ./nix/nixos.nix { inherit self; };
+      };
+      homeManagerModules = {
+        default = self.homeManagerModules.ses;
+        ses = import ./nix/home-manager.nix { inherit self; };
+      };
       devShells = perSystem (system:
         let
           pkgs = packagesFor system;
@@ -19,13 +27,16 @@
           default = shell [ ];
           test = (shell (with pkgs; [
             (python3.withPackages (p: [ p.pillow p.dbus-next ]))
-            sway-unwrapped swaybg wtype foot grim niri wayland-utils wl-clipboard
+            sway-unwrapped swaybg wtype foot grim niri wayland-utils wl-clipboard bubblewrap
             dbus pulseaudio time mpv
           ])).overrideAttrs (_: {
             SES_TEST_MPRIS_PLUGIN = "${pkgs.mpvScripts.mpris}/share/mpv/scripts/mpris.so";
           });
         });
-      checks = perSystem (system: { inherit (self.packages.${system}) default; });
+      checks = perSystem (system: {
+        inherit (self.packages.${system}) default;
+        modules = import ./nix/check.nix { inherit self nixpkgs system; };
+      });
       packages = perSystem (system:
         let
           pkgs = packagesFor system;

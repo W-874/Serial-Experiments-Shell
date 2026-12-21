@@ -1,0 +1,183 @@
+{
+  self,
+  nixpkgs,
+  system,
+  homeManager ? null,
+}:
+
+let
+  pkgs = nixpkgs.legacyPackages.${system};
+  inherit (pkgs) lib;
+  sesPackage = self.packages.${system}.default;
+  exe = lib.getExe' sesPackage "ses";
+
+  # Exercise the public TOML examples, merged options, paths and typed values.
+  full = builtins.fromTOML (builtins.readFile ../examples/full.toml);
+  monitors = builtins.fromTOML (builtins.readFile ../examples/multi-output.toml);
+  settings =
+    full
+    // monitors
+    // {
+      modules = full.modules // {
+        tray = true;
+        clipboard = false;
+        wallpaper = true;
+        osd = true;
+      };
+      wallpaper = {
+        mode = "solid";
+        color = "#000000";
+      };
+      osd = {
+        output = "active";
+        position = "bottom";
+        timeoutMs = 1500;
+      };
+      outputs = monitors.outputs // {
+        "DP-1" = (monitors.outputs."DP-1" or { }) // {
+          wallpaper = {
+            mode = "fit";
+            image = ../docs/screenshots/panels/hub.png;
+          };
+          osd = {
+            position = "top-left";
+            margin = 30;
+          };
+        };
+      };
+      services = {
+        readOnly = true;
+        volumeLimit = 70;
+      };
+      launcher = {
+        terminal = [
+          "foot"
+          "--"
+        ];
+        history = false;
+      };
+      tray.maxItems = 4;
+      extensions.nearby = {
+        enable = true;
+        snapshot = ../fixtures/nearby.json;
+      };
+    };
+  enabled = {
+    inherit settings;
+    enable = true;
+    systemd = {
+      enable = true;
+      target = "test-session.target";
+    };
+    fontPackages = [ pkgs.jetbrains-mono ];
+    extraPackages = [ pkgs.foot ];
+  };
+
+  # Only the Home Manager interfaces we use. No Home Manager input, user
+  # profile or activation script is needed for the repository's flake check.
+  hmInterface = {
+    options = with lib.types; {
+      home.packages = lib.mkOption {
+        type = listOf package;
+        default = [ ];
+      };
+      fonts.fontconfig.enable = lib.mkEnableOption "profile fonts";
+      xdg.configFile = lib.mkOption {
+        type = attrsOf (submodule {
+          options.source = lib.mkOption { type = path; };
+        });
+        default = { };
+      };
+      systemd.user.services = lib.mkOption {
+        type = attrsOf (attrsOf (attrsOf (either str (listOf (either str package)))));
+        default = { };
+      };
+    };
+  };
+  home =
+    opts:
+    let
+      modules = [
+        self.homeManagerModules.default
+        { programs.ses = opts; }
+      ];
+    in
+    if homeManager == null then
+      (lib.evalModules {
+        specialArgs = { inherit pkgs; };
+        modules = [ hmInterface ] ++ modules;
+      }).config
+    else
+      (homeManager.lib.homeManagerConfiguration {
+        inherit pkgs;
+        modules = modules ++ [
+          {
+            home = {
+              username = "ses-example";
+              homeDirectory = "/home/ses-example";
+              stateVersion = "26.11";
+            };
+          }
+        ];
+      }).config;
+  os =
+    opts:
+    (nixpkgs.lib.nixosSystem {
+      inherit system;
+      modules = [
+        self.nixosModules.default
+        {
+          system.stateVersion = "26.11";
+          programs.ses = opts;
+        }
+      ];
+    }).config;
+
+  disabled = home (enabled // { enable = false; });
+  manual = home { enable = true; };
+  standalone = os { enable = true; };
+  user = home enabled;
+  machine = os enabled;
+  file = user.xdg.configFile."ses/config.toml".source;
+  userUnit = user.systemd.user.services.ses;
+  machineUnit = machine.systemd.user.services.ses;
+in
+assert !(lib.elem sesPackage disabled.home.packages);
+assert !(disabled.xdg.configFile ? "ses/config.toml");
+assert !(disabled.systemd.user.services ? ses);
+assert manual.xdg.configFile ? "ses/config.toml";
+assert !(manual.systemd.user.services ? ses);
+assert !(standalone.systemd.user.services ? ses);
+assert !(standalone.environment.etc ? "xdg/ses/config.toml");
+assert !machine.networking.networkmanager.enable && !machine.hardware.bluetooth.enable;
+assert !machine.services.upower.enable;
+assert lib.elem sesPackage user.home.packages && lib.elem pkgs.foot user.home.packages;
+assert lib.elem pkgs.jetbrains-mono user.home.packages && user.fonts.fontconfig.enable;
+assert
+  lib.filter (lib.hasPrefix "ses/") (builtins.attrNames user.xdg.configFile) == [
+    "ses/config.toml"
+  ];
+assert toString file == toString machine.environment.etc."xdg/ses/config.toml".source;
+assert map toString userUnit.Unit.X-Reload-Triggers == [ (toString file) ];
+assert lib.toList userUnit.Service.ExecStart == [ "${exe} daemon --config %E/ses/config.toml" ];
+assert machineUnit.serviceConfig.ExecStart == "${exe} daemon --config /etc/xdg/ses/config.toml";
+assert machineUnit.unitConfig.ConditionPathExists == "!%E/ses/config.toml";
+assert userUnit.Install.WantedBy == [ enabled.systemd.target ];
+assert machineUnit.partOf == userUnit.Install.WantedBy;
+assert userUnit.Service.ExecReload == "${exe} reload";
+assert machineUnit.serviceConfig.ExecReload == userUnit.Service.ExecReload;
+pkgs.runCommand "ses-nix-modules"
+  {
+    expected = builtins.toJSON settings;
+    nativeBuildInputs = [ pkgs.python3 ];
+  }
+  ''
+    ${exe} check-config --config ${file}
+    python3 -I - ${file} <<'PY'
+    import json, os, sys, tomllib
+    with open(sys.argv[1], "rb") as config:
+        assert tomllib.load(config) == json.loads(os.environ["expected"])
+    PY
+    mkdir "$out"
+    cp ${file} "$out/config.toml"
+  ''

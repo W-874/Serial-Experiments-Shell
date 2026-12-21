@@ -146,3 +146,63 @@ fn explicit_system_files_need_no_fontconfig_program_or_bundled_artwork() {
     assert!(render(&theme) == baseline);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn xdg_selects_one_config_and_only_validates_enabled_assets() {
+    use std::fs;
+    let root = std::env::temp_dir().join(format!("ses-xdg-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let user = root.join("home/ses/config.toml");
+    let system = root.join("system/ses/config.toml");
+    for file in [&user, &system] {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+    }
+    let check = || {
+        ses()
+            .env("XDG_CONFIG_HOME", root.join("home"))
+            .env(
+                "XDG_CONFIG_DIRS",
+                format!(
+                    "relative:{}:{}",
+                    root.join("absent").display(),
+                    root.join("system").display()
+                ),
+            )
+            .arg("check-config")
+            .output()
+            .unwrap()
+    };
+    let expected = |path: &Path| {
+        let result = check();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(
+            String::from_utf8(result.stdout).unwrap().trim(),
+            format!("OK {}", path.display())
+        );
+    };
+    expected(&user);
+    fs::write(&system, "[osd]\noutput='all'\nposition='bottom-right'\n").unwrap();
+    expected(&system);
+    fs::write(&user, "[osd]\ntimeoutMs=2").unwrap();
+    assert!(!check().status.success());
+    let config = "[modules]\nwallpaper=true\n[wallpaper]\nmode='fit'\nimage='photo.png'";
+    fs::write(&user, config.replace("true", "false")).unwrap();
+    expected(&user);
+    fs::write(&user, config).unwrap();
+    assert!(!check().status.success());
+    let image = user.with_file_name("photo.png");
+    fs::write(&image, b"broken").unwrap();
+    assert!(!check().status.success());
+    tiny_skia::Pixmap::new(8, 4)
+        .unwrap()
+        .save_png(&image)
+        .unwrap();
+    expected(&user);
+    fs::write(&system, "bad config").unwrap();
+    expected(&user);
+    fs::remove_dir_all(root).unwrap();
+}
