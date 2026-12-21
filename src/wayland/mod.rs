@@ -307,9 +307,13 @@ impl App {
     fn reload(&mut self) -> Result<()> {
         let cfg = Config::load(&self.config, false)?;
         if self.shell.cfg.theme.font != cfg.theme.font
+            || self.shell.cfg.theme.cjk_font != cfg.theme.cjk_font
             || self.shell.cfg.theme.icon_font != cfg.theme.icon_font
+            || self.shell.cfg.theme.media_cover != cfg.theme.media_cover
+            || cfg.theme.media_cover.is_some()
         {
             self.renderer = Renderer::new(&cfg.theme, self.icons)?;
+            self.dirty = true;
             for screen in &mut self.screens {
                 for surface in screen.layers_mut() {
                     surface.reset_buffers();
@@ -372,34 +376,52 @@ impl App {
         Ok(json!({"panel":self.shell.panel.as_ref().map(|p|p.root.id())}))
     }
     fn diagnostics(&self) -> Value {
-        let outputs=self.screens.iter().map(|screen|{
-            let desktop=self.desktop(&screen.name);
-            let area=|slot:&Option<Surface>|slot.as_ref().filter(|s|s.configured).map(|s|
-                json!({"x":s.rect.x,"y":s.rect.y,"width":s.rect.w,"height":s.rect.h,"scale120":s.scale}));
-            json!({"name":screen.name,"width":screen.w,"height":screen.h,
-                "bar":area(&screen.bar),"panel":area(&screen.panel),
-                "shmBytes":screen.layers().map(Surface::memory).sum::<usize>(),
-                "surfaces":screen.layers().count(),
-                "slots":screen.layers().map(Surface::slot_count).sum::<usize>(),
-                "workspaces":desktop.workspaces.len(),"activeWorkspace":desktop.workspaces.iter().find(|w|w.active).map(|w|w.id),
-                "hasTitle":desktop.title.as_deref().is_some_and(|s|s!="Desktop")})
-        }).collect::<Vec<_>>();
+        let area = |slot: &Option<Surface>| {
+            slot.as_ref().filter(|s| s.configured).map(|s| {
+                json!({
+                    "x": s.rect.x, "y": s.rect.y,
+                    "width": s.rect.w, "height": s.rect.h,
+                    "scale120": s.scale,
+                })
+            })
+        };
+        let outputs = self
+            .screens
+            .iter()
+            .map(|screen| {
+                let desktop = self.desktop(&screen.name);
+                let active = desktop.workspaces.iter().find(|w| w.active);
+                json!({
+                    "name": screen.name, "width": screen.w, "height": screen.h,
+                    "bar": area(&screen.bar), "panel": area(&screen.panel),
+                    "shmBytes": screen.layers().map(Surface::memory).sum::<usize>(),
+                    "surfaces": screen.layers().count(),
+                    "slots": screen.layers().map(Surface::slot_count).sum::<usize>(),
+                    "workspaces": desktop.workspaces.len(),
+                    "activeWorkspace": active.map(|w| w.id),
+                    "hasTitle": desktop.title.as_deref().is_some_and(|s| s != "Desktop"),
+                })
+            })
+            .collect::<Vec<_>>();
         json!({
-            "outputs":outputs, "panel":self.shell.panel.as_ref().map(|p|p.root.id()),
-            "panelOutput":self.shell.panel.as_ref().map(|p|&p.output),
-            "keyboardFocus":self.keyboard_focus,
-            "niri":self.niri.as_ref().is_some_and(Niri::connected),
-            "niriListening":self.niri_token.is_some(),
-            "playing":self.shell.playing(),
+            "outputs": outputs,
+            "panel": self.shell.panel.as_ref().map(|p| p.root.id()),
+            "panelOutput": self.shell.panel.as_ref().map(|p| &p.output),
+            "keyboardFocus": self.keyboard_focus,
+            "niri": self.niri.as_ref().is_some_and(Niri::connected),
+            "niriListening": self.niri_token.is_some(),
+            "playing": self.shell.playing(),
             "timers": {
-                "minute":self.next_minute.is_some(), "progress":self.next_second.is_some(),
-                "operation":self.shell.deadline().is_some(), "reconnect":self.retry.is_some(),
-                "tooltip":self.hover.as_ref().is_some_and(|h| h.deadline.is_some())
+                "minute": self.next_minute.is_some(),
+                "progress": self.next_second.is_some(),
+                "operation": self.shell.deadline().is_some(),
+                "reconnect": self.retry.is_some(),
+                "tooltip": self.hover.as_ref().is_some_and(|h| h.deadline.is_some()),
             },
-            "frames":self.stats.frames, "wakeups":self.stats.wakeups,
-            "damagePixels":self.stats.damage_pixels,"auxiliary":self.stats.auxiliary,
-            "firstFrameUs":self.stats.first_frame, "glyphs":self.renderer.glyphs(),
-            "reloads":self.stats.reloads,"rejected":self.stats.rejected,
+            "frames": self.stats.frames, "wakeups": self.stats.wakeups,
+            "damagePixels": self.stats.damage_pixels, "auxiliary": self.stats.auxiliary,
+            "firstFrameUs": self.stats.first_frame, "glyphs": self.renderer.glyphs(),
+            "reloads": self.stats.reloads, "rejected": self.stats.rejected,
         })
     }
 }
@@ -563,13 +585,16 @@ pub fn run(options: Options) -> Result<()> {
     })?;
     let (globals, queue) = registry_queue_init::<App>(&conn).map_err(|e| e.to_string())?;
     let qh = queue.handle();
-    let platform=Platform{
-        compositor:CompositorState::bind(&globals,&qh).map_err(|e|format!("wl_compositor unavailable: {e}"))?,
-        shell:LayerShell::bind(&globals,&qh).map_err(|_|"compositor does not provide zwlr_layer_shell_v1; use ses render for offline previews")?,
-        shm:Shm::bind(&globals,&qh).map_err(|e|format!("wl_shm unavailable: {e}"))?,
-        fractional:globals.bind(&qh,1..=1,Silent).ok(),
-        viewporter:globals.bind(&qh,1..=1,Silent).ok(),
-        qh:qh.clone(),
+    let platform = Platform {
+        compositor: CompositorState::bind(&globals, &qh)
+            .map_err(|e| format!("wl_compositor unavailable: {e}"))?,
+        shell: LayerShell::bind(&globals, &qh).map_err(
+            |_| "compositor lacks zwlr_layer_shell_v1. Use ses render for offline previews",
+        )?,
+        shm: Shm::bind(&globals, &qh).map_err(|e| format!("wl_shm unavailable: {e}"))?,
+        fractional: globals.bind(&qh, 1..=1, Silent).ok(),
+        viewporter: globals.bind(&qh, 1..=1, Silent).ok(),
+        qh: qh.clone(),
     };
     let server = Server::bind().map_err(|e| e.to_string())?;
     let now = if options.fixed {

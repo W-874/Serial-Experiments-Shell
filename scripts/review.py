@@ -8,7 +8,7 @@ import argparse
 import csv
 import sys
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 
 PAGES = [
@@ -40,11 +40,74 @@ def measure(image, top):
     return left, bottom_bar, right - left, end - bottom_bar, slot, accent[-1] + 1 - slot
 
 
+def compare_native(shots, panels):
+    """Compare only like-for-like pixels. niri has its own workspace and wallpaper."""
+    def read(directory, name):
+        with Image.open(directory / f"{name}.png") as image:
+            # grim can truncate 614 logical rows × 1.25 to 767 on winit.
+            if image.size != (1366, 768) and not (name == "niri-150" and image.size == (1366, 767)):
+                raise ValueError(f"unexpected output size in {name}")
+            return image.convert("RGB")
+
+    for name, baseline, rect in [
+        ("hub", "hub", (323, 26, 1043, 326)),
+        ("network", "network", (1006, 26, 1366, 250)),
+        ("keyboard", "network-focus", (1006, 26, 1366, 250)),
+        ("collected", "collected", (1006, 26, 1366, 182)),
+    ]:
+        reference = read(panels, baseline)
+        sway = read(shots, "sway-" + name)
+        if name == "collected":
+            # Previous tests intentionally changed volume and SSID.
+            if ImageChops.difference(reference.crop(rect), sway.crop(rect)).getbbox():
+                raise ValueError("Sway collected panel differs from the offline image")
+            continue
+        if ImageChops.difference(reference, sway).getbbox():
+            raise ValueError(f"Sway {name} differs from the offline image")
+        niri = read(shots, "niri-" + name)
+        for box in (rect, (600, 0, 1366, 26)):
+            if ImageChops.difference(reference.crop(box), niri.crop(box)).getbbox():
+                raise ValueError(f"niri {name} differs from the offline image in {box}")
+
+    # With a fixed physical output, the vertical split at 2× changes the
+    # content. Fractional destination coordinates are compositor-rounded.
+    for scale, box in [("120", (323, 26, 1043, 326)), ("150", (233, 33, 1133, 408)),
+                       ("240", (322, 52, 1042, 768))]:
+        screen = read(shots, "sway-" + scale)
+        live = read(shots, "niri-" + scale)
+        x1, y1, x2, y2 = box
+        for x in (x1, x2 - 1):
+            for y in (y1, y2 - 1):
+                if max(screen.getpixel((x, y))) > 2:
+                    raise ValueError(f"{scale} panel corner at {(x, y)}")
+        # niri blends the fractional edge. Inspect the first fully covered
+        # pixel on each side, and leave the compositor's edge coverage alone.
+        for x in (x1 + 1, x2 - 2):
+            for y in (y1 + 1, y2 - 2):
+                if max(live.getpixel((x, y))) > 2:
+                    raise ValueError(f"niri {scale} panel corner at {(x, y)}")
+        for x, y in [(x1 - 1, y1 + 4), (x2, y1 + 4), (6, y1)] + (
+                [(x1 + 2, y2)] if y2 < screen.height else []):
+            if max(screen.getpixel((x, y))) < 10:
+                raise ValueError(f"{scale} panel spill at {(x, y)}")
+    if ImageChops.difference(read(shots, "niri-hub"), read(shots, "niri-120")).getbbox():
+        raise ValueError("niri did not recover the original 1× image")
+    for compositor in ("sway", "niri"):
+        calendar = read(shots, compositor + "-240-scroll")
+        if calendar.getpixel((375, 602)) != (125, 207, 255):
+            raise ValueError("keyboard scrolling did not reveal the selected date")
+    print("Wayland pixel and output geometry checks passed", file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--reference", type=Path, default=Path("assets"))
     parser.add_argument("--rendered", type=Path, default=Path("docs/screenshots/review"))
+    parser.add_argument("--native", type=Path, help="also check the Sway and niri capture directory")
+    parser.add_argument("--panels", type=Path, default=Path("docs/screenshots/panels"))
     args = parser.parse_args()
+    if args.native:
+        compare_native(args.native, args.panels)
     fields = ["x", "y", "width", "height", "slotX", "slotWidth"]
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow(["page", "component", *("ref_" + f for f in fields), *("ses_" + f for f in fields)])

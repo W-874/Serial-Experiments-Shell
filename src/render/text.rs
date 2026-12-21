@@ -7,7 +7,11 @@ use cosmic_text::{
     Attrs, Buffer, CacheKeyFlags, Family, FontSystem, Metrics, PhysicalGlyph, Shaping, SwashCache,
     SwashContent, Wrap, fontdb,
 };
-use std::{collections::HashMap, path::PathBuf, process::Command};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    process::Command,
+};
 use tiny_skia::Pixmap;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -36,6 +40,9 @@ pub struct Fonts {
 }
 
 fn resolve(family: &str, default: &str, env: &str) -> Option<PathBuf> {
+    if Path::new(family).is_absolute() {
+        return Path::new(family).is_file().then(|| family.into());
+    }
     if family == default
         && let Some(path) = std::env::var_os(env)
     {
@@ -44,12 +51,15 @@ fn resolve(family: &str, default: &str, env: &str) -> Option<PathBuf> {
             return Some(path);
         }
     }
-    // Standalone Cargo builds may use Fontconfig. The packaged default path
-    // always uses the three files supplied by the flake, even on a bare system.
+    // Ask the user's Fontconfig for one installed face, not the entire
+    // collection. The package has no font assets or hard-coded store paths.
     let output = Command::new("fc-match")
         .args(["--format=%{file}", "--", family])
         .output()
         .ok()?;
+    if !output.status.success() {
+        return None;
+    }
     let path = PathBuf::from(String::from_utf8(output.stdout).ok()?);
     path.is_file().then_some(path)
 }
@@ -62,15 +72,17 @@ fn load(
     exact: bool,
 ) -> Option<String> {
     let path = resolve(family, default, env)?;
+    let explicit = Path::new(family).is_absolute();
+    let requested = if explicit { default } else { family };
     let ids = db.load_font_source(fontdb::Source::File(path));
     let matched = ids.iter().copied().find(|&id| {
         db.face(id).is_some_and(|f| {
             f.families
                 .iter()
-                .any(|(name, _)| name.eq_ignore_ascii_case(family))
+                .any(|(name, _)| name.eq_ignore_ascii_case(requested))
         })
     });
-    let selected = matched.or_else(|| (!exact).then(|| ids.first().copied()).flatten());
+    let selected = matched.or_else(|| (explicit || !exact).then(|| ids.first().copied()).flatten());
     // TTC collections can contain many region variants. Keep only the selected face.
     for id in ids {
         if Some(id) != selected {
@@ -84,17 +96,20 @@ impl Fonts {
     pub fn new(theme: &Theme, icons: bool) -> Result<Self, String> {
         let mut db = fontdb::Database::new();
         let family = load(&mut db, &theme.font, "JetBrains Mono", "SES_FONT", false)
-            .ok_or("missing text font; install JetBrains Mono and fontconfig or use nix develop")?;
+            .ok_or("missing text font; declare an installed theme.font or an absolute font path")?;
         db.set_monospace_family(&family);
         if load(
             &mut db,
-            "Noto Sans CJK SC",
+            &theme.cjk_font,
             "Noto Sans CJK SC",
             "SES_CJK_FONT",
             true,
         )
         .is_none()
         {
+            if Path::new(&theme.cjk_font).is_absolute() {
+                return Err(format!("cannot load theme.cjkFont: {}", theme.cjk_font));
+            }
             let _ = load(&mut db, "Source Han Sans SC", "", "", true);
         }
         let symbols = if icons {
@@ -108,6 +123,9 @@ impl Fonts {
         } else {
             None
         };
+        if icons && symbols.is_none() && Path::new(&theme.icon_font).is_absolute() {
+            return Err(format!("cannot load theme.iconFont: {}", theme.icon_font));
+        }
         let system = FontSystem::new_with_locale_and_db("zh-CN".into(), db);
         Ok(Self {
             system,
@@ -332,6 +350,7 @@ mod tests {
             Icon::Bolt,
             Icon::Prev,
             Icon::Next,
+            Icon::Album,
             Icon::Play,
             Icon::Pause,
             Icon::Bell,

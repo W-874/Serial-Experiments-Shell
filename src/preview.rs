@@ -48,6 +48,23 @@ pub fn time() -> NaiveDateTime {
         .unwrap()
 }
 
+// Only an explicitly requested offline preview may read a project fixture.
+// The installed daemon never looks in the current working directory.
+fn nearby_preview(cfg: &mut Config) -> Result<(), String> {
+    let ext = &mut cfg.extensions.nearby;
+    ext.enable = true;
+    if ext.initial.is_empty() {
+        let path = ext
+            .snapshot
+            .clone()
+            .unwrap_or_else(|| "fixtures/nearby.json".into());
+        ext.read_snapshot(&path).map_err(|e| {
+            format!("{e}. Run at the project root or set extensions.nearby.snapshot in --config")
+        })?;
+    }
+    Ok(())
+}
+
 pub fn sample(name: &str, mut cfg: Config) -> Result<(Shell, Option<Module>), String> {
     let mut mock = Mock::default();
     let mut date = time();
@@ -89,11 +106,13 @@ pub fn sample(name: &str, mut cfg: Config) -> Result<(Shell, Option<Module>), St
             Some(Network)
         }
         "collected" => {
-            cfg.bar.right = Config::parse(include_str!("../example.toml"))?.bar.right;
+            cfg.bar
+                .right
+                .retain(|m| !matches!(m, Bluetooth | Brightness));
             Some(Controls)
         }
         "nearby" | "nearby-select" | "nearby-invalid" | "nearby-timeout" => {
-            cfg.extensions.nearby.enable = true;
+            nearby_preview(&mut cfg)?;
             Some(Nearby)
         }
         "network-focus" => Some(Network),

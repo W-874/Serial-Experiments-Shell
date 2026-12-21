@@ -18,6 +18,24 @@ import time
 from headless import Session
 
 EMPTY = "[bar]\nleft=[]\ncenter=[]\nright=[]\n"
+FAMILIES = {"SES_FONT": "JetBrains Mono", "SES_CJK_FONT": "Noto Sans CJK SC",
+            "SES_ICON_FONT": "JetBrainsMono Nerd Font"}
+
+
+def system_fonts(session):
+    """Record the choices in the disposable session, outside the sample window."""
+    result = {}
+    for key, family in FAMILIES.items():
+        override = session.env.get(key)
+        if override and Path(override).is_file():
+            path = Path(override)
+            source = key
+        else:
+            path = Path(session.run("fc-match", "--format=%{file}", "--", family))
+            source = "fc-match"
+        result[family] = dict(file=path.name, source=source,
+                              sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+    return result
 
 
 def stamp():
@@ -61,6 +79,14 @@ def write_record(out, name, data):
 
 def measure(args, session, number, case):
     pid = session.daemon.pid
+    if case in ("empty", "playing", "single", "niri"):
+        meta = args.out / "meta.json"
+        data = json.loads(meta.read_text())
+        choices = system_fonts(session)
+        if "fonts" in data and data["fonts"] != choices:
+            raise RuntimeError("font selection changed during benchmark")
+        data["fonts"] = choices
+        meta.write_text(json.dumps(data, indent=2) + "\n")
     print(stamp(), f"round {number} {case} warmup {args.warmup}s", flush=True)
     time.sleep(args.warmup)
     start = stamp()
@@ -221,7 +247,6 @@ def main():
         "binarySha256": hashlib.sha256(args.binary.read_bytes()).hexdigest(),
         "scriptSha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                          for p in (Path(__file__), Path(__file__).with_name("headless.py"))},
-        "fonts": {k: os.environ.get(k, "") for k in ("SES_FONT", "SES_ICON_FONT", "SES_CJK_FONT")},
         "flags": {k: str(v) for k, v in vars(args).items() if k not in ("out", "batch", "round")},
     }
     for n in range(1, args.rounds + 1):

@@ -93,7 +93,8 @@ fn run() -> Result<(), String> {
             let path = config
                 .or_else(Config::default_path)
                 .ok_or("no XDG_CONFIG_HOME or HOME")?;
-            Config::load(&path, optional)?;
+            let cfg = Config::load(&path, optional)?;
+            ses::render::load_cover(&cfg.theme)?;
             println!("OK {}", path.display());
             Ok(())
         }

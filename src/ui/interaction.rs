@@ -7,8 +7,6 @@ use chrono::{Datelike, Months, NaiveDateTime};
 use ses_components::{Item, Session, Snapshot};
 use std::time::{Duration, Instant};
 
-const FIXTURE: &[u8] = include_bytes!("../../fixtures/nearby.json");
-
 impl Panel {
     fn scroll_notices(&mut self, limit: usize, delta: i32) -> bool {
         let old = self.notification_offset.min(limit);
@@ -17,12 +15,15 @@ impl Panel {
     }
 }
 
-fn extension() -> Session {
+fn extension(cfg: &Config) -> Option<Session> {
+    if !cfg.enabled(Nearby) {
+        return None;
+    }
     let mut session = Session::new("nearby");
     session
-        .receive(session.generation(), FIXTURE)
-        .expect("validated embedded fixture");
-    session
+        .receive(session.generation(), &cfg.extensions.nearby.initial)
+        .ok()?;
+    Some(session)
 }
 
 pub struct Shell {
@@ -36,7 +37,7 @@ pub struct Shell {
 
 impl Shell {
     pub fn new(cfg: Config, devices: impl Backend + 'static, now: NaiveDateTime) -> Self {
-        let nearby = cfg.enabled(Nearby).then(extension);
+        let nearby = extension(&cfg);
         Self {
             cfg,
             devices: Box::new(devices),
@@ -51,8 +52,19 @@ impl Shell {
     }
     pub fn reload(&mut self, cfg: Config) {
         self.close();
-        if cfg.enabled(Nearby) != self.cfg.enabled(Nearby) {
-            self.nearby = cfg.enabled(Nearby).then(extension);
+        if cfg.enabled(Nearby) != self.cfg.enabled(Nearby)
+            || cfg.extensions.nearby != self.cfg.extensions.nearby
+        {
+            if cfg.enabled(Nearby)
+                && let Some(session) = &mut self.nearby
+            {
+                // Replacing a user's snapshot can reuse the same revision and
+                // action IDs. Invalidate targets from the old source as well.
+                let generation = session.reconnect();
+                let _ = session.receive(generation, &cfg.extensions.nearby.initial);
+            } else {
+                self.nearby = extension(&cfg);
+            }
             self.visibility_until = None;
         }
         self.cfg = cfg;
@@ -60,6 +72,7 @@ impl Shell {
     pub fn available(&self, m: Module) -> bool {
         self.cfg.enabled(m)
             && (m != Battery || self.state().battery.is_some())
+            && (m != Nearby || self.nearby.is_some())
             && (m != Clock
                 || [Calendar, Media, Notifications]
                     .into_iter()
@@ -265,7 +278,7 @@ impl Shell {
                 if let Some(ext) = &mut self.nearby {
                     self.visibility_until = None;
                     let generation = ext.reconnect();
-                    let _ = ext.receive(generation, FIXTURE);
+                    let _ = ext.receive(generation, &self.cfg.extensions.nearby.initial);
                     if let Some(p) = &mut self.panel {
                         p.location.focus = None;
                     }

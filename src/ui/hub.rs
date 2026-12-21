@@ -1,7 +1,7 @@
 use super::{Action, Page, Panel, Shell, View};
 use crate::{
     backend::{Command, State, Track},
-    config::{Color, Module::*},
+    config::Module::*,
     layout::Rect,
     render::{Align, Icon},
 };
@@ -51,24 +51,13 @@ impl View<'_> {
 
     fn player(&mut self, track: &Track, w: i32) {
         let t = self.theme;
-        // Local fallback artwork. The skyline is drawn in logical pixels.
         let cover = if w >= 320 { 72 } else { 0 };
         let start = if cover > 0 { 106 } else { 18 };
         if cover > 0 {
-            self.frame
-                .scene
-                .fill(Rect::new(18, 19, 72, 72), Color(0x18364e));
-            self.frame.scene.circle(54, 55, 50, t.accent);
-            for (i, h) in [
-                18, 23, 27, 29, 29, 27, 23, 18, 13, 10, 8, 6, 5, 6, 8, 12, 16, 21, 27,
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let x = 18 + (i * 72 / 19) as i32;
-                self.frame
-                    .scene
-                    .fill(Rect::new(x, 91 - h, 3, h), t.background);
+            if t.media_cover.is_some() {
+                self.frame.scene.cover(Rect::new(18, 19, 72, 72));
+            } else {
+                self.frame.scene.icon(54, 55, Icon::Album, 50, t.accent);
             }
         }
         let first = w - 114;

@@ -39,6 +39,9 @@ impl Shell {
         if self.state().battery.is_none() {
             caps.unavailable.insert(Battery);
         }
+        if self.nearby.is_none() {
+            caps.unavailable.insert(Nearby);
+        }
         if desktop.title.is_none() {
             caps.unavailable.insert(Title);
         }

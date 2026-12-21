@@ -30,6 +30,7 @@ pub enum Icon {
     Bolt,
     Prev,
     Next,
+    Album,
     Play,
     Pause,
     Bell,
@@ -76,6 +77,7 @@ impl Icon {
             Self::Bolt => ('\u{f140c}', "!"),          // md-lightning_bolt_outline
             Self::Prev => ('\u{f0f28}', "|<"),         // md-skip_previous_outline
             Self::Next => ('\u{f0f27}', ">|"),         // md-skip_next_outline
+            Self::Album => ('\u{f0025}', "CD"),        // md-album
             Self::Play => ('\u{f0f1b}', ">"),          // md-play_outline
             Self::Pause => ('\u{f03e4}', "||"),        // md-pause
             Self::Bell => ('\u{f009c}', "!"),          // md-bell_outline

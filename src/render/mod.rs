@@ -5,7 +5,7 @@ mod text;
 use crate::config::{Color, Theme};
 use crate::layout::Rect;
 pub use icon::Icon;
-use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
+use tiny_skia::{FilterQuality, Paint, Pixmap, PixmapPaint, Transform};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Align {
@@ -17,7 +17,7 @@ pub enum Align {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Shape {
     Fill,
-    Circle,
+    Cover,
     Text(String, u8, Align),
     Icon(Icon, u8),
 }
@@ -26,17 +26,6 @@ struct Primitive {
     rect: Rect,
     color: Color,
     shape: Shape,
-}
-
-impl Primitive {
-    fn ink_bounds(&self) -> Rect {
-        let r = self.rect;
-        match self.shape {
-            // A fractional edge can contribute coverage in an adjacent pixel.
-            Shape::Circle => Rect::new(r.x - 1, r.y - 1, r.w + 2, r.h + 2),
-            _ => r,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,11 +54,11 @@ impl Scene {
             });
         }
     }
-    pub fn circle(&mut self, cx: i32, cy: i32, diameter: i32, color: Color) {
+    pub(crate) fn cover(&mut self, rect: Rect) {
         self.ops.push(Primitive {
-            rect: Rect::new(cx - diameter / 2, cy - diameter / 2, diameter, diameter),
-            color,
-            shape: Shape::Circle,
+            rect,
+            color: self.background,
+            shape: Shape::Cover,
         });
     }
     pub fn text(
@@ -118,18 +107,11 @@ impl Scene {
             .zip(old.iter().rev())
             .take_while(|(a, b)| a == b)
             .count();
-        let mut damage = new[..new.len() - suffix]
+        let damage = new[..new.len() - suffix]
             .iter()
             .chain(&old[..old.len() - suffix])
-            .map(Primitive::ink_bounds)
+            .map(|op| op.rect)
             .reduce(Rect::union)?;
-        // tiny-skia clips paths before antialiasing them. Keep a curved
-        // path intact when an unrelated update crosses the cover artwork.
-        for op in &self.ops {
-            if op.shape == Shape::Circle && damage.intersect(op.ink_bounds()).is_some() {
-                damage = damage.union(op.ink_bounds());
-            }
-        }
         damage.intersect(self.bounds())
     }
 
@@ -162,14 +144,41 @@ pub fn scale_rect(rect: Rect, scale: f32) -> Rect {
     )
 }
 
+/// A local, user-selected PNG is the only source of cover art.
+/// Keep the input and decoded dimensions bounded before allocating pixels.
+pub fn load_cover(theme: &Theme) -> Result<Option<Pixmap>, String> {
+    let Some(path) = &theme.media_cover else {
+        return Ok(None);
+    };
+    let bytes = crate::config::local_bytes(path, 4 * 1024 * 1024)?;
+    if bytes.len() < 24
+        || !bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
+        || !bytes[16..24]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|v| (1..=2048).contains(&u32::from_be_bytes(*v)))
+    {
+        return Err(format!(
+            "{}: theme.mediaCover expects a PNG up to 2048 × 2048",
+            path.display()
+        ));
+    }
+    Pixmap::decode_png(&bytes)
+        .map(Some)
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
 pub struct Renderer {
     text: text::Fonts,
+    cover: Option<Pixmap>,
 }
 
 impl Renderer {
     pub fn new(theme: &Theme, icons: bool) -> Result<Self, String> {
         Ok(Self {
             text: text::Fonts::new(theme, icons)?,
+            cover: load_cover(theme)?,
         })
     }
     pub fn glyphs(&self) -> usize {
@@ -215,18 +224,22 @@ impl Renderer {
                         image.fill_rect(rect, &paint, Transform::identity(), None);
                     }
                 }
-                Shape::Circle => {
-                    let rad = op.rect.w as f32 * scale / 2.;
-                    if let Some(path) = PathBuilder::from_circle(
-                        op.rect.x as f32 * scale + rad - region.x as f32,
-                        op.rect.y as f32 * scale + rad - region.y as f32,
-                        rad,
-                    ) {
-                        image.fill_path(
-                            &path,
+                Shape::Cover => {
+                    if let Some(cover) = &self.cover {
+                        let (w, h) = (cover.width() as f32, cover.height() as f32);
+                        let factor = (r.w as f32 / w).min(r.h as f32 / h);
+                        let x = r.x as f32 + (r.w as f32 - w * factor) * 0.5;
+                        let y = r.y as f32 + (r.h as f32 - h * factor) * 0.5;
+                        let paint = PixmapPaint {
+                            quality: FilterQuality::Bilinear,
+                            ..Default::default()
+                        };
+                        image.draw_pixmap(
+                            0,
+                            0,
+                            cover.as_ref(),
                             &paint,
-                            FillRule::Winding,
-                            Transform::identity(),
+                            Transform::from_row(factor, 0., 0., factor, x, y),
                             None,
                         );
                     }

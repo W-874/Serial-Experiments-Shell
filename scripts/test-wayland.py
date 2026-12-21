@@ -8,6 +8,11 @@ import time
 from headless import Session, until
 
 
+def nearby_config():
+    path = Path("fixtures/nearby.json").resolve(strict=True)
+    return f'[extensions.nearby]\nenable=true\nsnapshot={json.dumps(str(path))}'
+
+
 def panel(s, name, height=None, index=0):
     def match(st):
         area = st["outputs"][index]["panel"]
@@ -135,7 +140,7 @@ def config(s):
     assert panel(s, "audio")["outputs"][0]["panel"]["y"] == 0
     s.key("Escape")
     panel(s, None)
-    s.change("[extensions.nearby]\nenable=true")
+    s.change(nearby_config())
     s.ses("open", "nearby")
     panel(s, "nearby", 182)
     s.key("Down", "Down", "Return")
@@ -234,9 +239,54 @@ def no_compositor_feed(s):
     print("Missing NIRI_SOCKET, reachable local controls and slider endpoints OK")
 
 
+def xdg_configuration(s):
+    s.seat()
+    s.config = Path(s.env["XDG_CONFIG_HOME"]) / "ses/config.toml"
+    s.daemon = s.spawn(s.binary, "daemon", "--mock", "--fixed-time")
+    s.socket("ses-*/v1.sock", s.daemon)
+    s.wait(lambda st: st["firstFrameUs"] and st["outputs"][0]["bar"]["height"] == 26,
+           "default XDG path with no configuration")
+    assert not s.config.exists()
+    s.config.parent.mkdir(parents=True)
+    s.change("[bar]\nheight=30")
+    until(lambda: s.query("get_workspaces")[0]["rect"]["y"] == 30, message="new XDG directory")
+    s.ses("open", "audio")
+    panel(s, "audio")
+    s.change("[modules]\naudio=false")
+    panel(s, None)
+    assert "disabled" in s.run(s.binary, "open", "audio", success=False)
+    old = s.ses("stats")
+    s.config.write_text("[theme]\naccent='#000000'")
+    s.wait(lambda st: st["rejected"] > old["rejected"], "reject illegible accent")
+    assert "contrast" in s.run(s.binary, "reload", success=False)
+    assert "disabled" in s.run(s.binary, "open", "audio", success=False)
+    s.change("")
+    s.ses("open", "audio")
+    panel(s, "audio")
+    s.key("Escape")
+    panel(s, None)
+    print("Late XDG config creation, panel invalidation, contrast rejection and recovery OK")
+
+
+def standalone(s):
+    s.seat()
+    s.config.write_text(Path("examples/standalone.toml").read_text())
+    s.daemon = s.spawn(s.binary, "daemon", "--config", s.config, "--mock", "--fixed-time")
+    s.socket("ses-*/v1.sock", s.daemon)
+    state = s.wait(lambda st: st["outputs"], "initial outputs with Bar disabled")
+    assert state["frames"] == 0 and state["outputs"][0]["surfaces"] == 0
+    assert not any(state["timers"].values())
+    assert s.query("get_workspaces")[0]["rect"]["y"] == 0
+    s.ses("toggle", "audio")
+    assert panel(s, "audio")["outputs"][0]["panel"]["y"] == 0
+    s.key("Escape")
+    assert panel(s, None)["outputs"][0]["surfaces"] == 0
+    print("Standalone launch has no Bar, reserved area or running timer")
+
+
 def labels_and_reconfiguration(s):
     s.seat()
-    s.start("--mock", "--fixed-time", "--no-icons", config="[extensions.nearby]\nenable=true")
+    s.start("--mock", "--fixed-time", "--no-icons", config=nearby_config())
     s.ses("open", "nearby")
     panel(s, "nearby", 182)
     s.key("Down", "Down")
@@ -310,6 +360,34 @@ def nested(s):
     s.wait(lambda st: st["niri"] and st["outputs"][0]["hasTitle"], "niri resubscription")
     print("Actual niri EventStream, workspace action, title and resubscription OK")
 
+    # Change scale while the panel remains open. The parent Sway output
+    # stays fixed. Only the nested compositor receives these niri commands.
+    s.click(85, 12)
+    s.wait(lambda st: st["outputs"][0]["activeWorkspace"] == second, "empty workspace")
+    s.swaymsg("seat seat0 cursor set 100 600")
+    s.ses("open", "hub")
+    panel(s, "clock", 300)
+    for scale, width, height in [(1.25, 720, 300), (2, 360, 358), (1, 720, 300)]:
+        units = round(120 * scale)
+        s.run("niri", "msg", "output", "winit", "scale", str(scale))
+        until(lambda: s.niri_msg("outputs")["winit"]["logical"]["scale"] == scale,
+              message="niri output scale")
+        def ready(st):
+            output = st["outputs"][0]
+            view = output["panel"]
+            return (st["keyboardFocus"] and st["niri"] and view and output["bar"]
+                    and output["bar"]["scale120"] == view["scale120"] == units
+                    and view["y"] == 26 and view["width"] == width and view["height"] == height
+                    and abs(output["width"] - (2 * view["x"] + width)) <= 1)
+        s.wait(ready, "niri live panel resize")
+        grab(s, f"niri-{units}")
+        if units == 240:
+            s.key("End", *(["Page_Down"] * 7))
+            grab(s, "niri-240-scroll")
+    s.key("Escape")
+    panel(s, None)
+    print("Nested niri keeps an open panel focused and centered across 1.25x, 2x and 1x")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -330,6 +408,10 @@ if __name__ == "__main__":
             focus(s)
         with Session(args.binary) as s:
             no_compositor_feed(s)
+        with Session(args.binary) as s:
+            xdg_configuration(s)
+        with Session(args.binary) as s:
+            standalone(s)
         with Session(args.binary) as s:
             labels_and_reconfiguration(s)
         with Session(args.binary) as s:

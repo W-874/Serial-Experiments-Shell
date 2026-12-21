@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import time
 
-from bench import sample, stamp
+from bench import FAMILIES, sample, stamp
 from headless import Session
 
 
@@ -17,6 +17,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path, default=Path("target/release/ses"))
     parser.add_argument("--pairs", type=int, default=10)
+    parser.add_argument("--direct", action="store_true",
+                        help="declare the same system files by absolute path in test TOML")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     digest = hashlib.sha256(args.binary.read_bytes()).hexdigest()
@@ -28,12 +30,18 @@ def main():
                     if devices:
                         s.seat()
                         s.swaymsg("seat seat0 cursor set 100 600")
-                    start = s.start("--mock", "--fixed-time")
+                    config = ""
+                    if args.direct:
+                        config = "[theme]\n"
+                        for option, family in zip(("font", "cjkFont", "iconFont"), FAMILIES.values()):
+                            path = s.run("fc-match", "--format=%{file}", "--", family)
+                            config += f"{option} = {json.dumps(path)}\n"
+                    start = s.start("--mock", "--fixed-time", config=config)
                     time.sleep(1)
                     point = sample(s.daemon.pid)
                     assert s.ses("stats")["frames"] == 1
                     result = dict(
-                        binarySha256=digest,
+                        binarySha256=digest, direct=args.direct,
                         sample=iteration + 1, seat=devices, timestamp=stamp(),
                         firstFrameUs=start["firstFrameUs"], **point,
                     )

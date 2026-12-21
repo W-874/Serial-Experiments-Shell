@@ -6,20 +6,15 @@
     let
       perSystem = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ];
       packagesFor = system: nixpkgs.legacyPackages.${system};
-      fonts = pkgs: {
-        SES_FONT = "${pkgs.jetbrains-mono}/share/fonts/truetype/JetBrainsMono-Regular.ttf";
-        SES_CJK_FONT = "${pkgs.noto-fonts-cjk-sans}/share/fonts/opentype/noto-cjk/NotoSansCJK-VF.otf.ttc";
-        SES_ICON_FONT = "${pkgs.nerd-fonts.jetbrains-mono}/share/fonts/truetype/NerdFonts/JetBrainsMono/JetBrainsMonoNerdFont-Regular.ttf";
-      };
     in {
       devShells = perSystem (system:
         let
           pkgs = packagesFor system;
-          base = with pkgs; [ rustc cargo rustfmt clippy pkg-config fontconfig ];
-          shell = packages: pkgs.mkShell (fonts pkgs // {
+          base = with pkgs; [ rustc cargo rustfmt clippy pkg-config ];
+          shell = packages: pkgs.mkShell {
             packages = base ++ packages;
             buildInputs = [ pkgs.libxkbcommon ];
-          });
+          };
         in {
           default = shell [ ];
           test = shell (with pkgs; [
@@ -39,19 +34,16 @@
               root = ./.;
               fileset = lib.fileset.unions [
                 ./Cargo.toml ./Cargo.lock ./src ./crates ./fixtures ./example.toml ./examples ./tests
-                ./docs/screenshots/panels ./docs/screenshots/variants
               ];
             };
             cargoLock.lockFile = ./Cargo.lock;
-            nativeBuildInputs = with pkgs; [ pkg-config makeWrapper ];
+            nativeBuildInputs = [ pkgs.pkg-config ];
             buildInputs = [ pkgs.libxkbcommon ];
-            cargoTestFlags = [ "--workspace" ];
-            env = fonts pkgs // { SES_VERIFY_GOLDENS = "1"; };
-            postInstall = ''
-              wrapProgram "$out/bin/ses" \
-                --prefix PATH : ${lib.makeBinPath [ pkgs.fontconfig ]} \
-                ${lib.concatStringsSep " " (lib.mapAttrsToList (k: v: "--set-default ${k} ${v}") (fonts pkgs))}
-            '';
+            # Font-dependent tests run explicitly on the developer's system.
+            # Neither the pure build nor the installed package selects fonts.
+            cargoTestFlags = [
+              "--workspace" "--lib" "--test" "interaction" "--test" "modules" "--test" "public_components" "--test" "resources"
+            ];
           };
         });
     };

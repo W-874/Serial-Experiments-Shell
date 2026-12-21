@@ -2,7 +2,33 @@
 //! and visibility on a particular output never change the module registry.
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+
+/// Only explicit regular files. Do not block the event loop on a FIFO, or
+/// trust the initial length if a file is growing while being read.
+pub(crate) fn local_bytes(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
+    let read = || -> std::io::Result<Vec<u8>> {
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
+            .open(path)?;
+        let metadata = file.metadata()?;
+        if !metadata.is_file() || metadata.len() > limit as u64 {
+            return Err(std::io::Error::other(format!(
+                "expected a regular file up to {limit} bytes"
+            )));
+        }
+        let mut bytes = Vec::new();
+        file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+        if bytes.len() > limit {
+            return Err(std::io::Error::other("file grew beyond size limit"));
+        }
+        Ok(bytes)
+    };
+    read().map_err(|e| format!("{}: {e}", path.display()))
+}
 
 macro_rules! modules {
     ($( $name:ident => $key:literal ),+ $(,)?) => {
@@ -133,7 +159,9 @@ pub struct Theme {
     pub disabled: Color,
     pub danger: Color,
     pub font: String,
+    pub cjk_font: String,
     pub icon_font: String,
+    pub media_cover: Option<PathBuf>,
     pub radius: u16,
 }
 impl Default for Theme {
@@ -149,7 +177,9 @@ impl Default for Theme {
             disabled: Color(0x555555),
             danger: Color(0xf7768e),
             font: "JetBrains Mono".into(),
+            cjk_font: "Noto Sans CJK SC".into(),
             icon_font: "JetBrainsMono Nerd Font".into(),
+            media_cover: None,
             radius: 0,
         }
     }
@@ -210,6 +240,20 @@ impl Default for ControlCenter {
 #[serde(default, deny_unknown_fields)]
 pub struct Extension {
     pub enable: bool,
+    pub snapshot: Option<PathBuf>,
+    #[serde(skip)]
+    pub(crate) initial: Vec<u8>,
+}
+impl Extension {
+    pub(crate) fn read_snapshot(&mut self, path: &Path) -> Result<(), String> {
+        let bytes = local_bytes(path, ses_components::MAX_FRAME)?;
+        let mut check = ses_components::Session::new("nearby");
+        check
+            .receive(check.generation(), &bytes)
+            .map_err(|_| format!("invalid nearby snapshot in {}", path.display()))?;
+        self.initial = bytes;
+        Ok(())
+    }
 }
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
@@ -234,11 +278,28 @@ impl Config {
         Ok(cfg)
     }
     pub fn load(path: &Path, optional: bool) -> Result<Self, String> {
-        match std::fs::read_to_string(path) {
-            Ok(source) => Self::parse(&source).map_err(|e| format!("{}: {e}", path.display())),
-            Err(e) if optional && e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(format!("{}: {e}", path.display())),
+        let mut cfg = match std::fs::read_to_string(path) {
+            Ok(source) => Self::parse(&source).map_err(|e| format!("{}: {e}", path.display()))?,
+            Err(e) if optional && e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Self::default());
+            }
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
+        let dir = path.parent().unwrap_or_else(|| Path::new("."));
+        if cfg.enabled(Nearby) {
+            let ext = &mut cfg.extensions.nearby;
+            let file = ext
+                .snapshot
+                .as_deref()
+                .ok_or("extensions.nearby.snapshot is required")?;
+            ext.read_snapshot(&dir.join(file))?;
         }
+        if cfg.enabled(Media) {
+            cfg.theme.media_cover = cfg.theme.media_cover.map(|file| dir.join(file));
+        } else {
+            cfg.theme.media_cover = None;
+        }
+        Ok(cfg)
     }
     pub fn default_path() -> Option<PathBuf> {
         std::env::var_os("XDG_CONFIG_HOME")
@@ -282,9 +343,20 @@ impl Config {
         if t.radius != 0 {
             return Err("theme.radius must be 0 in SES-04".into());
         }
-        for (key, value) in [("font", &t.font), ("iconFont", &t.icon_font)] {
-            if value.trim().is_empty() || value.len() > 128 || value.chars().any(char::is_control) {
-                return Err(format!("theme.{key} must be a font family name"));
+        for (key, value) in [
+            ("font", &t.font),
+            ("iconFont", &t.icon_font),
+            ("cjkFont", &t.cjk_font),
+        ] {
+            let is_path = Path::new(value).is_absolute();
+            if value.trim().is_empty()
+                || value.len() > (if is_path { 4096 } else { 128 })
+                || (!is_path && value.contains('/'))
+                || value.chars().any(char::is_control)
+            {
+                return Err(format!(
+                    "theme.{key} must be a font family name or absolute path"
+                ));
             }
         }
         for (key, a, b, min) in [
