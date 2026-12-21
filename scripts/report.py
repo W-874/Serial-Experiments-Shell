@@ -69,6 +69,12 @@ def validate_run(r, points, duration):
                 and state["timers"]["minute"] == (case != "empty")
                 and state["niri"] == state["niriListening"] == (case == "niri")
                 and not state["rejected"], f"{key} unexpected scenario state")
+        require(all(o["bar"]["height"] == 26 and o["bar"]["y"] == 0
+                    and o["bar"]["width"] == o["width"]
+                    and o["surfaces"] == (3 if case in ("playing", "paused") else 1)
+                    for o in state["outputs"]), f"{key} unexpected live surfaces")
+        if case == "niri":
+            require(state["outputs"][0]["hasTitle"], f"{key} lost focused window")
         dimensions = sorted((o["width"], o["height"], o["bar"]["scale120"])
                             for o in state["outputs"])
         expected = [(1366, 768, 120)] + ([(1536, 864, 150)] if case == "dual" else [])
@@ -115,15 +121,26 @@ def load(raw, startup):
     ], "incomplete open-close log")
     require(all(p["surfaces"] == p["timers"] == 1 and not p["progress"] and not p["niriListening"]
                 for p in stress), "resources still active after close")
-    starts = records(startup)
-    pairs = len(starts) // 2
-    require(pairs > 0 and sorted((p["sample"], p["seat"]) for p in starts) == [
-        (i, b) for i in range(1, pairs + 1) for b in (False, True)
-    ] and all(p["firstFrameUs"] > 0 and p["binarySha256"] == meta["binarySha256"] for p in starts), "incomplete startup pairs")
-    return meta, runs, stress, starts
+    starts = records(startup) + records(startup.with_name("startup-direct.jsonl"))
+    pairs = len(starts) // 4
+    require(pairs >= 10 and sorted((p["sample"], p["seat"], p["direct"]) for p in starts) == [
+        (i, seat, direct) for i in range(1, pairs + 1)
+        for seat in (False, True) for direct in (False, True)
+    ] and all(p["firstFrameUs"] > 0 and p["binarySha256"] == meta["binarySha256"] for p in starts),
+            "incomplete startup pairs")
+    helpers = records(startup.with_name("font-cost.jsonl"))
+    require(len(helpers) == pairs * len(meta["fonts"]) and all(
+        p["rssSource"] == "GNU time %M"
+        and min(p["cpuUs"], p["elapsedNs"], p["peakRssKiB"]) > 0 for p in helpers
+    ), "incomplete font queries or unsupported RSS acquisition")
+    for family, choice in meta["fonts"].items():
+        trials = [r for r in helpers if r["family"] == family and r["file"] == choice["file"]]
+        require([p["round"] for p in trials] == list(range(1, pairs + 1)),
+                f"missing helper measurements for {family}")
+    return meta, runs, stress, starts, helpers
 
 
-def table(header, rows):
+def table(header, rows, *, last=False):
     def line(row):
         print("| " + " | ".join(map(str, row)) + " |")
 
@@ -133,10 +150,11 @@ def table(header, rows):
     for row in rows:
         require(len(row) == len(header), "table column count")
         line(row)
-    print()
+    if not last:
+        print()
 
 
-def report(meta, runs, cycles, starts):
+def report(meta, runs, cycles, starts, helpers):
     flags = meta["flags"]
     count, duration = int(flags["rounds"]), int(flags["duration"])
     print("# Phase 1 测量明细\n")
@@ -146,18 +164,20 @@ def report(meta, runs, cycles, starts):
           f'和 {len(starts)} 次启动生成。见[复现步骤与限制](../PERFORMANCE.md)。')
     print(f"\n## {count} 轮合计\n")
     print("PSS 取所有采样点的平均值及最大值。CPU 为单核占比，峰值取相邻采样点之间的最高值。"
-          "计数列按轮相加。唤醒指应用事件循环返回，切换次数按自愿和非自愿分别列出。")
+          "计数列按轮相加。唤醒指应用事件循环返回，频率按该场景实际总时长计算。切换次数按自愿和非自愿分别列出。")
     summary = []
     for case, name in NAMES.items():
         group = [r for r in runs if r["case"] == case]
-        total = lambda k: sum(r[k] for r in group)
+        def total(k):
+            return sum(r[k] for r in group)
         summary.append([name, f'{mean(r["pssKiB"] for r in group) / 1024:.3f}',
                         f'{max(r["pssPeakKiB"] for r in group) / 1024:.3f}',
                         f'{total("cpuNs") / 1e6:.3f}', f'{100 * total("cpuNs") / total("elapsedNs"):.6f}',
                         f'{max(r["peakCpuPct"] for r in group):.6f}', total("dispatches"),
+                        f'{total("dispatches") * SECOND / total("elapsedNs"):.4f}',
                         f'{total("voluntary")} / {total("involuntary")}', total("frames"),
                         total("damagePixels"), total("auxiliary")])
-    table(["场景", "平均 MiB", "峰值 MiB", "CPU ms", "CPU %", "峰值 %", "唤醒", "切换",
+    table(["场景", "平均 MiB", "峰值 MiB", "CPU ms", "CPU %", "峰值 %", "唤醒", "唤醒/秒", "切换",
            "内容帧", "受损像素", "辅助层附着"], summary)
     print("## 多屏与面板增量\n")
     print("每组配对均取同一 Sway 会话内的平均 PSS 相减，单位为 KiB。最后一列为采样结束时两屏与单屏的共享内存池容量差，单位为字节。")
@@ -191,12 +211,24 @@ def report(meta, runs, cycles, starts):
     print("## 启动\n")
     print("每次启动独立进程，从进入 Wayland 运行函数到首次提交有内容的缓冲。PSS 取启动约一秒之后的采样。")
     rows = []
-    for seat in (True, False):
-        group = [s for s in starts if s["seat"] == seat]
-        values = [s["firstFrameUs"] for s in group]
-        rows.append(["有" if seat else "无", len(group), min(values), median(values), max(values),
-                     median(s["pssKiB"] for s in group)])
-    table(["虚拟输入设备", "次数", "最小 µs", "中位 µs", "最大 µs", "PSS 中位 KiB"], rows)
+    for direct in (False, True):
+        for seat in (True, False):
+            group = [s for s in starts if s["seat"] == seat and s["direct"] == direct]
+            values = [s["firstFrameUs"] for s in group]
+            rows.append(["文件路径" if direct else "字体族", "有" if seat else "无",
+                         len(group), min(values), median(values), max(values),
+                         median(s["pssKiB"] for s in group)])
+    table(["字体声明", "虚拟输入设备", "次数", "最小 µs", "中位 µs", "最大 µs", "PSS 中位 KiB"], rows)
+    print("## 字体查询进程\n")
+    print("在相同类型的隔离会话中单独运行系统 fc-match。每对查询先测耗时和 CPU，再用 GNU time 的 %M "
+          "单独测峰值 RSS。该值与 SES 的 PSS 不能相加。显式使用三个文件路径时无需这些查询。")
+    rows = []
+    for family in meta["fonts"]:
+        group = [r for r in helpers if r["family"] == family]
+        rows.append([family, len(group), f'{median(r["elapsedNs"] for r in group) / 1e6:.3f}',
+                     f'{median(r["cpuUs"] for r in group) / 1000:.3f}',
+                     median(r["peakRssKiB"] for r in group), max(r["peakRssKiB"] for r in group)])
+    table(["字体族", "查询对数", "耗时中位 ms", "CPU 中位 ms", "峰值 RSS 中位 KiB", "峰值 RSS 最大 KiB"], rows)
     print("## 每轮采样\n")
     print("槽位、池容量和字形数取窗口末端。受损像素为提交给合成器的矩形面积之和。")
     table(["轮次", "场景", "秒", "平均 KiB", "峰值 KiB", "CPU ms", "CPU %", "峰值 %",
@@ -204,7 +236,8 @@ def report(meta, runs, cycles, starts):
           [[r["round"], NAMES[r["case"]], f'{r["elapsedNs"] / SECOND:.4f}', f'{r["pssKiB"]:.2f}',
             r["pssPeakKiB"], f'{r["cpuNs"] / 1e6:.3f}', f'{r["cpuPct"]:.6f}', f'{r["peakCpuPct"]:.6f}',
             r["dispatches"], r["frames"], r["damagePixels"],
-            sum(o["slots"] for o in r["final"]["outputs"]), pool(r), r["final"]["glyphs"]] for r in runs])
+            sum(o["slots"] for o in r["final"]["outputs"]), pool(r), r["final"]["glyphs"]] for r in runs],
+          last=True)
 
 
 if __name__ == "__main__":

@@ -284,6 +284,69 @@ def standalone(s):
     print("Standalone launch has no Bar, reserved area or running timer")
 
 
+def external_files(s):
+    """A bad file or font change must leave a running panel usable."""
+    from PIL import Image
+
+    cover = s.root / "user.png"
+    check = s.root / "probe.png"
+    data = s.root / "snapshot.json"
+    seed = Path("fixtures/nearby.json").read_bytes()
+    data.write_bytes(seed)
+    base = """[extensions.nearby]
+enable = true
+snapshot = "snapshot.json"
+[theme]
+mediaCover = "user.png"
+"""
+
+    def color_at_center():
+        s.shot(check)
+        with Image.open(check) as image:
+            return image.convert("RGB").getpixel((377, 81))
+
+    s.seat()
+    first, second = (22, 135, 68), (190, 58, 140)
+    Image.new("RGB", (8, 4), first).save(cover)
+    s.start("--mock", "--fixed-time", config=base)
+    s.ses("open", "hub")
+    old = panel(s, "clock", 300)
+    assert color_at_center() == first
+
+    cover.write_bytes(b"invalid")
+    assert "PNG" in s.run(s.binary, "reload", success=False)
+    assert panel(s, "clock")["reloads"] == old["reloads"]
+    assert color_at_center() == first
+
+    Image.new("RGB", (8, 4), second).save(cover)
+    s.ses("reload")
+    assert panel(s, "clock")["reloads"] > old["reloads"]
+    assert color_at_center() == second
+
+    old = s.ses("stats")
+    s.config.write_text(base + 'iconFont = "/no/such/SES-font.ttf"\n')
+    s.wait(lambda st: st["rejected"] > old["rejected"], "unreadable icon font")
+    assert panel(s, "clock")["reloads"] == old["reloads"]
+    assert color_at_center() == second
+    s.change(base)
+
+    s.ses("open", "nearby")
+    panel(s, "nearby", 182)
+    s.key("Down", "Down", "Return")
+    s.wait(lambda st: st["timers"]["operation"], "nearby selection")
+    data.write_bytes(b"{}")
+    assert "snapshot" in s.run(s.binary, "reload", success=False)
+    assert s.ses("stats")["timers"]["operation"]
+    data.write_bytes(seed.replace(b"Xiaomi 15", b"Test device"))
+    s.ses("reload")
+    assert not panel(s, None)["timers"]["operation"]
+    s.ses("open", "nearby")
+    panel(s, "nearby", 182)
+    s.key("Escape")
+    panel(s, None)
+    print("Live external cover, font and snapshot validation, rollback and recovery OK")
+
+
 def labels_and_reconfiguration(s):
     s.seat()
     s.start("--mock", "--fixed-time", "--no-icons", config=nearby_config())
@@ -412,6 +475,8 @@ if __name__ == "__main__":
             xdg_configuration(s)
         with Session(args.binary) as s:
             standalone(s)
+        with Session(args.binary) as s:
+            external_files(s)
         with Session(args.binary) as s:
             labels_and_reconfiguration(s)
         with Session(args.binary) as s:

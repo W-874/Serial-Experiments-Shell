@@ -1,7 +1,9 @@
 """Measure the temporary Fontconfig lookups independently of the SES process.
 
-Each helper has exited before a long idle sample starts. wait4's ru_maxrss
-is peak RSS of that child and is never added to the SES PSS.
+Each helper has exited before a long idle sample starts. Measure time and
+CPU on a direct invocation. Measure RSS separately under GNU time: a
+forked Python child can inherit the interpreter's high-water mark before
+exec. Neither peak RSS nor the interpreter is added to SES PSS.
 """
 import argparse
 import json
@@ -15,8 +17,9 @@ from headless import Session
 
 
 def one(session, family):
+    command = ["fc-match", "--format=%{file}", "--", family]
     start = time.monotonic_ns()
-    with subprocess.Popen(["fc-match", "--format=%{file}", "--", family], stdout=subprocess.PIPE,
+    with subprocess.Popen(command, stdout=subprocess.PIPE,
                           env=session.env, cwd=session.root) as proc:
         font = Path(os.fsdecode(proc.stdout.read()))
         _, status, usage = os.wait4(proc.pid, 0)
@@ -24,8 +27,13 @@ def one(session, family):
         proc.returncode = os.waitstatus_to_exitcode(status)
         if proc.returncode or not font.is_file():
             raise RuntimeError(f"cannot resolve {family}")
+    rss_file = session.root / "peak-kib"
+    again = session.run("time", "-f", "%M", "-o", rss_file, *command)
+    if Path(again) != font:
+        raise RuntimeError(f"changed font file for {family}")
     return dict(family=family, file=font.name, elapsedNs=elapsed,
-                cpuUs=round((usage.ru_utime + usage.ru_stime) * 1e6), peakRssKiB=usage.ru_maxrss)
+                cpuUs=round((usage.ru_utime + usage.ru_stime) * 1e6),
+                peakRssKiB=int(rss_file.read_text()), rssSource="GNU time %M")
 
 
 if __name__ == "__main__":

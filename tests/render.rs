@@ -52,7 +52,7 @@ fn locked_fonts() -> bool {
             std::env::var_os("SES_VERIFY_GOLDENS").is_none(),
             "missing locked fonts"
         );
-        eprintln!("Image comparison needs the font paths from nix develop.");
+        eprintln!("Run via bash scripts/with-test-fonts.sh for exact pixel comparison.");
     }
     present
 }
