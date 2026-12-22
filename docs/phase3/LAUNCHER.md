@@ -41,6 +41,8 @@ history = true
 
 ## 启动边界
 
+选中应用或附加操作后，等待响应期间列表保持原位。重复点击或按 Enter 不会再次提交。启动成功后面板自动收起，失败时保留搜索内容并显示原因。
+
 - 文件须为当前用户或 root 所有的普通文件，且不可全局写入。选中后核对设备、inode、大小与状态变更时间。文件被修改时提示重新打开。
 - 按 [Exec 规则](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html) 解析双引号和转义。`%c`、`%k`、`%i`、`%%` 只展开一次。启动器没有文件或网址输入，移除相应的占位符和弃用字段。未知字段码、非法引号、相对程序路径及相对工作目录会使该启动项失效。
 - 只有 `Actions` 声明并具有有效操作组的动作可用。对 `DBusActivatable=true` 的应用，通过本机会话总线发送 [Activate 或 ActivateAction](https://specifications.freedesktop.org/desktop-entry/latest/dbus.html)。当前使用空的平台参数。超时或拒绝时报告错误，不重试执行 `Exec`。

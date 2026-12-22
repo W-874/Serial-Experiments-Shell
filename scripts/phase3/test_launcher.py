@@ -259,11 +259,40 @@ Exec={self.exec} wrong
         self.state(error=True, launching=False)
         assert set(self.events.glob("*.json")) == before
 
+    def activate(self, service, name):
+        # Hold a reply long enough to see the actual pending frame. A launch
+        # must not insert a status row, shift a target or accept another Enter.
+        def panel():
+            path = self.s.root / "panel.png"
+            self.s.shot(path)
+            rect = self.s.ses("stats")["outputs"][0]["panel"]
+            x, y = rect["x"], rect["y"]
+            with Image.open(path) as image:
+                return rect, image.crop((x, y, x + rect["width"], y + rect["height"])).tobytes()
+
+        before = panel()
+        calls = len(service.calls)
+        self.key("Return")
+        until(lambda: service.held, message=name + " bus activation")
+        self.state(launching=True, error=False)
+        self.key("Return")
+        assert panel() == before, name + " pending activation changed the launcher"
+        assert len(service.calls) == calls + 1
+        service.accept()
+        self.closed()
+
 
 class Application:
-    def __init__(self):
+    def __init__(self, bus):
+        self.bus = bus
+        self.loop = asyncio.get_running_loop()
+        self.held = None
         self.calls = []
         self.deny = False
+
+    def accept(self):
+        self.loop.call_soon_threadsafe(self.bus.send, Message.new_method_return(self.held))
+        self.held = None
 
     def handle(self, msg):
         if msg.message_type != MessageType.METHOD_CALL or msg.interface != "org.freedesktop.Application":
@@ -271,7 +300,8 @@ class Application:
         self.calls.append((msg.path, msg.member, msg.signature, msg.body))
         if self.deny:
             return Message.new_error(msg, "org.freedesktop.DBus.Error.AccessDenied", MARKER)
-        return Message.new_method_return(msg)
+        self.held = msg
+        return True
 
 
 def exercise(apps, service):
@@ -360,13 +390,12 @@ def exercise(apps, service):
     # Bus activation has no process fallback, even after a rejection.
     before = set(a.events.glob("*.json"))
     a.open("basket")
-    a.key("Return")
-    a.closed()
+    a.activate(service, "default")
     a.open("basket")
     a.key("Right")
     a.state(actions=1)
-    a.key("Return")
-    a.closed()
+    a.activate(service, "desktop action")
+    print("Pending launches keep identical pixels, geometry and one activation per selection OK")
     path = "/org/example/Ses_Private"
     assert service.calls == [(path, "Activate", "a{sv}", [{}]),
                              (path, "ActivateAction", "sava{sv}", ["Compose", [], {}])]
@@ -448,8 +477,8 @@ async def run(s, shots):
     apps = Apps(s, shots)
     s.seat()
     s.swaymsg("seat seat0 cursor set 1150 650")
-    service = Application()
     bus = await MessageBus(bus_address=f"unix:path={s.root}/media-bus").connect()
+    service = Application(bus)
     try:
         bus.add_message_handler(service.handle)
         reply = await bus.request_name(BUS_NAME)

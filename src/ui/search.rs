@@ -479,12 +479,9 @@ impl View<'_> {
         }
         let mut y = 52;
         if let Some(note) = p.error.or_else(|| {
-            if p.pending.is_some() {
-                Some(if p.index.is_none() {
-                    "读取应用…"
-                } else {
-                    "正在启动…"
-                })
+            // Keep the results in place until activation succeeds or fails.
+            if p.index.is_none() && p.pending.is_some() {
+                Some("读取应用…")
             } else if p.count() == 0 {
                 Some("没有匹配的应用")
             } else if shell.state().read_only() {
