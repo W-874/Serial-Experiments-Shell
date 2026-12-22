@@ -254,6 +254,10 @@ impl Player {
             }
             Ok(mut state) => {
                 let calibrate = changes.apply(&mut state);
+                // A player may announce CanSeek before its decoder supplies
+                // the duration or track ID. Publish playback immediately and
+                // allow one rate-limited follow-up, even for a live stream.
+                let opening = self.state.is_none() && state.missing_seek_metadata();
                 if let Some(old) = &self.state {
                     let replaced = !old.same_track(&state);
                     if replaced {
@@ -266,7 +270,7 @@ impl Player {
                 self.state = Some(state);
                 self.error = None;
                 self.retries = 0;
-                calibrate
+                calibrate || opening
             }
         }
     }

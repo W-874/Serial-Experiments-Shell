@@ -316,6 +316,13 @@ impl Playback {
         self.mode != Mode::Stopped || self.meta.id.is_some() || !self.meta.title.is_empty()
     }
 
+    pub fn missing_seek_metadata(&self) -> bool {
+        self.has_track()
+            && self.control
+            && self.seek
+            && (self.meta.id.is_none() || self.meta.length == 0)
+    }
+
     pub fn same_track(&self, other: &Self) -> bool {
         self.meta.same_track(&other.meta) && self.has_track() == other.has_track()
     }

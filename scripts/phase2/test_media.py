@@ -238,6 +238,37 @@ def assert_redacted(s):
 
 
 async def delayed_reads(s, wait):
+    # A player can advertise seeking before the decoder knows its duration.
+    # The first reply is already in flight when the missing field becomes
+    # available. No further property change is emitted in this case.
+    opening = Fixture("opening", playing=True)
+    opening.values["Metadata"].value.pop("mpris:length")
+    opening.hold = "GetAll"
+    await opening.start(s)
+    await asyncio.to_thread(until, lambda: bool(opening.held))
+    opening.values["Metadata"] = metadata(1)
+    opening.flush(keep=True)
+    await wait(status="ready", count=1, playing=True, canSeek=False)
+    await asyncio.to_thread(until, lambda: bool(opening.held), timeout=2,
+                            message="one follow-up for incomplete startup metadata")
+    opening.flush()
+    await wait(playing=True, canSeek=True)
+    assert opening.reads == 3 and not opening.writes
+    await opening.stop()
+    await wait(status="unavailable", count=0)
+
+    # A live stream may never have a duration. Never keep polling it.
+    live = Fixture("live", playing=True)
+    live.values["Metadata"].value.pop("mpris:length")
+    await live.start(s)
+    await wait(status="ready", count=1, playing=True, canSeek=False)
+    await asyncio.to_thread(until, lambda: live.reads >= 3)
+    await asyncio.sleep(0.6)
+    await wait(playing=True, canSeek=False)
+    assert live.reads == 3 and not live.writes
+    await live.stop()
+    await wait(status="unavailable", count=0)
+
     # Identity is optional. Other properties and controls must be usable
     # while the pending label still has no reply.
     slow = Fixture("slow_identity", playing=True)
