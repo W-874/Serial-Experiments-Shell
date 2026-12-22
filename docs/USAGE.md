@@ -107,7 +107,7 @@ snapshot = "nearby.json"
 
 ## TOML
 
-Home Manager 用户在 `programs.ses.settings` 声明设置，生成一份 `ses/config.toml`。用法见 [Nix 配置说明](phase3/NIX.md)。独立运行也可手写同样的 TOML。显式 `--config` 只读指定文件。否则依次查找 `$XDG_CONFIG_HOME/ses/config.toml`（通常为 `~/.config/ses/config.toml`）和 `$XDG_CONFIG_DIRS` 中的 `ses/config.toml`（默认 `/etc/xdg`）。只取首个存在的文件。没有配置时使用内置值。文件损坏、链接断开或文件不可读会明确报错。重载监听启动时选定的同一路径，新建、替换 Home Manager 文件链接会重新读取目标。加载失败时保留运行中的配置。
+Home Manager 用户在 `programs.ses.settings` 声明设置，生成一份 `ses/config.toml`。用法见 [Nix 配置说明](phase3/NIX.md)。独立运行也可手写同样的 TOML。显式 `--config` 只读指定文件。否则依次查找 `$XDG_CONFIG_HOME/ses/config.toml`（通常为 `~/.config/ses/config.toml`）和 `$XDG_CONFIG_DIRS` 中的 `ses/config.toml`（默认 `/etc/xdg`）。只取首个存在的文件。配置为不超过 1 MiB 的 UTF-8 普通文件，可使用符号链接。解析错误显示位置及简单字段名，省略原始行和输入值。没有配置时使用内置值。文件损坏、链接断开或文件不可读会明确报错。重载监听启动时选定的同一路径，新建、替换 Home Manager 文件链接会重新读取目标。加载失败时保留运行中的配置。
 
 通知和电源模式默认关闭，显式设置 `modules.notifications = true` 与 `modules.power-profiles = true`。模拟守护进程也遵循这些选项。固定离屏样例会显式启用用于展示的两项，传入配置的禁用值优先。另见[合成器适配及降级](next/COMPOSITOR.md)、[主题解析与导出](next/THEMES.md)。
 

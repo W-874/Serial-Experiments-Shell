@@ -11,40 +11,78 @@ use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-/// Accept links to immutable Nix store files, but never block on a FIFO.
-fn regular_file(path: &Path) -> std::io::Result<(std::fs::File, u64)> {
+pub(crate) const CONFIG_LIMIT: usize = 1024 * 1024;
+
+/// Accept symlinks to Nix store files. Do not block on a FIFO or trust the
+/// initial length if a regular file grows during the read.
+fn read_limited(path: &Path, limit: usize) -> std::io::Result<Vec<u8>> {
     let file = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
         .open(path)?;
     let metadata = file.metadata()?;
-    if !metadata.is_file() {
-        return Err(std::io::Error::other("expected a regular file"));
+    if !metadata.is_file() || metadata.len() > limit as u64 {
+        return Err(std::io::Error::other(format!(
+            "expected a regular file up to {limit} bytes"
+        )));
     }
-    Ok((file, metadata.len()))
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        return Err(std::io::Error::other("file grew beyond size limit"));
+    }
+    Ok(bytes)
 }
 
 fn missing(path: &Path) -> bool {
     matches!(path.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
 }
 
-/// Do not trust the initial length if a file grows while being read.
 pub(crate) fn local_bytes(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
-    let read = || -> std::io::Result<Vec<u8>> {
-        let (file, len) = regular_file(path)?;
-        if len > limit as u64 {
-            return Err(std::io::Error::other(format!(
-                "expected a regular file up to {limit} bytes"
-            )));
+    read_limited(path, limit).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+// Serde errors can reproduce both the source line and the entire offending
+// value. Only retain source coordinates, a simple field name and fixed hints.
+fn parse_error(source: &str, err: toml::de::Error) -> String {
+    let start = err.span().map_or(0, |s| s.start);
+    let before = source.get(..start).unwrap_or_default();
+    let line = before.bytes().filter(|b| *b == b'\n').count() + 1;
+    let offset = before.rfind('\n').map_or(0, |i| i + 1);
+    let col = before[offset..].chars().count() + 1;
+    let mut error = format!("TOML parse error at line {line}, column {col}");
+    if let Some((key, _)) = source[offset..]
+        .lines()
+        .next()
+        .and_then(|s| s.split_once('='))
+    {
+        let key = key.trim();
+        if !key.is_empty()
+            && key.len() <= 64
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
+        {
+            error.push_str(&format!(" ({key})"));
         }
-        let mut bytes = Vec::new();
-        file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
-        if bytes.len() > limit {
-            return Err(std::io::Error::other("file grew beyond size limit"));
-        }
-        Ok(bytes)
+    }
+    let message = err.message();
+    let hint = if message.starts_with("theme.")
+        || message.starts_with("unknown theme.preset")
+        || message == "expected #RRGGBB"
+    {
+        // Our own RawTheme/Color validators never embed input values.
+        message
+    } else if message.starts_with("unknown field") {
+        "unknown field"
+    } else if message.starts_with("invalid type") {
+        "invalid type"
+    } else if message.starts_with("unknown variant") {
+        "unknown option"
+    } else {
+        "invalid syntax or value"
     };
-    read().map_err(|e| format!("{}: {e}", path.display()))
+    format!("{error}: {hint}")
 }
 
 // Ownership and geometry are independent. A module may have several
@@ -316,16 +354,16 @@ pub struct Config {
 
 impl Config {
     pub fn parse(source: &str) -> Result<Self, String> {
-        let cfg: Self = toml::from_str(source).map_err(|err| err.to_string())?;
+        let cfg: Self = toml::from_str(source).map_err(|err| parse_error(source, err))?;
         cfg.validate()?;
         Ok(cfg)
     }
     pub fn load(path: &Path, optional: bool) -> Result<Self, String> {
-        let mut cfg = match regular_file(path) {
-            Ok((file, _)) => {
-                let source = std::io::read_to_string(file)
-                    .map_err(|e| format!("{}: {e}", path.display()))?;
-                Self::parse(&source).map_err(|e| format!("{}: {e}", path.display()))?
+        let mut cfg = match read_limited(path, CONFIG_LIMIT) {
+            Ok(bytes) => {
+                let source = std::str::from_utf8(&bytes)
+                    .map_err(|_| format!("{}: config must be UTF-8", path.display()))?;
+                Self::parse(source).map_err(|e| format!("{}: {e}", path.display()))?
             }
             // A dangling user link is a configuration error. Falling back to
             // defaults could unexpectedly replace the declared service policy.

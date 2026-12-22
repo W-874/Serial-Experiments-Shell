@@ -1,6 +1,6 @@
 //! Pure, offline theme inspection and export. No implicit lookup of user
 //! files, daemon connection, asset decoding, subprocess or output path.
-use crate::config::{Color, Config, Theme, local_bytes};
+use crate::config::{CONFIG_LIMIT, Color, Config, Theme, local_bytes};
 use std::{collections::BTreeMap, fmt::Write, path::Path};
 
 const HELP: &str = "ses theme list | licenses
@@ -60,7 +60,7 @@ pub fn command(mut args: impl Iterator<Item = String>) -> Result<String, String>
     let theme = if let Some(path) = config {
         // Parse the same TOML as the daemon without opening covers, wallpapers,
         // fonts or extension snapshots. Reject misspelled top-level sections.
-        let bytes = local_bytes(Path::new(&path), 1024 * 1024)?;
+        let bytes = local_bytes(Path::new(&path), CONFIG_LIMIT)?;
         let source = std::str::from_utf8(&bytes).map_err(|_| "config must be UTF-8")?;
         // A TOML diagnostic can include the offending line and unrelated
         // private settings. Keep build/export logs free of configuration data.

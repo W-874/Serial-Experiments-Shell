@@ -482,6 +482,11 @@ mediaCover = "user.png"
     assert panel(s, "clock", 300)["reloads"] == previous["reloads"]
     assert color_at_center() == second
 
+    s.config.write_text(base + 'accent = "SYNTHETIC_VALUE" # PRIVATE_COMMENT\n')
+    error = s.run(s.binary, "reload", success=False)
+    assert "accent" in error and "SYNTHETIC_VALUE" not in error and "PRIVATE_COMMENT" not in error
+    assert panel(s, "clock", 300)["reloads"] == previous["reloads"]
+    assert color_at_center() == second
     old = s.ses("stats")
     s.config.write_text(base + 'iconFont = "/no/such/SES-font.ttf"\n')
     s.wait(lambda st: st["rejected"] > old["rejected"], "unreadable icon font")

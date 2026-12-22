@@ -56,6 +56,43 @@ fn examples_and_invalid_commands() {
 }
 
 #[test]
+fn invalid_config_reports_location_without_the_value_or_inline_comment() {
+    let root = std::env::temp_dir().join(format!("ses-invalid-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let file = root.join("config.toml");
+    let check = || {
+        ses()
+            .args(["check-config", "--config"])
+            .arg(&file)
+            .output()
+            .unwrap()
+    };
+    for (section, key) in [
+        ("services", "password"),
+        ("bar", "height"),
+        ("compositor", "adapter"),
+        ("theme", "accent"),
+        ("theme.palette", "acent"),
+    ] {
+        std::fs::write(
+            &file,
+            format!("[{section}]\n{key}='SYNTHETIC_VALUE' # PRIVATE_COMMENT\n"),
+        )
+        .unwrap();
+        let out = check();
+        let error = String::from_utf8(out.stderr).unwrap();
+        assert!(!out.status.success() && out.stdout.is_empty());
+        assert!(error.contains("line 2") && error.contains(key), "{error}");
+        assert!(!error.contains("SYNTHETIC_VALUE") && !error.contains("PRIVATE_COMMENT"));
+    }
+    std::fs::write(&file, vec![b' '; 1024 * 1024 + 1]).unwrap();
+    let out = check();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("1048576"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn deterministic_offline_rendering() {
     let dir = std::env::temp_dir().join(format!("ses-cli-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
