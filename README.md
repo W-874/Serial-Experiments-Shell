@@ -1,7 +1,7 @@
 # Serial Experiments Shell
 [当前文档与版本说明](docs/README.md) · [合成器适配](docs/next/COMPOSITOR.md) · [模块开发](docs/next/MODULES.md)
 
-SES 是面向 Wayland 的模块化桌面 Shell。默认顶栏高 26 个逻辑像素，点击时钟打开播放器、通知和月历。音量、亮度和无线设备可直接操作，也可把入口移到控制中心。单独的面板可以与 niri、DMS 等现有桌面组件共用。
+SES 是面向 Wayland 的模块化桌面 Shell。默认顶栏高 26 个逻辑像素，点击时钟打开信息中心。通知和电源模式需显式启用。音量、亮度和无线设备可直接操作，也可把入口移到控制中心。单独的面板可以与 niri、DMS 等现有桌面组件共用。
 
 ![SES 独立会话，启动器、托盘、合成通知和音量提示](docs/screenshots/native/daily-desktop.png)
 
@@ -31,6 +31,16 @@ nix build
 ```
 
 去掉 `--read-only` 后，使用真实设备和播放器的控制按钮。只想用播放器，可运行 `./result/bin/ses daemon --config examples/media.toml`，然后 `./result/bin/ses open media`。换模式前先退出当前 SES 实例，保留已有 DMS 时建议继续用无顶栏示例。
+
+## 配色与日用迁移
+
+[十套实际渲染图](docs/next/GALLERY.md) · [配色、静态导出及应用模板](docs/next/THEMES.md) · [日用功能和迁移顺序](docs/next/DAILY.md)
+
+```sh
+ses theme list
+ses theme export --preset tokyo-night-moon --format css
+ses theme export --config examples/daily.toml --template examples/themes/foot.ini.tmpl
+```
 
 ## 独立运行
 

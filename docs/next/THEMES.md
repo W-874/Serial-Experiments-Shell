@@ -113,10 +113,11 @@ in
     settings.theme.preset = "tokyo-night-moon";
   };
 
-  xdg.configFile."foot/ses.ini".source = pkgs.runCommand "ses-foot.ini" { } ''
-    ${package}/bin/ses theme export --config ${settings} \
-      --template ${ses}/examples/themes/foot.ini.tmpl > "$out"
-  '';
+  xdg.configFile."foot/ses.ini".source = ses.lib.exportTheme {
+    inherit pkgs package;
+    configFile = settings;
+    template = "${ses}/examples/themes/foot.ini.tmpl";
+  };
 }
 ```
 
