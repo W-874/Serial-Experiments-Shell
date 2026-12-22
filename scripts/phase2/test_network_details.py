@@ -238,9 +238,13 @@ async def restrictions(s, nm):
     nm.saved[SECOND]["connection"]["uuid"] = V("s", OTHER)
     nm.add(SECOND, metadata())
     nm.change(CARD, DEV, AvailableConnections=V("ao", [SAVED, SECOND]))
-    await state(s, saved=1, editable=0, removable=0)
+    # The row no longer exposes a misleading Connect action. Unlike an
+    # identity change after selection (races below), the invalid target is
+    # known before the click and must never be submitted to the adapter.
+    await state(s, saved=1, editable=0, removable=0, unavailableRows=1)
+    before = s.ses("stats")["services"]["network"]["feedback"]
     await activate(s, 2, confirm=True)
-    await state(s, feedback="stale", saved=1)
+    await state(s, feedback=before, saved=1, unavailableRows=1)
     assert not nm.calls["ActivateConnection"]
     # A restricted second profile still makes the first name ambiguous.
     nm.saved[SECOND][WIRELESS]["ssid"] = V("ay", b"another-fixture")
@@ -258,7 +262,7 @@ async def restrictions(s, nm):
         nm.change(APS[i], AP, Ssid=ssid)
     nm.change(CARD, WIFI, AccessPoints=V("ao", APS[:2]))
     nm.revised()
-    await state(s, count=2, saved=2, editable=0, removable=0)
+    await state(s, count=2, saved=2, editable=0, removable=0, unavailableRows=2)
     nm.saved[SAVED][WIRELESS]["ssid"] = V("ay", SSID)
     nm.change(APS[0], AP, Ssid=V("ay", SSID))
     nm.change(CARD, WIFI, AccessPoints=V("ao", [APS[0]]))

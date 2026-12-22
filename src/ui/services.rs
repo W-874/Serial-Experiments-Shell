@@ -138,6 +138,28 @@ impl View<'_> {
             Page::Main(Network | Bluetooth) => self.radios(s, sys, panel, module, kind),
             Page::Network(i) => self.live_network(s, sys, i),
             Page::Device(i) => self.live_device(s, sys, i, shell.cfg.enabled(Audio)),
+            Page::Disconnect(i, revision) => {
+                let Some(n) = s.network().filter(|_| {
+                    !sys.read_only
+                        && module == Network
+                        && health.revision == revision
+                        && !health.feedback.busy()
+                        && s.connected == Some(i)
+                        && sys.network_details.can_disconnect
+                }) else {
+                    self.back_heading("当前连接已变化");
+                    return Some(52);
+                };
+                self.back_heading(&n.name);
+                self.message(67, "断开当前 Wi-Fi 连接，保留已保存的配置");
+                self.choice(
+                    112,
+                    Action::ConfirmDevice(Cmd::Disconnect, revision),
+                    "确认断开",
+                    true,
+                );
+                142
+            }
             Page::Trust(i, revision) => {
                 let Some(d) = s.devices.get(i).filter(|d| {
                     !sys.read_only
@@ -568,8 +590,28 @@ impl View<'_> {
                 y += ROW;
             }
         }
-        if connected || sys.read_only {
+        if sys.read_only {
             return y - 3;
+        }
+        if connected {
+            if data.can_disconnect {
+                let revision = sys.health(Provider::Network).revision;
+                self.row(
+                    y + 6,
+                    Row::new(
+                        Icon::WifiOff,
+                        "断开连接",
+                        Action::Page(Page::Disconnect(i, revision)),
+                    )
+                    .danger(),
+                );
+                y += ROW;
+            }
+            return y - 3;
+        }
+        if data.unavailable.contains(&i) {
+            self.message(y, "无法确认唯一配置或不支持此认证方式");
+            return y + 30;
         }
         if !n.saved && !sys.external_agents && sys.agent != Some(Provider::Network) {
             self.message(101, "新网络需要启用认证代理");

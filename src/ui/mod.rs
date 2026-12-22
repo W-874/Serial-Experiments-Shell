@@ -24,6 +24,7 @@ use chrono::NaiveDate;
 pub enum Page {
     Main(Module),
     Network(usize),
+    Disconnect(usize, u64),
     Credentials(usize),
     Device(usize),
     Pair(usize),

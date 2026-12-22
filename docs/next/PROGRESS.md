@@ -18,3 +18,9 @@
 ## 验证与继续
 
 当前记录只描述源码审查。各阶段结果在实测后更新。开发环境使用 `nix develop .#test`，项目命令见[原验收入口](../phase2/VALIDATION.md)。编译缓存、日志、工作树和候选图片放在 Git 忽略目录。以 `git status -sb` 及 `git log --oneline 935baf8..HEAD` 确认最新进度。
+
+### M3.5 网络
+
+主动断开使用 NetworkManager 的 [DeactivateConnection](https://networkmanager.dev/docs/api/latest/gdbus-org.freedesktop.NetworkManager.html) 指定单个已激活的 Wi-Fi 连接。进入确认页、确认提交与服务执行前均核对目标。重新读取对象后验证唯一所有者、设备、接入点、活动路径、配置与 UUID。不会调用影响整块网卡自动连接策略的 [Device.Disconnect](https://networkmanager.dev/docs/api/latest/gdbus-org.freedesktop.NetworkManager.Device.html)。网络管理器仍可按既有策略重新连接。身份不完整或配置有歧义时不提供误导性的操作。操作收到回复和实际断开事件才报告成功。
+
+通过 8 项网络单元用例、8 项服务 UI 合约用例和私有 `disconnect`、`network_details`、`radios`。原歧义用例曾预期后端在提交后报过期，现同时断言无连接按钮、伪造动作被拒、无请求且操作状态不变。另保留已提交操作遇到旧身份时的拒绝检查。

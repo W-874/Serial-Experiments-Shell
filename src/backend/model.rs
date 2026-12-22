@@ -221,6 +221,9 @@ pub(crate) struct AudioSnapshot {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NetworkDetails {
+    /// Only the current, unambiguous client connection may be deactivated.
+    pub can_disconnect: bool,
+    pub unavailable: Vec<usize>,
     pub addresses: Vec<String>,
     pub gateways: Vec<String>,
     pub dns: Vec<String>,

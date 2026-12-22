@@ -270,3 +270,54 @@ fn unknown_media_position_does_not_start_a_timer_and_capabilities_gate_buttons()
     shell.close();
     assert!(!shell.playing());
 }
+
+#[test]
+fn ambiguous_wifi_never_offers_or_accepts_a_connect_action() {
+    let mut s = observed();
+    s.system
+        .as_mut()
+        .unwrap()
+        .network_details
+        .unavailable
+        .push(0);
+    let (mut shell, log) = open(s, Module::Network);
+    let now = Instant::now();
+    shell.activate(SCREEN, Action::Wifi(0), None, now);
+    for cmd in [Command::Connect(0), Command::ConnectNew(0)] {
+        let action = Action::ConfirmDevice(cmd, 17);
+        assert!(frame(&shell, 1366).find(&action).is_none());
+        shell.activate(SCREEN, action, None, now);
+    }
+    assert!(log.borrow().is_empty());
+}
+
+#[test]
+fn disconnect_requires_confirmed_current_wifi_revision_and_origin() {
+    let mut s = observed();
+    s.connected = Some(0);
+    s.system.as_mut().unwrap().network_details.can_disconnect = true;
+    let (mut shell, log) = open(s, Module::Network);
+    let now = Instant::now();
+    let confirm = Action::ConfirmDevice(Command::Disconnect, 17);
+    shell.activate(SCREEN, Action::Wifi(0), None, now);
+    shell.activate(SCREEN, confirm.clone(), None, now);
+    let open = Action::Page(Page::Disconnect(0, 17));
+    assert!(frame(&shell, 1366).find(&open).is_some());
+    shell.activate(SCREEN, open, None, now);
+    assert!(frame(&shell, 1366).find(&confirm).is_some());
+    shell.activate(
+        SCREEN,
+        Action::ConfirmDevice(Command::Disconnect, 16),
+        None,
+        now,
+    );
+    shell.activate("other", confirm.clone(), None, now);
+    assert!(log.borrow().is_empty());
+    shell.activate(SCREEN, confirm.clone(), None, now);
+    shell.activate(SCREEN, confirm, None, now);
+    assert_eq!(log.borrow().as_slice(), &[Command::Disconnect]);
+    assert_eq!(
+        shell.panel.unwrap().location.page,
+        Page::Main(Module::Network)
+    );
+}

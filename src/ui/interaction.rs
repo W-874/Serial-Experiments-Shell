@@ -162,7 +162,10 @@ impl Shell {
                     }
                     panel.location.focus = None;
                 }
-                if matches!(panel.location.page, Page::Remove(..) | Page::Trust(..)) {
+                if matches!(
+                    panel.location.page,
+                    Page::Disconnect(..) | Page::Remove(..) | Page::Trust(..)
+                ) {
                     panel.pop();
                 }
                 if matches!(
@@ -422,13 +425,17 @@ impl Shell {
                 }
                 if matches!(
                     cmd,
-                    Command::Forget(_) | Command::Remove(_) | Command::Trust(_)
+                    Command::Disconnect
+                        | Command::Forget(_)
+                        | Command::Remove(_)
+                        | Command::Trust(_)
                 ) {
                     p.pop(); // Retire the confirmation and the row it referenced.
                 }
                 if matches!(
                     cmd,
-                    Command::Forget(_)
+                    Command::Disconnect
+                        | Command::Forget(_)
                         | Command::Remove(_)
                         | Command::Trust(_)
                         | Command::AutoConnect(_)
@@ -581,6 +588,17 @@ impl Shell {
                     }
                     (Page::RadioPower(Network), Command::Wifi)
                     | (Page::RadioPower(Bluetooth), Command::Bluetooth) => true,
+                    (Page::Disconnect(i, origin), Command::Disconnect) => {
+                        kind == Provider::Network
+                            && *origin == revision
+                            && self.state().connected == Some(*i)
+                            && self.state().network().is_some()
+                            && self
+                                .state()
+                                .system
+                                .as_ref()
+                                .is_some_and(|s| s.network_details.can_disconnect)
+                    }
                     (Page::Remove(Network, i, origin), Command::Forget(j)) => {
                         *origin == revision
                             && *i == j
@@ -621,8 +639,19 @@ impl Shell {
                                 .as_ref()
                                 .is_some_and(|s| s.network_details.editable.contains(&j))
                     }
-                    (Page::Network(i), Command::Connect(j) | Command::ConnectNew(j))
-                    | (Page::Device(i), Command::Pair(j) | Command::ToggleDevice(j)) => *i == j,
+                    (Page::Network(i), Command::Connect(j) | Command::ConnectNew(j)) => {
+                        *i == j
+                            && self.state().connected != Some(j)
+                            && self.state().networks.get(j).is_some_and(|network| {
+                                network.saved == matches!(cmd, Command::Connect(_))
+                            })
+                            && self
+                                .state()
+                                .system
+                                .as_ref()
+                                .is_some_and(|s| !s.network_details.unavailable.contains(&j))
+                    }
+                    (Page::Device(i), Command::Pair(j) | Command::ToggleDevice(j)) => *i == j,
                     _ => false,
                 };
                 if matches_page

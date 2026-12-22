@@ -100,7 +100,43 @@ struct Targets {
     powered: bool,
     blocked: bool,
     current: Option<Path>,
+    link: Option<Link>,
     rows: Vec<Target>,
+}
+
+// A connection path belongs to one unique NM owner. Checking the link again
+// just before deactivation protects against path reuse and a switch to a
+// different AP. Never send the adapter-wide Device.Disconnect method.
+#[derive(Clone, PartialEq)]
+struct Link {
+    path: Path,
+    profile: Path,
+    uuid: String,
+}
+
+fn active_wifi(cache: &Objects, device: &Path) -> Option<Link> {
+    let path = cache.property::<Path>(device, DEVICE, "ActiveConnection")?;
+    if *path == "/"
+        || !cache
+            .property::<Vec<Path>>(&MANAGER.into(), NM, "ActiveConnections")?
+            .contains(path)
+    {
+        return None;
+    }
+    let active = cache.get(path, ACTIVE)?;
+    let uuid = prop_cast::<String>(active, "Uuid")?;
+    let profile = prop_cast::<Path>(active, "Connection")?;
+    (edit::uuid_valid(uuid)
+        && *profile != "/"
+        && prop_cast::<String>(active, "Type")? == profiles::WIFI
+        && prop_cast::<bool>(active, "Vpn") != Some(&true)
+        && prop_cast::<u32>(active, "State")? == &2
+        && prop_cast::<Vec<Path>>(active, "Devices")?.as_slice() == std::slice::from_ref(device))
+    .then(|| Link {
+        path: path.clone(),
+        profile: profile.clone(),
+        uuid: uuid.clone(),
+    })
 }
 
 fn overview(cache: &Objects) -> Result<(Targets, NetworkSnapshot)> {
@@ -143,6 +179,7 @@ fn overview(cache: &Objects) -> Result<(Targets, NetworkSnapshot)> {
             powered,
             blocked,
             current,
+            link: connected.and_then(|card| active_wifi(cache, card)),
             rows: Vec::new(),
         },
         data,
@@ -245,6 +282,12 @@ fn rows(
         let index = data.networks.len();
         if current {
             data.connected = Some(index);
+            data.network_details.can_disconnect = panel && targets.link.is_some();
+        } else if id.ambiguous
+            || (id.profile.is_none()
+                && (profiles.error.is_some() || id.auth.transient_method().is_err()))
+        {
+            data.network_details.unavailable.push(index);
         }
         if let Some(edit) = &id.edit {
             data.network_details.editable.push(index);
@@ -259,6 +302,10 @@ fn rows(
 
 enum Goal {
     Power(bool),
+    Deactivate {
+        path: Path,
+        sent: Rc<Cell<bool>>,
+    },
     Scan(i64),
     Manage(Rc<Cell<bool>>),
     Activate {
@@ -318,6 +365,36 @@ impl Operation {
                     Ok(None)
                 };
                 (Goal::Power(on), 8, Feedback::Applying, Box::pin(call))
+            }
+            Command::Disconnect if ids.powered && settings.panel => {
+                let link = ids.link.clone().ok_or(Feedback::Stale)?;
+                let ap = ids.current.clone().ok_or(Feedback::Stale)?;
+                if view.data.connected.is_none() || !view.data.network_details.can_disconnect {
+                    return Err(Feedback::Stale);
+                }
+                let sent = Rc::new(Cell::new(false));
+                let sent_action = sent.clone();
+                let path = link.path.clone();
+                let call = async move {
+                    let latest = Objects::load(bus, owner, ROOT, keep).await?;
+                    let (targets, _) = overview(&latest)?;
+                    if targets.device.as_ref() != Some(&remote_device)
+                        || targets.current.as_ref() != Some(&ap)
+                        || targets.link.as_ref() != Some(&link)
+                    {
+                        return Err(Feedback::Stale);
+                    }
+                    sent_action.set(true);
+                    bus.call::<()>(owner, MANAGER, NM, "DeactivateConnection", (link.path,))
+                        .await?;
+                    Ok(None)
+                };
+                (
+                    Goal::Deactivate { path, sent },
+                    15,
+                    Feedback::Disconnecting,
+                    Box::pin(call),
+                )
             }
             Command::Scan(Module::Network) if ids.powered && settings.panel => {
                 let last = cache
@@ -475,6 +552,19 @@ impl Operation {
         match &mut self.goal {
             Goal::Power(on) => (targets.powered == *on).then_some(Feedback::Success),
             Goal::Manage(_) => Some(Feedback::Success),
+            Goal::Deactivate { path, .. } => {
+                if targets.device.as_ref() != Some(&self.device) {
+                    return Some(Feedback::Stale);
+                }
+                let active = prop_cast::<Path>(device, "ActiveConnection")?;
+                if *active != "/" && active != path {
+                    return Some(Feedback::Stale);
+                }
+                // A successful D-Bus return only acknowledges the request.
+                // Wait for both the old link and its device to detach.
+                let gone = matches!(cache.property::<u32>(path, ACTIVE, "State"), None | Some(4));
+                (gone && *active == "/" && targets.current.is_none()).then_some(Feedback::Success)
+            }
             _ if !targets.powered => Some(Feedback::Cancelled),
             Goal::Scan(last) => cache
                 .property::<i64>(&self.device, WIRELESS, "LastScan")
@@ -645,6 +735,8 @@ pub(super) async fn run(
                     || op
                         .as_ref()
                         .is_some_and(|p| !p.valid(&cache, &targets, action.started()))))
+                || (matches!(op.as_ref().map(|p| &p.goal), Some(Goal::Deactivate {sent, ..}) if !sent.get())
+                    && view.targets != targets)
                 || (matches!(op.as_ref().map(|p| &p.goal), Some(Goal::Manage(sent)) if !sent.get())
                     && (loading.is_some() || view.targets != targets))
             {
@@ -690,7 +782,7 @@ pub(super) async fn run(
                 refresh |= settings.read_only != next.read_only;
                 settings = next;
                 if action.expired() || (action.native() && (!settings.native_agent || !settings.panel || settings.read_only))
-                    || ((!settings.panel || settings.read_only) && op.as_ref().is_some_and(|p| matches!(p.goal, Goal::Manage(_))))
+                    || ((!settings.panel || settings.read_only) && op.as_ref().is_some_and(|p| matches!(p.goal, Goal::Manage(_) | Goal::Deactivate { .. })))
                     || (!settings.panel && op.as_ref().is_some_and(|p| matches!(p.goal, Goal::Scan(_)))) {
                     feedback = abort(&mut op, &mut action, bus, owner).await;
                 } else if !settings.panel && op.is_none() {
@@ -764,7 +856,7 @@ pub(super) async fn run(
                     Err(error) => {
                         let managing = op.as_ref().is_some_and(|p| matches!(p.goal, Goal::Manage(_)));
                         abort(&mut op, &mut action, bus, owner).await;
-                        if managing {
+                        if managing || error == Feedback::Stale {
                             refresh = true;
                             if error == Feedback::Stale {
                                 cache = Objects::load(bus, owner, ROOT, keep).await?;

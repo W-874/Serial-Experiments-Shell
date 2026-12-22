@@ -82,6 +82,16 @@ impl Auth {
         }
     }
 
+    pub(super) fn transient_method(self) -> Result<Option<&'static str>> {
+        Ok(match self {
+            Self::Open => None,
+            Self::Protected(flags) if flags & PSK != 0 => Some("wpa-psk"),
+            Self::Protected(flags) if flags & SAE != 0 => Some("sae"),
+            Self::Protected(flags) if flags & OWE != 0 => Some("owe"),
+            _ => return Err(Feedback::AgentRequired),
+        })
+    }
+
     // New profiles last only until disconnection. A fresh UUID scopes any
     // callback to this operation, including retries on the very same AP.
     pub(super) fn transient(self, ssid: Vec<u8>) -> Result<NewProfile> {
@@ -100,13 +110,7 @@ impl Auth {
             ),
             (WIFI.into(), PropMap::from([("ssid".into(), value(ssid))])),
         ]);
-        let method = match self {
-            Self::Open => None,
-            Self::Protected(flags) if flags & PSK != 0 => Some("wpa-psk"),
-            Self::Protected(flags) if flags & SAE != 0 => Some("sae"),
-            Self::Protected(flags) if flags & OWE != 0 => Some("owe"),
-            _ => return Err(Feedback::AgentRequired),
-        };
+        let method = self.transient_method()?;
         if let Some(method) = method {
             let mut security = PropMap::from([("key-mgmt".into(), value(method.to_owned()))]);
             if method != "owe" {

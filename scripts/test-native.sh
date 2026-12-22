@@ -29,7 +29,7 @@ run_suite() {
         args+=(--nested)
     fi
     case "$name" in
-        agents|network_details|lifecycle|observe|keys|bindings) ;;
+        agents|network_details|disconnect|lifecycle|observe|keys|bindings) ;;
         *) if [[ -n $shots ]]; then args+=(--shots "$shots/$name"); fi ;;
     esac
     printf '\n--- %s / %s ---\n' "$stage" "$name"
@@ -39,7 +39,7 @@ run_suite() {
         failures+=("$stage/$name")
     fi
 }
-for name in power profiles audio media radios agents network_details bluetooth_details lifecycle; do
+for name in power profiles audio media radios agents network_details disconnect bluetooth_details lifecycle; do
     run_suite phase2 "$name"
 done
 for name in observe panels keys session notifications tray launcher ime clipboard wallpaper osd daily daily-niri bindings; do

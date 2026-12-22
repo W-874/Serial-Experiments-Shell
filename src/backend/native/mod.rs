@@ -236,6 +236,7 @@ fn provider(command: Command) -> Option<Provider> {
         Wifi
         | Connect(_)
         | ConnectNew(_)
+        | Disconnect
         | AutoConnect(_)
         | Forget(_)
         | Scan(Module::Network)
@@ -610,6 +611,13 @@ impl Backend for Native {
         if health.status != Status::Ready {
             return Err(health.label());
         }
+        if command == Command::Disconnect
+            && (self.state.network().is_none()
+                || !self.system().network_details.can_disconnect
+                || health.feedback.busy())
+        {
+            return Err("当前连接已变化");
+        }
         if let Command::Session(action) = command
             && (!self.system().session.supports(action) || health.feedback.busy())
         {
@@ -770,6 +778,8 @@ impl Backend for Native {
                     json!({
                         "count":s.networks.len(), "powered":s.wifi_on, "available":sys.wifi_available,
                         "connected":s.network().is_some(), "online":sys.online, "wired":sys.wired,
+                        "canDisconnect":sys.network_details.can_disconnect && !sys.read_only,
+                        "unavailableRows":sys.network_details.unavailable.len(),
                         "vpn":sys.vpn, "saved":s.networks.iter().filter(|n| n.saved).count(),
                         "addresses":sys.network_details.addresses.len(),"gateways":sys.network_details.gateways.len(),
                         "dns":sys.network_details.dns.len(),"editable":sys.network_details.editable.len(),

@@ -17,7 +17,7 @@ pub(super) struct Identity {
     pub writable: bool,
 }
 
-fn uuid_valid(uuid: &str) -> bool {
+pub(super) fn uuid_valid(uuid: &str) -> bool {
     uuid.len() == 36
         && uuid.bytes().enumerate().all(|(i, c)| {
             if matches!(i, 8 | 13 | 18 | 23) {
