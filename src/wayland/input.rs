@@ -364,10 +364,23 @@ impl App {
         }
         self.dirty = true;
     }
-    fn motion(&mut self, output: &str, role: Role, target: Option<&Target>) {
+    fn motion(&mut self, index: usize, role: Role, x: f64, y: f64) {
+        let screen = &self.screens[index];
+        let output = screen.name.as_str();
+        let Some(surface) = screen.layers().find(|s| s.role == role) else {
+            return;
+        };
+        if surface.stale_targets || !surface.configured {
+            return;
+        }
+        let target = Target::hit(&surface.targets, x, y);
         if let Some(target) = target {
             if self.hover.as_ref().is_some_and(|h| {
-                h.output == output && h.role == role && h.target.action == target.action
+                h.output == output
+                    && h.role == role
+                    && h.target.action == target.action
+                    && h.target.rect == target.rect
+                    && h.target.name == target.name
             }) {
                 return;
             }
@@ -427,6 +440,12 @@ impl PointerHandler for App {
             }) else {
                 continue;
             };
+            // Reuse what the user can see. Activation and scrolling still
+            // validate against current state. A captured drag bypasses hover.
+            if matches!(ev.kind, Motion { .. }) && self.drag.is_none() {
+                self.motion(index, role, ev.position.0, ev.position.1);
+                continue;
+            }
             let name = self.screens[index].name.clone();
             if matches!(ev.kind, Enter { .. } | Press { .. } | Axis { .. })
                 && self.last_output.as_deref() != Some(&name)
@@ -453,12 +472,15 @@ impl PointerHandler for App {
                 self.dirty = true;
                 continue;
             }
+            if matches!(ev.kind, Enter { .. }) {
+                self.motion(index, role, x, y);
+                continue;
+            }
             let Some(frame) = self.view(index, role) else {
                 continue;
             };
             let target = frame.hit(x, y);
             match ev.kind {
-                Enter { .. } | Motion { .. } => self.motion(&name, role, target),
                 Press { button, .. } => {
                     if let Some(t) = target {
                         self.clicked(&name, t, x, button);

@@ -4,6 +4,7 @@ use super::{App, Platform};
 use crate::{
     layout::Rect,
     render::{Renderer, Scene, scale_rect},
+    ui::Target,
 };
 use smithay_client_toolkit::{
     compositor::{FrameCallbackData, Region},
@@ -221,6 +222,8 @@ pub(super) struct Surface {
     pub frame_pending: bool,
     pub queued: bool,
     pub stale_targets: bool,
+    // Only the last accepted layout. Never retain the private scene here.
+    pub targets: Vec<Target>,
     viewport: Option<WpViewport>,
     fractional: Option<WpFractionalScaleV1>,
     buffers: Option<Buffers>,
@@ -271,6 +274,7 @@ impl Surface {
             frame_pending: false,
             queued: false,
             stale_targets: false,
+            targets: Vec::new(),
             buffers: None,
             cutout: [None; 2],
             keyboard: role == Role::Panel,
@@ -356,6 +360,7 @@ impl Surface {
         renderer: &mut Renderer,
         rect: Rect,
         scene: Scene,
+        targets: Vec<Target>,
     ) -> Result<Option<Rect>, String> {
         if !self.configured {
             return Ok(None);
@@ -395,6 +400,9 @@ impl Surface {
         if damage.is_some() || moved {
             self.layer.commit();
         }
+        // Even identical pixels can represent a new revision. Queued and
+        // unconfigured surfaces returned above without replacing targets.
+        self.targets = targets;
         self.stale_targets = false;
         Ok(damage)
     }

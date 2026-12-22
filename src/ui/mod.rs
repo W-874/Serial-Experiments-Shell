@@ -98,6 +98,10 @@ pub struct Target {
     pub track: Option<Rect>,
 }
 impl Target {
+    pub(crate) fn hit(targets: &[Self], x: f64, y: f64) -> Option<&Self> {
+        targets.iter().rev().find(|t| t.rect.contains(x, y))
+    }
+
     pub fn value(&self, x: f64) -> Option<u8> {
         let r = self.track?;
         Some(
@@ -121,7 +125,7 @@ pub struct Frame {
 
 impl Frame {
     pub fn hit(&self, x: f64, y: f64) -> Option<&Target> {
-        self.targets.iter().rev().find(|t| t.rect.contains(x, y))
+        Target::hit(&self.targets, x, y)
     }
     pub fn find(&self, action: &Action) -> Option<&Target> {
         self.targets.iter().find(|t| &t.action == action)

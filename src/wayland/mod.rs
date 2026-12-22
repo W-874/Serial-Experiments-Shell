@@ -200,9 +200,16 @@ impl App {
             _ => None,
         }
     }
-    fn show(&mut self, index: usize, role: Role, rect: Rect, scene: Scene) -> Result<()> {
+    fn show(
+        &mut self,
+        index: usize,
+        role: Role,
+        rect: Rect,
+        scene: Scene,
+        targets: Vec<Target>,
+    ) -> Result<()> {
         let surface = self.screens[index].layer(&self.wl, role, rect)?;
-        if let Some(d) = surface.show(&self.wl, &mut self.renderer, rect, scene)? {
+        if let Some(d) = surface.show(&self.wl, &mut self.renderer, rect, scene, targets)? {
             self.stats.frames += 1;
             if let Some(start) = self.stats.pointer_start.take() {
                 self.stats.pointer_commit_us = Some(start.elapsed().as_micros());
@@ -321,7 +328,7 @@ impl App {
             let bar = layout.height;
             if let Some((rect, scene)) = self.wallpapers.scene(screen, self.wl.viewporter.is_some())
             {
-                self.show(i, Role::Wallpaper, rect, scene)?;
+                self.show(i, Role::Wallpaper, rect, scene, vec![])?;
             } else {
                 self.screens[i].wallpaper = None;
             }
@@ -333,7 +340,13 @@ impl App {
                     &layout,
                     self.hover_action(&name, Role::Bar),
                 );
-                self.show(i, Role::Bar, frame.scene.bounds(), frame.scene)?;
+                self.show(
+                    i,
+                    Role::Bar,
+                    frame.scene.bounds(),
+                    frame.scene,
+                    frame.targets,
+                )?;
             } else {
                 self.screens[i].bar = None;
             }
@@ -370,7 +383,7 @@ impl App {
             }
             let tip = self.tooltip(&name, &layout, w, h, panel.as_ref());
             if let Some((r, frame)) = panel {
-                self.show(i, Role::Panel, r, frame.scene)?;
+                self.show(i, Role::Panel, r, frame.scene, frame.targets)?;
                 if let Some(surface) = &mut self.screens[i].panel {
                     surface.keyboard(!self.shell.external_prompt());
                 }
@@ -378,12 +391,12 @@ impl App {
                 self.screens[i].panel = None;
             }
             if let Some((rect, frame)) = popup {
-                self.show(i, Role::Popup, rect, frame.scene)?;
+                self.show(i, Role::Popup, rect, frame.scene, frame.targets)?;
             } else {
                 self.screens[i].popup = None;
             }
             if let Some((rect, scene)) = tip {
-                self.show(i, Role::Tooltip, rect, scene)?;
+                self.show(i, Role::Tooltip, rect, scene, vec![])?;
             } else {
                 self.screens[i].tooltip = None;
             }
@@ -395,7 +408,7 @@ impl App {
                     bar,
                 )
             }) {
-                self.show(i, Role::Osd, rect, scene)?;
+                self.show(i, Role::Osd, rect, scene, vec![])?;
             } else {
                 self.screens[i].osd = None;
             }
