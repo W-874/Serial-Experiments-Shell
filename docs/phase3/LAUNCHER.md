@@ -2,6 +2,20 @@
 
 运行 `ses open launcher` 打开启动器。输入应用名、关键词或有序字符片段，按 Enter 启动当前项。上下键选择，Home 和 End 跳到两端，Page Up 和 Page Down 翻页。Tab 或向右键进入应用操作，向左键或 Esc 返回列表。列表中按 Esc 关闭。
 
+## 快捷键
+
+在支持 layer-shell 的 Wayland 会话中，启动 SES 并启用 `modules.launcher`，再把合成器的快捷键绑定到 `ses toggle launcher`。按一次打开，再按一次收起。只想打开可用 `ses open launcher`。关闭顶栏后两条命令仍有效。
+
+以下示例使用 Super + 空格。已有同键绑定时，替换原来的命令，避免同时唤起两个启动器。
+
+| 合成器 | 绑定 |
+|---|---|
+| niri 的 [`binds`](bindings.kdl) 块 | `Mod+Space repeat=false { spawn "ses" "toggle" "launcher"; }` |
+| Sway 配置 | `bindsym --no-repeat Mod4+space exec ses toggle launcher` |
+| 其他支持自定义快捷键的合成器 | 将命令设为 `ses toggle launcher`。若使用参数数组则传入 `["ses", "toggle", "launcher"]` |
+
+快捷键由合成器管理。绑定和守护进程应使用相同的 `XDG_RUNTIME_DIR` 与 `WAYLAND_DISPLAY`。若合成器的 `PATH` 中没有 `ses`，将命令首项换成可执行文件的绝对路径。直接使用[独立面板示例](../../examples/standalone.toml)时，先把其中的 `launcher = false` 改为 `true`。
+
 ## 配置
 
 ```toml

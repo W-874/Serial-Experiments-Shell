@@ -1,4 +1,4 @@
-"""Check the public niri KDL on a nested seat and private Pulse devices."""
+"""Check launcher shortcuts on Sway and niri, plus the public niri panel and audio bindings."""
 import argparse
 from contextlib import ExitStack
 import os
@@ -24,6 +24,34 @@ osd = true
 [launcher]
 history = false
 """
+
+
+def sway_launcher(s):
+    private_system_bus(s)
+    media.private_session_bus(s)
+    s.seat()
+    s.check_seat()
+    check_private(s)
+    s.env["XDG_DATA_DIRS"] = str(s.root / "empty")
+    # Sway started before test setup. Pin the CLI in its private runtime dir.
+    (s.root / "ses").symlink_to(s.binary)
+    s.swaymsg(f"bindsym --no-repeat Mod4+space exec {s.root}/ses toggle launcher")
+    # With the bar disabled, there is no first frame until the first key.
+    s.config.write_text("[bar]\nenable=false\n[modules]\nlauncher=true\n[launcher]\nhistory=false\n")
+    s.daemon = s.spawn(s.binary, "daemon", "--fixed-time", "--config", s.config)
+    s.socket("ses-*/v1.sock", s.daemon)
+    s.wait(lambda st: st["outputs"] and not st["outputs"][0]["surfaces"], "standalone launcher")
+    for target in ("launcher", None, "launcher"):
+        check_private(s)
+        s.run("wtype", "-s", "70", "-M", "logo", "-k", "space", "-m", "logo")
+        st = s.wait(lambda st: st["panel"] == target and st["keyboardFocus"] == bool(target),
+                    "Sway Mod4+space toggle")
+        assert not st["niri"] and st["compositor"]["adapter"] == "wayland"
+        assert not st["outputs"][0]["bar"]
+    s.key("Escape")
+    s.wait(lambda st: st["panel"] is None and not st["keyboardFocus"], "focus returned")
+    s.stop()
+    print("Sway Mod4+space launches and dismisses SES without a bar or niri OK")
 
 
 def exercise(s, stack):
@@ -65,6 +93,10 @@ def exercise(s, stack):
             pulse.expect(s, volume=55)
             send("volume-down")
             pulse.expect(s, volume=50)
+            send("mod-space")
+            s.wait(lambda st: st["panel"] is None and not st["keyboardFocus"], "niri toggle off")
+            send("mod-space")
+            s.wait(lambda st: st["panel"] == panel and st["keyboardFocus"], "niri toggle on")
         send("escape")
         s.wait(lambda st: st["panel"] is None and not st["keyboardFocus"], "focus returned")
     keyboard.stdin.close()
@@ -77,5 +109,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path, default=Path("target/release/ses"))
     args = parser.parse_args()
+    with PrivateSession(args.binary) as session:
+        sway_launcher(session)
     with PrivateSession(args.binary) as session, ExitStack() as stack:
         exercise(session, stack)
