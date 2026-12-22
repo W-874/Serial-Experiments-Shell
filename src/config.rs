@@ -363,9 +363,25 @@ impl Default for NotificationConfig {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Adapter {
+    #[default]
+    Auto,
+    Niri,
+    Wayland,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct CompositorConfig {
+    pub adapter: Adapter,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct Config {
+    pub compositor: CompositorConfig,
     pub osd: OsdConfig,
     pub wallpaper: WallpaperConfig,
     pub launcher: crate::launcher::Settings,

@@ -318,13 +318,9 @@ impl App {
             0x110 => match *action {
                 Action::Workspace(id) => {
                     self.shell.close();
-                    if let Some(mock) = &mut self.mock {
-                        let _ = mock.focus(output, id);
-                    } else if !self.shell.state().read_only()
-                        && let Some(niri) = &mut self.niri
-                        && let Err(e) = niri.focus(output, id)
-                    {
-                        eprintln!("ses: niri focus: {e}");
+                    if !self.shell.state().read_only() {
+                        // A workspace may disappear between hit-testing and dispatch.
+                        let _ = self.feed.focus(output, id);
                     }
                 }
                 Action::Adjust(slider) if target.track.is_some_and(|r| x < r.x as f64) => {

@@ -14,6 +14,8 @@ def protocols(s):
         "wl_compositor", "wl_output", "wl_shm", "wl_seat", "zwlr_layer_shell_v1",
         "wp_viewporter", "wp_fractional_scale_manager_v1", "zwp_text_input_manager_v3",
         "zwp_input_method_manager_v2", "wp_cursor_shape_manager_v1",
+        "ext_workspace_manager_v1", "zwlr_foreign_toplevel_manager_v1",
+        "ext_foreign_toplevel_list_v1", "ext_data_control_manager_v1", "zwlr_data_control_manager_v1",
     ]
     if "wl_compositor" not in globals_:
         raise RuntimeError("unexpected wayland-info format")

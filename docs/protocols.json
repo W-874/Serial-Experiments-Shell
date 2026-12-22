@@ -9,7 +9,12 @@
     "wp_fractional_scale_manager_v1": 1,
     "zwp_text_input_manager_v3": 1,
     "zwp_input_method_manager_v2": 1,
-    "wp_cursor_shape_manager_v1": 2
+    "wp_cursor_shape_manager_v1": 2,
+    "ext_workspace_manager_v1": 1,
+    "zwlr_foreign_toplevel_manager_v1": 3,
+    "ext_foreign_toplevel_list_v1": 1,
+    "ext_data_control_manager_v1": 1,
+    "zwlr_data_control_manager_v1": 2
   },
   "niri": {
     "wl_compositor": 6,
@@ -21,6 +26,11 @@
     "wp_fractional_scale_manager_v1": 1,
     "zwp_text_input_manager_v3": 1,
     "zwp_input_method_manager_v2": 1,
-    "wp_cursor_shape_manager_v1": 2
+    "wp_cursor_shape_manager_v1": 2,
+    "ext_workspace_manager_v1": 1,
+    "zwlr_foreign_toplevel_manager_v1": 3,
+    "ext_foreign_toplevel_list_v1": 1,
+    "ext_data_control_manager_v1": 1,
+    "zwlr_data_control_manager_v1": 2
   }
 }

@@ -246,7 +246,7 @@ def late_keymap(s):
 
 def no_compositor_feed(s):
     s.seat()
-    state = s.start("--fixed-time", "--read-only")
+    state = s.start("--fixed-time", "--read-only", config="[bar]\nleft=['launcher']")
     output = state["outputs"][0]
     assert not state["niriListening"] and not state["timers"]["reconnect"]
     assert not output["hasTitle"] and output["workspaces"] == 0

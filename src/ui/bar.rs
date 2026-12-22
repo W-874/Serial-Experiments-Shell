@@ -98,11 +98,13 @@ impl Shell {
                     .enumerate()
                 {
                     let cell = Rect::new(r.x + i as i32 * 32, 0, 32, r.h);
-                    v.target(
-                        cell,
-                        Action::Workspace(ws.id),
-                        format!("工作区 {}", ws.name),
-                    );
+                    if ws.can_activate && !s.read_only() {
+                        v.target(
+                            cell,
+                            Action::Workspace(ws.id),
+                            format!("工作区 {}", ws.name),
+                        );
+                    }
                     if ws.active {
                         v.frame.scene.fill(cell, t.accent);
                     }

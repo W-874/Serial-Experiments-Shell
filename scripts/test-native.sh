@@ -29,7 +29,7 @@ run_suite() {
         args+=(--nested)
     fi
     case "$name" in
-        agents|network_details|disconnect|lifecycle|service_scope|tray_scope|observe|keys|bindings) ;;
+        agents|network_details|disconnect|lifecycle|desktop|service_scope|tray_scope|observe|keys|bindings) ;;
         *) if [[ -n $shots ]]; then args+=(--shots "$shots/$name"); fi ;;
     esac
     printf '\n--- %s / %s ---\n' "$stage" "$name"
@@ -42,7 +42,7 @@ run_suite() {
 for name in power profiles audio media radios agents network_details disconnect bluetooth_details lifecycle; do
     run_suite phase2 "$name"
 done
-for name in service_scope tray_scope observe panels keys session notifications tray launcher ime clipboard wallpaper osd daily daily-niri bindings; do
+for name in desktop service_scope tray_scope observe panels keys session notifications tray launcher ime clipboard wallpaper osd daily daily-niri bindings; do
     run_suite phase3 "$name"
 done
 printf '\n%d private integration suites passed.\n' "$passed"

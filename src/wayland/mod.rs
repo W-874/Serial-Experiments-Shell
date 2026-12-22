@@ -1,5 +1,6 @@
-//! One calloop dispatch point for Wayland, niri, local control, configuration
+//! One calloop dispatch point for Wayland, desktop state, local control, configuration
 //! changes and the nearest actual deadline. There is no frame timer.
+mod desktop;
 mod handlers;
 mod ime;
 mod input;
@@ -13,7 +14,7 @@ mod watch;
 use crate::{
     backend::{
         Demand, Mock, Native,
-        compositor::{Compositor, Desktop, MockDesktop, Niri},
+        compositor::{Compositor, Desktop},
     },
     config::{Config, Module},
     ipc::{Op, Request, Server},
@@ -157,11 +158,7 @@ struct App {
     shell: Shell,
     renderer: Renderer,
     reload: reload::Reload,
-    mock: Option<MockDesktop>,
-    niri: Option<Niri>,
-    niri_token: Option<RegistrationToken>,
-    retry: Option<Instant>,
-    retry_secs: u64,
+    feed: desktop::Feed,
     config: PathBuf,
     icons: bool,
     fixed: bool,
@@ -181,14 +178,7 @@ impl App {
             .find(|s| s.surface() == surface)
     }
     fn desktop(&self, name: &str) -> Desktop {
-        if let Some(mock) = &self.mock {
-            mock.desktop(name)
-        } else {
-            self.niri
-                .as_ref()
-                .map(|n| n.desktop(name))
-                .unwrap_or_default()
-        }
+        self.feed.desktop(name)
     }
     fn view(&self, index: usize, role: Role) -> Option<Frame> {
         let screen = self.screens.get(index)?;
@@ -225,7 +215,7 @@ impl App {
             .map(|h| &h.target.action)
     }
     fn sync_devices(&mut self) {
-        if self.mock.is_some() {
+        if self.shell.state().is_mock() {
             return;
         }
         let mut demand = Demand {
@@ -414,9 +404,8 @@ impl App {
 
     fn active_screen(&self) -> usize {
         let name = self
-            .niri
-            .as_ref()
-            .and_then(Compositor::focused_output)
+            .feed
+            .focused_output()
             .or_else(|| self.shell.panel.as_ref().map(|p| p.output.as_str()))
             .or(self.last_output.as_deref());
         self.screens
@@ -489,7 +478,7 @@ impl App {
                 if !self.shell.cfg.enabled(module) {
                     return Err("disabled".into());
                 }
-                let focused = self.niri.as_ref().and_then(Compositor::focused_output);
+                let focused = self.feed.focused_output();
                 let screen = if let Some(name) = req.output {
                     self.screens
                         .iter()
@@ -572,15 +561,16 @@ impl App {
             "panel": self.shell.panel.as_ref().map(|p| p.root.id()),
             "panelOutput": self.shell.panel.as_ref().map(|p| &p.output),
             "keyboardFocus": self.keyboard_focus,
-            "niri": self.niri.as_ref().is_some_and(Niri::connected),
-            "niriListening": self.niri_token.is_some(),
+            "niri": self.feed.ipc_connected(),
+            "niriListening": self.feed.ipc_listening(),
+            "compositor":self.feed.diagnostics(),
             "playing": self.shell.playing(),
             "timers": {
                 "minute": self.next_minute.is_some(),
                 "progress": self.next_second.is_some(),
                 "operation": self.shell.deadline().is_some(),
                 "clipboard": self.shell.clipboard_deadline().is_some(),
-                "reconnect": self.retry.is_some(),
+                "reconnect": self.feed.deadline().is_some(),
                 "tooltip": self.hover.as_ref().is_some_and(|h| h.deadline.is_some()),
             },
             "frames": self.stats.frames, "wakeups": self.stats.wakeups,
@@ -600,81 +590,6 @@ fn overflows(target: &Target) -> bool {
 }
 
 impl App {
-    fn interested_in_niri(&self) -> bool {
-        (self.wants_osd() && self.shell.cfg.osd.output == "active")
-            || self.screens.iter().any(|s| {
-                let bar = self.shell.cfg.bar_for(&s.name);
-                bar.enable
-                    && bar.left.iter().any(|&m| {
-                        matches!(m, Module::Workspaces | Module::Title) && self.shell.cfg.enabled(m)
-                    })
-            })
-    }
-    fn reconnect_later(&mut self) {
-        if let Some(n) = self.niri.as_mut() {
-            n.disconnect();
-        }
-        self.niri_token = None;
-        self.retry = Some(Instant::now() + Duration::from_secs(self.retry_secs));
-        self.retry_secs = (self.retry_secs * 2).min(60);
-        self.dirty = true;
-    }
-    fn sync_niri(&mut self, handle: LoopHandle<'_, Self>, now: Instant) -> Result<()> {
-        if self.niri.is_none() {
-            return Ok(());
-        }
-        if !self.interested_in_niri() {
-            if let Some(token) = self.niri_token.take() {
-                handle.remove(token);
-                if let Some(n) = self.niri.as_mut() {
-                    n.disconnect();
-                }
-            }
-            self.retry = None;
-            return Ok(());
-        }
-        if self.niri_token.is_some() || self.retry.is_some_and(|at| at > now) {
-            return Ok(());
-        }
-        self.retry = None;
-        let socket = match self.niri.as_mut().unwrap().connect() {
-            Ok(stream) => stream,
-            Err(e) => {
-                if self.retry_secs == 1 {
-                    eprintln!(
-                        "ses: niri IPC unavailable ({e}), continuing without compositor data"
-                    );
-                }
-                self.reconnect_later();
-                return Ok(());
-            }
-        };
-        let token = handle
-            .insert_source(
-                Generic::new(socket, Interest::READ, Mode::Level),
-                |_, fd, app| {
-                    let Some(niri) = app.niri.as_mut() else {
-                        return Ok(PostAction::Remove);
-                    };
-                    match niri.read(&**fd) {
-                        Ok(changed) => {
-                            app.dirty |= changed;
-                            if niri.connected() {
-                                app.retry_secs = 1;
-                            }
-                            Ok(PostAction::Continue)
-                        }
-                        Err(_) => {
-                            app.reconnect_later();
-                            Ok(PostAction::Remove)
-                        }
-                    }
-                },
-            )
-            .map_err(|e| e.to_string())?;
-        self.niri_token = Some(token);
-        Ok(())
-    }
     fn timers(&mut self, now: Instant) {
         self.dirty |= self.shell.expire(now);
         self.dirty |= self.shell.retry_clipboard(now);
@@ -725,7 +640,7 @@ impl App {
             self.shell.clipboard_deadline(),
             self.readers.deadline(),
             self.osd.as_ref().map(|o| o.until),
-            self.retry,
+            self.feed.deadline(),
             self.next_second,
             self.next_minute,
             self.hover.as_ref().and_then(|h| h.deadline),
@@ -845,15 +760,7 @@ pub fn run(options: Options) -> Result<()> {
         drag: None,
         renderer: Renderer::new(&cfg.theme, options.icons)?,
         shell,
-        mock: options.mock.then(MockDesktop::default),
-        niri: if options.mock {
-            None
-        } else {
-            std::env::var_os("NIRI_SOCKET").map(|p| Niri::new(p.into()))
-        },
-        niri_token: None,
-        retry: None,
-        retry_secs: 1,
+        feed: desktop::Feed::new(options.mock, cfg.compositor.adapter),
         config,
         icons: options.icons,
         fixed: options.fixed,
@@ -918,7 +825,7 @@ pub fn run(options: Options) -> Result<()> {
             let _ = conn.flush();
             return Ok(());
         }
-        app.sync_niri(event_loop.handle(), now)?;
+        app.sync_desktop(event_loop.handle(), now)?;
         if app.dirty {
             app.sync_devices();
         }

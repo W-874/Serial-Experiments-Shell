@@ -68,7 +68,7 @@ impl App {
         // wlroots sends enter on focus changes. Retain a disabled object
         // when an already focused layer temporarily shows another page.
         let request = self.shell.panel.as_ref().and_then(|panel| {
-            if self.mock.is_some()
+            if self.shell.state().is_mock()
                 || !(self.shell.cfg.enabled(Module::Launcher)
                     || self.shell.cfg.enabled(Module::Clipboard))
             {
