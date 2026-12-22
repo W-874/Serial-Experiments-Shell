@@ -13,6 +13,7 @@ mod power;
 mod profiles;
 mod prompt;
 mod radio;
+mod resume;
 mod session;
 mod supervisor;
 mod tray;
@@ -22,6 +23,7 @@ use bus::{Bus, Signals};
 use serde_json::{Value, json};
 use smithay_client_toolkit::reexports::calloop::ping::Ping;
 use std::{
+    os::fd::OwnedFd,
     sync::{
         Arc, Mutex,
         atomic::{AtomicU64, Ordering},
@@ -29,9 +31,23 @@ use std::{
     time::{Duration, Instant},
 };
 use supervisor::Driver;
-use tokio::sync::{mpsc, watch};
+use tokio::{
+    io::{Interest, unix::AsyncFd},
+    sync::{mpsc, watch},
+};
 
 type Result<T> = std::result::Result<T, Feedback>;
+
+// Tokio 1.55 makes generic registration unsafe because an arbitrary AsRawFd
+// can change behind its back. We take only an OwnedFd, never expose mutable
+// access to it and never replace or close it until its registration drops.
+#[expect(
+    deprecated,
+    reason = "Tokio has no safe owned-FD registration replacement yet"
+)]
+fn owned_reader(fd: OwnedFd) -> std::io::Result<AsyncFd<OwnedFd>> {
+    AsyncFd::with_interest(fd, Interest::READABLE)
+}
 
 fn revision() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -463,26 +479,31 @@ impl Backend for Native {
     }
 
     fn drain(&mut self) -> bool {
+        // Retire old epochs before harvesting the inbox. Tray and
+        // notifications keep their ownership across resume and may have
+        // pending snapshots that the workers would not otherwise repeat.
         let (updates, replies, art, resumed) = {
             let mut inbox = self.inbox.lock();
+            let resumed = std::mem::take(&mut inbox.resumed);
+            if resumed {
+                drop(inbox);
+                self.resume = revision();
+                self.configure(self.demand.clone(), true);
+                inbox = self.inbox.lock();
+            }
             (
                 std::mem::take(&mut inbox.updates),
                 std::mem::take(&mut inbox.replies),
                 inbox.artwork.take(),
-                std::mem::take(&mut inbox.resumed),
+                resumed,
             )
         };
-        if resumed {
-            self.resume = revision();
-            self.configure(self.demand.clone(), true);
-            return true;
-        }
         for (slot, incoming) in self.replies.iter_mut().zip(replies) {
             if incoming.is_some() {
                 *slot = incoming;
             }
         }
-        let mut changed = self.prompts.sync(&mut self.form);
+        let mut changed = self.prompts.sync(&mut self.form) || resumed;
         for (kind, item) in Provider::ALL.into_iter().zip(updates) {
             if let Some(item) = item {
                 self.apply(kind, item);

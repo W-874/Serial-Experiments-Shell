@@ -310,3 +310,52 @@ fn lowering_audio_limit_discards_old_level_and_preserves_radio_revision() {
         native.state().health(Provider::Network).revision
     );
 }
+
+#[test]
+fn resume_retires_device_epochs_but_does_not_lose_queued_registry_updates() {
+    let (mut native, _) = isolated(Provider::Audio, false);
+    let mut demand = native.demand.clone();
+    demand.request(Module::Notifications, false);
+    demand.request(Module::Tray, false);
+    native.demand(demand);
+    let epochs = native.inbox.lock().epochs;
+    let tray = Provider::Tray;
+    let notices = Provider::Notifications;
+    Publisher::new(
+        native.inbox.clone(),
+        tray,
+        epochs[tray as usize],
+        Snapshot::Tray,
+    )
+    .publish(
+        4,
+        Status::Ready,
+        TraySnapshot {
+            items_revision: 58,
+            ..Default::default()
+        },
+        Feedback::Idle,
+    );
+    Publisher::new(
+        native.inbox.clone(),
+        notices,
+        epochs[notices as usize],
+        Snapshot::Notifications,
+    )
+    .publish(
+        5,
+        Status::Unavailable,
+        NotificationsSnapshot::default(),
+        Feedback::Idle,
+    );
+    publisher(&native).publish(6, Status::Ready, audio(42), Feedback::Idle);
+    native.inbox.resume();
+    assert!(native.drain());
+    assert_eq!(
+        native.system().health(Provider::Audio).status,
+        Status::Loading
+    );
+    assert_eq!(native.system().health(notices).status, Status::Unavailable);
+    assert_eq!(native.system().tray.items_revision, 58);
+    assert!(!native.drain());
+}

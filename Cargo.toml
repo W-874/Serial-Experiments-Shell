@@ -41,7 +41,7 @@ resvg = { version = "0.51", default-features = false }
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
 unicode-segmentation = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-rustix = { version = "1", features = ["fs", "process", "net", "rand", "event", "pipe"] }
+rustix = { version = "1", features = ["fs", "process", "net", "rand", "event", "pipe", "time"] }
 
 [profile.release]
 lto = "thin"

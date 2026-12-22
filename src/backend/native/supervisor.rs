@@ -5,7 +5,7 @@ use super::{
     MediaSnapshot, NetworkSnapshot, NotificationsSnapshot, Plan, ProfilesSnapshot, Provider,
     Publisher, Request, Result, Service, SessionSnapshot, Signals, Snapshot, Status, TraySnapshot,
     art, audio, backlight, bluetooth,
-    bus::{self, Arg, Backoff, Kind, LOGIN, LOGIN_PATH, Link, Login, OBJECTS, PROPS, Pool},
+    bus::{self, Arg, Backoff, Kind, LOGIN, Link, OBJECTS, PROPS, Pool},
     media, network, notifications, power, profiles, revision, session, tray,
 };
 use dbus::message::MatchRule;
@@ -64,13 +64,11 @@ impl Driver {
             .name("ses-services".into())
             .spawn(move || {
                 LocalSet::new().block_on(&runtime, async {
-                    let mut pool = Pool::new(counters, prompts);
+                    let pool = Pool::new(counters, prompts, inbox.clone());
                     let mut workers = JoinSet::new();
                     tokio::task::spawn_local(art::run(jobs, inbox.clone()));
-                    let resume_link = pool.get(Kind::System);
-                    tokio::task::spawn_local(resume(
-                        resume_link,
-                        pool.login.clone(),
+                    tokio::task::spawn_local(super::resume::fallback(
+                        pool.login.subscribe(),
                         inbox.clone(),
                     ));
                     for (kind, adapter) in Provider::ALL.into_iter().zip(adapters) {
@@ -203,7 +201,7 @@ impl Source for BacklightSnapshot {
         Snapshot::Backlight(self)
     }
     async fn serve(service: &mut Service<Self>, pool: &mut Pool) -> Result<()> {
-        backlight::run(service, pool.login.subscribe()).await
+        backlight::run(service, pool).await
     }
 }
 
@@ -387,63 +385,4 @@ async fn subscribe(bus: &Bus, name: &str, owner: &str) -> Result<Signals> {
         }
     }
     Ok(events)
-}
-
-/// A missing logind must not hold up the other providers. Resume invalidates
-/// every identity and cached time anchor, including those on the session bus.
-async fn resume(mut link: Link, login: watch::Sender<Option<Login>>, inbox: Arc<Inbox>) {
-    let mut delay = Backoff::default();
-    loop {
-        let connection = link.borrow_and_update().clone();
-        if let bus::ConnectionState::Online(bus) = connection {
-            let observer = async {
-                let since = Instant::now();
-                let _ = watch_sleep(&bus, &login, &inbox).await;
-                login.send_replace(None);
-                if since.elapsed() >= Duration::from_secs(10) {
-                    delay = Backoff::default();
-                }
-                delay.wait(&bus.counts).await;
-            };
-            tokio::select! {
-                changed = link.changed() => { if changed.is_err() { return; } }
-                () = observer => {}
-            }
-            login.send_replace(None);
-        } else if link.changed().await.is_err() {
-            return;
-        }
-    }
-}
-
-async fn watch_sleep(bus: &Bus, login: &watch::Sender<Option<Login>>, inbox: &Inbox) -> Result<()> {
-    let mut owner_changes = bus.watch_owner(LOGIN).await?;
-    loop {
-        if let Some(owner) = bus.owner(LOGIN).await? {
-            let mut events = Signals::new(bus);
-            events
-                .add(
-                    MatchRule::new_signal("org.freedesktop.login1.Manager", "PrepareForSleep")
-                        .with_path(LOGIN_PATH)
-                        .with_strict_sender(owner.clone()),
-                    None,
-                )
-                .await?;
-            login.send_replace(Some(Login {
-                bus: bus.clone(),
-                owner,
-                token: revision(),
-            }));
-            loop {
-                tokio::select! {
-                    change = owner_changes.recv() => { login.send_replace(None); change?; break; }
-                    msg = events.recv() => {
-                        if msg?.get1::<bool>() == Some(false) { inbox.resume(); }
-                    }
-                }
-            }
-        } else {
-            owner_changes.recv().await?;
-        }
-    }
 }

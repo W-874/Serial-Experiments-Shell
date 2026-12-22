@@ -1,6 +1,6 @@
 //! One lazy connection per bus. Subscriptions belong to the consuming adapter,
 //! not the connection. Dropping a reader also unregisters outstanding replies.
-use super::{Feedback, Result, prompt::Prompts};
+use super::{Feedback, Inbox, Result, prompt::Prompts, resume};
 use dbus::{
     Message,
     arg::{AppendAll, ReadAll},
@@ -134,15 +134,17 @@ pub(super) struct Login {
 pub(super) struct Pool {
     prompts: Arc<Prompts>,
     pub login: watch::Sender<Option<Login>>,
+    inbox: Arc<Inbox>,
     drivers: Rc<RefCell<[Weak<Supply>; 2]>>,
     pub counts: Arc<Counts>,
 }
 
 impl Pool {
-    pub fn new(counts: Arc<Counts>, prompts: Arc<Prompts>) -> Self {
+    pub fn new(counts: Arc<Counts>, prompts: Arc<Prompts>, inbox: Arc<Inbox>) -> Self {
         Self {
             prompts,
             drivers: Default::default(),
+            inbox,
             counts,
             login: watch::channel(None).0,
         }
@@ -157,13 +159,12 @@ impl Pool {
         let (tx, rx) = watch::channel(ConnectionState::Opening);
         let tx = Rc::new(tx);
         *slot = Rc::downgrade(&tx);
-        let counts = self.counts.clone();
-        let prompts = self.prompts.clone();
+        let pool = self.clone();
         tokio::task::spawn_local(async move {
             tokio::select! {
                 biased;
                 _ = tx.closed() => {}
-                _ = drive(kind, &tx, &counts, &prompts) => {}
+                _ = drive(kind, &tx, &pool) => {}
             }
         });
         rx
@@ -182,7 +183,8 @@ impl Backoff {
     }
 }
 
-async fn drive(kind: Kind, tx: &Supply, counts: &Arc<Counts>, prompts: &Arc<Prompts>) {
+async fn drive(kind: Kind, tx: &Supply, pool: &Pool) {
+    let counts = &pool.counts;
     let mut delay = Backoff::default();
     loop {
         // libdbus' initial connect + Hello can block. Neither the UI nor the
@@ -194,13 +196,19 @@ async fn drive(kind: Kind, tx: &Supply, counts: &Arc<Counts>, prompts: &Arc<Prom
         {
             let _count = Count::new(&counts.connections);
             connection.set_signal_match_mode(true);
-            tx.send_replace(ConnectionState::Online(Bus {
-                prompts: prompts.clone(),
+            let bus = Bus {
+                prompts: pool.prompts.clone(),
                 connection,
                 counts: counts.clone(),
-            }));
+            };
+            tx.send_replace(ConnectionState::Online(bus.clone()));
             let since = std::time::Instant::now();
-            let _ = driver.await;
+            // Observe logind only for the life of an already-needed system
+            // connection. The observer never keeps a Link alive itself.
+            tokio::select! {
+                _ = driver => {}
+                _ = resume::system(&bus, &pool.login, &pool.inbox), if matches!(kind, Kind::System) => {}
+            }
             if since.elapsed() >= Duration::from_secs(10) {
                 delay = Backoff::default();
             }

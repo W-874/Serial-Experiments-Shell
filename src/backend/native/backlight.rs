@@ -2,8 +2,8 @@
 //! caller's session. No helper program, permission change or user-supplied path.
 use super::{
     BacklightSnapshot, Command, Feedback, Request, Result, Service, Slider, Status,
-    bus::{LOGIN, Login},
-    revision,
+    bus::{Kind, LOGIN, Login, Pool},
+    owned_reader, revision,
 };
 use rustix::{
     fs::inotify::{self, CreateFlags, WatchFlags},
@@ -14,10 +14,7 @@ use std::{
     os::{fd::OwnedFd, unix::fs::MetadataExt},
     path::Path,
 };
-use tokio::{
-    io::{Interest, unix::AsyncFd},
-    sync::watch,
-};
+use tokio::io::{Interest, unix::AsyncFd};
 
 const ROOT: &str = "/sys/class/backlight";
 const SESSION: &str = "/org/freedesktop/login1/session/auto";
@@ -92,17 +89,6 @@ fn detect(root: &Path) -> Result<Option<(Target, BacklightSnapshot)>> {
 enum Events {
     Kernel(AsyncFd<OwnedFd>),
     Files(AsyncFd<OwnedFd>),
-}
-
-// Tokio 1.55 makes generic registration unsafe because an arbitrary AsRawFd
-// can change behind its back. We take only an OwnedFd, never expose mutable
-// access to it and never replace or close it until its registration drops.
-#[expect(
-    deprecated,
-    reason = "Tokio has no safe owned-FD registration replacement yet"
-)]
-fn owned_reader(fd: OwnedFd) -> io::Result<AsyncFd<OwnedFd>> {
-    AsyncFd::with_interest(fd, Interest::READABLE)
 }
 
 impl Events {
@@ -212,10 +198,9 @@ async fn set(login: &Login, target: &Target, percent: u8) -> Result<()> {
     .await
 }
 
-pub(super) async fn run(
-    service: &mut Service<BacklightSnapshot>,
-    mut link: watch::Receiver<Option<Login>>,
-) -> Result<()> {
+pub(super) async fn run(service: &mut Service<BacklightSnapshot>, pool: &mut Pool) -> Result<()> {
+    let mut link = pool.login.subscribe();
+    let mut system_bus = None;
     let root = Path::new(ROOT);
     // A hardware hotkey can produce only a uevent, while an external
     // program writing brightness can produce only a file notification.
@@ -237,7 +222,14 @@ pub(super) async fn run(
             Some((t, data)) => (Some(t), data),
             None => (None, BacklightSnapshot::default()),
         };
-        let login = link.borrow_and_update().clone();
+        // Reading sysfs, including hotplug monitoring, needs no bus.
+        let login = if current.is_some() && !settings.read_only {
+            system_bus.get_or_insert_with(|| pool.get(Kind::System));
+            link.borrow_and_update().clone()
+        } else {
+            system_bus = None;
+            None
+        };
         let token = login.as_ref().map(|login| login.token);
         if current != target || token != session {
             session = token;
@@ -281,7 +273,7 @@ pub(super) async fn run(
         tokio::select! {
             biased;
             changed = service.settings.changed() => { if changed.is_err() { return Ok(()); } }
-            changed = link.changed() => { changed.map_err(|_| Feedback::Stale)?; }
+            changed = link.changed(), if system_bus.is_some() => { changed.map_err(|_| Feedback::Stale)?; }
             event = Events::wait(&kernel) => {
                 if event.is_err() {
                     kernel = None;
