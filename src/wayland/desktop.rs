@@ -131,7 +131,12 @@ impl App {
         }
         let focus = self.wants_osd() && cfg.osd.output == "active";
         match &mut self.feed.source {
-            Source::Niri(ipc) => ipc.sync(handle, now, workspaces || titles || focus)?,
+            Source::Niri(ipc) => {
+                if ipc.client.request_titles(titles) {
+                    ipc.stop(&handle);
+                }
+                ipc.sync(handle, now, workspaces || titles || focus)?;
+            }
             Source::Wayland(w) => w.sync(&self.registry, &self.wl.qh, workspaces, titles, focus),
             Source::Mock(_) => {}
         }

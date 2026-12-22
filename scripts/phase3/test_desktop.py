@@ -88,9 +88,21 @@ def nested(s):
     s.nest_niri()
     s.start("--fixed-time", config=GENERIC)
     ready(s)
-    s.change('[compositor]\nadapter="niri"\n' + AUTO)
+    explicit = '[compositor]\nadapter="niri"\n' + AUTO
+    s.change(explicit)
     st = s.wait(lambda st: st["niri"], "explicit niri stream")
     assert st["compositor"]["adapter"] == "niri"
+    child = s.spawn("foot", "--config=/dev/null", "--title=" + MARKER, "sleep", "600")
+    s.wait(lambda st: st["outputs"][0]["hasTitle"], "niri title available")
+    s.change(explicit + "left=['workspaces']\n")
+    s.wait(lambda st: st["niri"] and st["outputs"][0]["activeWorkspace"] and
+           not st["outputs"][0]["hasTitle"], "retain workspaces without window labels")
+    s.change(explicit)
+    st = s.wait(lambda st: st["niri"] and st["outputs"][0]["hasTitle"],
+                "obtain a fresh window snapshot when labels return")
+    assert MARKER not in json.dumps(st)
+    child.terminate()
+    child.wait(timeout=5)
     s.change(GENERIC)
     ready(s)
     s.change(AUTO)

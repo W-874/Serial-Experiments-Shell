@@ -64,6 +64,7 @@ pub struct Niri {
     path: PathBuf,
     workspaces: Vec<WorkspaceState>,
     titles: HashMap<u64, String>,
+    workspaces_only: bool,
     handshake: bool,
     partial: Vec<u8>,
 }
@@ -90,13 +91,7 @@ fn title(window: WindowLabel) -> (u64, String) {
         .filter(|s| !s.is_empty())
         .or(window.app_id)
         .unwrap_or_default();
-    (
-        window.id,
-        raw.chars()
-            .filter(|ch| !ch.is_control())
-            .take(1024)
-            .collect(),
-    )
+    (window.id, crate::backend::label(&raw))
 }
 
 impl Niri {
@@ -105,6 +100,16 @@ impl Niri {
             path,
             ..Self::default()
         }
+    }
+    /// The event stream cannot select event types. Forget labels when the
+    /// last consumer leaves. Regaining one needs a fresh window snapshot.
+    pub(crate) fn request_titles(&mut self, enabled: bool) -> bool {
+        let refresh = self.workspaces_only && enabled && self.handshake;
+        if !enabled && !self.workspaces_only {
+            self.titles = HashMap::new();
+        }
+        self.workspaces_only = !enabled;
+        refresh
     }
     pub fn connected(&self) -> bool {
         self.handshake
@@ -165,8 +170,26 @@ impl Niri {
     }
     // Events for unrelated clients and changing window layouts never trigger a redraw.
     fn apply(&mut self, event: Event) -> bool {
+        if self.workspaces_only
+            && matches!(
+                &event,
+                Event::WorkspaceActiveWindowChanged { .. }
+                    | Event::WindowsChanged { .. }
+                    | Event::WindowOpenedOrChanged { .. }
+                    | Event::WindowClosed { .. }
+            )
+        {
+            return false;
+        }
         match event {
             Event::WorkspacesChanged { mut workspaces } => {
+                for ws in &mut workspaces {
+                    ws.name = ws
+                        .name
+                        .as_deref()
+                        .map(crate::backend::label)
+                        .filter(|name| !name.is_empty());
+                }
                 workspaces.sort_by_key(|ws| ws.idx);
                 self.workspaces = workspaces;
             }
@@ -231,7 +254,7 @@ impl Compositor for Niri {
             .iter()
             .filter(|w| w.output.as_deref() == Some(output))
         {
-            if ws.is_active {
+            if ws.is_active && !self.workspaces_only {
                 desktop.title = Some(
                     ws.active_window_id
                         .and_then(|id| self.titles.get(&id))
@@ -325,6 +348,14 @@ mod tests {
         assert_eq!(n.desktop("eDP-1").title.as_deref(), Some("Desktop"));
         assert_eq!(n.focused_output(), Some("eDP-1"));
         assert!(n.desktop("DP-1").workspaces[0].active);
+        assert!(!n.request_titles(false));
+        assert!(n.titles.is_empty());
+        assert!(n.desktop("DP-1").title.is_none());
+        assert!(!n.feed(format!("{labels}\n").as_bytes()).unwrap());
+        assert!(n.titles.is_empty());
+        assert_eq!(n.focused_output(), Some("eDP-1"));
+        assert!(n.request_titles(true));
+        assert!(!n.request_titles(true));
         assert!(n.read(io::empty()).is_err());
         n.disconnect();
         assert_eq!(n.desktop("eDP-1"), Desktop::default());

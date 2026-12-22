@@ -14,7 +14,7 @@ adapter = "auto" # auto | niri | wayland
 | wayland | ext-workspace-v1 负责分组、输出、活动与紧急状态。wlroots foreign-toplevel 只取已激活窗口，按输出显示标题 | 仅在工作区公布 activate 能力时允许切换，发送 commit 并等 done | 协议各自可缺省，不猜测焦点。标题不可用时收起，OSD 回退到面板、最后交互输出或首屏 |
 | --mock | 固定工作区和演示标题 | 进程内切换 | 不连接合成器专属 IPC 或硬件服务 |
 
-所有图形模式需要基础 Wayland 和 layer-shell。多屏共享一个[适配器](../../src/wayland/desktop.rs)。没有标题、工作区与活动输出 OSD 消费者时不保持相关订阅。仅跟踪活动输出时通用模式不保留标题。只读会话不发出激活请求。`ses stats` 的 compositor 对象给出已选适配器和订阅，保留 v1 的 niri 与 niriListening 字段。诊断只报告标题存在与否。
+所有图形模式需要基础 Wayland 和 layer-shell。多屏共享一个[适配器](../../src/wayland/desktop.rs)。没有标题、工作区与活动输出 OSD 消费者时不保持相关订阅。只有工作区或活动输出需要数据时，两种适配器均不保留窗口标题。niri 的 EventStream 仍可能发送窗口事件，恢复标题显示时重新请求快照。只读会话不发出激活请求。`ses stats` 的 compositor 对象给出已选适配器和订阅，保留 v1 的 niri 与 niriListening 字段。诊断只报告标题存在与否。
 
 [通用协议实现](../../src/wayland/desktop/protocols.rs) 依据锁定依赖附带的 XML 及 [ext-workspace-v1](https://wayland.app/protocols/ext-workspace-v1)、[wlr foreign-toplevel v1](https://wayland.app/protocols/wlr-foreign-toplevel-management-unstable-v1)。[ext-foreign-toplevel-list-v1](https://wayland.app/protocols/ext-foreign-toplevel-list-v1) 可以列出窗口，但没有活动状态和输出归属，因此不据此推断焦点。不同合成器可能只支持部分事件。实测公布版本见[协议快照](../protocols.json)。
 

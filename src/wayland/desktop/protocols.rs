@@ -2,7 +2,10 @@
 //! protocol commits each window separately. Never display a partial update or
 //! confuse a recycled Wayland object id with a previous click target.
 use super::{App, Source};
-use crate::backend::compositor::{Compositor, Desktop, Workspace};
+use crate::backend::{
+    compositor::{Compositor, Desktop, Workspace},
+    label,
+};
 use serde_json::{Value, json};
 use smithay_client_toolkit::{dispatch2::Dispatch2, registry::RegistryState};
 use std::{io, sync::Arc};
@@ -51,12 +54,6 @@ pub(super) struct Wayland {
     serial: u64,
 }
 
-fn label(text: String) -> String {
-    text.chars()
-        .filter(|c| !c.is_control())
-        .take(1024)
-        .collect()
-}
 fn enter<T: PartialEq>(items: &mut Vec<T>, item: T) {
     if !items.contains(&item) {
         items.push(item);
@@ -295,7 +292,7 @@ impl Dispatch2<Space, App> for Listener {
             return;
         };
         match event {
-            Name { name } if !name.is_empty() => row.data.name = label(name),
+            Name { name } if !name.is_empty() => row.data.name = label(&name),
             Coordinates { coordinates } => {
                 row.coordinates = coordinates
                     .as_chunks::<4>()
@@ -386,8 +383,8 @@ impl Dispatch2<Window, App> for Listener {
             return;
         };
         match event {
-            Title { title } if w.requested.1 => row.title = label(title),
-            AppId { app_id } if w.requested.1 => row.app_id = label(app_id),
+            Title { title } if w.requested.1 => row.title = label(&title),
+            AppId { app_id } if w.requested.1 => row.app_id = label(&app_id),
             OutputEnter { output } => enter(&mut row.outputs, output),
             OutputLeave { output } => row.outputs.retain(|o| *o != output),
             State { state } => {
