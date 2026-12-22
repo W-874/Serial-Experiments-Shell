@@ -17,6 +17,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use zeroize::Zeroizing;
 
 const ROWS: usize = 7;
+const QUERY_BYTES: usize = 512;
 #[derive(Default)]
 pub(super) struct Search {
     pub query: Zeroizing<String>,
@@ -66,11 +67,17 @@ impl Search {
         if delete > old || !self.query.is_char_boundary(start) {
             return false;
         }
-        self.query.truncate(start);
+        // Never reallocate a live query or leave deleted bytes in the tail.
+        // A replacement drops and wipes the previous Zeroizing<String>.
+        if delete != 0 || (old == 0 && !text.is_empty()) {
+            let mut kept = String::with_capacity(QUERY_BYTES);
+            kept.push_str(&self.query[..start]);
+            self.query = Zeroizing::new(kept);
+        }
         for ch in text.chars().filter(|c| {
             !c.is_control() && !matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
         }) {
-            if self.query.len() + ch.len_utf8() > 512 {
+            if self.query.len() + ch.len_utf8() > QUERY_BYTES {
                 break;
             }
             self.query.push(ch);

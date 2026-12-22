@@ -232,7 +232,9 @@ impl Fonts {
         let (mut lo, mut hi) = (0, stops.len());
         while lo < hi {
             let mid = (lo + hi) / 2;
-            let part = self.shape(&format!("{}…", &s[..stops[mid]]), px, false);
+            // The candidate may contain a clipboard preview or search query.
+            let candidate = zeroize::Zeroizing::new(format!("{}…", &s[..stops[mid]]));
+            let part = self.shape(&candidate, px, false);
             if part.width <= limit {
                 best = part;
                 lo = mid + 1;
@@ -488,6 +490,35 @@ mod tests {
                 let d = mask.placement.width.max(mask.placement.height) as f32;
                 assert!((d - size).abs() <= 2., "{icon:?} {d} vs {size}");
             }
+        }
+    }
+
+    #[test]
+    fn clipped_private_labels_never_enter_the_text_cache() {
+        if std::env::var_os("SES_FONT").is_none() {
+            assert!(std::env::var_os("SES_VERIFY_GOLDENS").is_none());
+            return;
+        }
+        let mut fonts = Fonts::new(&Theme::default(), false).unwrap();
+        let mut image = Pixmap::new(48, 24).unwrap();
+        for private in [false, true] {
+            let text = if private {
+                "合成剪贴板 NARROW"
+            } else {
+                "public"
+            };
+            fonts.draw(
+                &mut image,
+                Rect::new(0, 0, 48, 24),
+                Label::Text(text, Align::Left),
+                14.,
+                Color(0xffffff),
+                private,
+            );
+            assert_eq!(fonts.lines.len(), 1);
+            assert!(
+                matches!(fonts.lines.keys().next(), Some(Key::Text(key, ..)) if key == "public")
+            );
         }
     }
 
