@@ -172,3 +172,48 @@ fn arguments_and_conflicts_fail_before_emitting_data() {
         fail(bad);
     }
 }
+
+#[test]
+fn shipped_application_fragments_cover_both_color_encodings() {
+    for name in Theme::presets() {
+        let theme = Theme::from_preset(name).unwrap();
+        for file in [
+            "alacritty.toml",
+            "foot.ini",
+            "kitty.conf",
+            "fuzzel.ini",
+            "gtk.css",
+            "niri.kdl",
+        ] {
+            let path = format!("examples/themes/{file}.tmpl");
+            let output = ses::theme::command(
+                ["export", "--preset", name, "--template", &path]
+                    .into_iter()
+                    .map(String::from),
+            )
+            .unwrap();
+            assert!(!output.contains("{{"), "{file} {name}");
+            let accent = theme.accent.to_string();
+            match file {
+                "alacritty.toml" => {
+                    let parsed: serde_json::Value = toml::from_str(&output).unwrap();
+                    assert_eq!(parsed["colors"]["cursor"]["cursor"], accent);
+                    assert_eq!(
+                        parsed["colors"]["selection"]["text"],
+                        theme.on_accent.to_string()
+                    );
+                }
+                "foot.ini" => {
+                    assert!(output.contains(&format!("selection-background={}\n", &accent[1..])))
+                }
+                "fuzzel.ini" => {
+                    assert!(output.contains(&format!("selection={}ff\n", &accent[1..])))
+                }
+                "kitty.conf" => assert!(output.contains(&format!("cursor {accent}\n"))),
+                "gtk.css" => assert!(output.contains(&format!("background-color: {accent};"))),
+                "niri.kdl" => assert!(output.contains(&format!("active-color \"{accent}\""))),
+                _ => unreachable!(),
+            }
+        }
+    }
+}

@@ -74,3 +74,50 @@ ses theme licenses
 三个读取主题的命令都接受 `--preset NAME` 或 `--config FILE`，二者不能同时使用。省略时固定为 `ses`，不查找用户配置，也不查询正在运行的守护进程。指定配置时读取至多 1 MiB 的 UTF-8 普通文件，允许指向 Nix store 的链接。通过正常的 TOML 解析和静态校验，但不会实际加载字体、图片或外部快照。检查素材用 `ses check-config --config FILE`。
 
 [命令实现](../../src/theme.rs)仅在结果完整时写标准输出。错误写到标准错误，返回非零状态。[离线回归测试](../../tests/theme_cli.rs)清空子进程环境，验证 JSON 重复导出、TOML 回读、CSS 字段和错误处理。应用路径、字体和素材不会进入导出的颜色表。
+
+## 应用模板
+
+```sh
+ses theme export --preset catppuccin-mocha --template examples/themes/foot.ini.tmpl
+ses theme export --config examples/daily.toml --template examples/themes/niri.kdl.tmpl
+```
+
+`--template FILE` 读取至多 64 KiB 的 UTF-8 普通文件，仅替换已声明的颜色名。`{{accent}}` 生成 `#7dcfff`，`{{accent.hex}}` 生成 `7dcfff`。两者都按最终主题取值。占位符可以有前后空白。未闭合、嵌套、未知名称或其他表达式报错。其余字符逐字输出，包括换行。没有文件导入、外部命令、环境插值或递归解释。模板里的其他文字将成为目标应用的配置，仍须信任模板来源。
+
+以下示例只生成颜色片段。用户负责在对应应用中显式导入，并按该应用的机制刷新。SES 不扫描应用、不写入用户配置、不发送重载信号。模板与安装包独立，可以从仓库检出目录或 flake 输入读取。
+
+| 应用模板 | 导入与边界 |
+|---|---|
+| [Alacritty](../../examples/themes/alacritty.toml.tmpl) | 在 [general.import](https://alacritty.org/config-alacritty.html) 引用生成的 TOML，提供前景、背景、光标和选区色 |
+| [foot](../../examples/themes/foot.ini.tmpl) | 在主配置的 `[main]` 加入 `include=~/.config/foot/ses.ini`。按 foot 1.28 的 `foot.ini(5)`，两个颜色区段使用同一套静态预设 |
+| [Kitty](../../examples/themes/kitty.conf.tmpl) | 在 [kitty.conf](https://sw.kovidgoyal.net/kitty/conf/) 引用 `include ses.conf`。模板只调整基本前景、背景、光标和选区 |
+| [Fuzzel](../../examples/themes/fuzzel.ini.tmpl) | 将生成的 [colors 段](https://man.archlinux.org/man/fuzzel.ini.5.en) 合入对应 INI，或用 `fuzzel --config=PATH` 读取独立文件。附加固定 `ff` 不透明度 |
+| [GTK CSS](../../examples/themes/gtk.css.tmpl) | 通过 `@import url("ses.css");` 导入 [GTK 4 样式](https://docs.gtk.org/gtk4/css-properties.html)，只针对窗口底色和特定选区，应用可以自行覆盖 |
+| [niri](../../examples/themes/niri.kdl.tmpl) | 在 [窗口边框规则](https://github.com/niri-wm/niri/wiki/Configuration%3A-Layout) 后 `include "ses-colors.kdl"`，仅设置两种边框色。边框是否开启、宽度和布局仍由合成器配置决定 |
+
+以生成文件核对时，十套预设都通过了 foot 1.28 和 Fuzzel 1.15 的 `--check-config`、niri 26.04 的 `niri validate -c`、GTK 4.24 的 CSS 解析器以及 Alacritty 0.17 的 `migrate --dry-run --skip-imports` TOML 回读。Kitty 未安装，只核对了模板键和输出色值。上述检查都没有修改登录会话，也不代表每个应用都能实时刷新。
+
+## Home Manager 构建期导出
+
+此示例要求构建机可运行目标平台的 SES。按 [Nix 模块说明](../phase3/NIX.md) 导入 Home Manager 模块，并将 flake 输入 `ses` 传给以下模块，例如使用 `extraSpecialArgs = { inherit ses; };`。生成器复用 Home Manager 已构建的 SES 配置文件。只在用户声明的应用路径安装颜色片段，保留原有 `foot.ini`。
+
+```nix
+{ config, pkgs, ses, ... }:
+let
+  package = config.programs.ses.package;
+  settings = config.xdg.configFile."ses/config.toml".source;
+in
+{
+  programs.ses = {
+    enable = true;
+    settings.theme.preset = "tokyo-night-moon";
+  };
+
+  xdg.configFile."foot/ses.ini".source = pkgs.runCommand "ses-foot.ini" { } ''
+    ${package}/bin/ses theme export --config ${settings} \
+      --template ${ses}/examples/themes/foot.ini.tmpl > "$out"
+  '';
+}
+```
+
+Nix 在构建时生成颜色文件。仅执行 `ses reload` 不会更新其他应用的文件。运行时自定义导出可由用户在自己的脚本中显式调用 CLI，先生成到新的临时文件，确认成功后由调用方决定如何发布。不要原地重写只读 Nix store 中的文件。
