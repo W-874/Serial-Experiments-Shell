@@ -209,6 +209,11 @@ pkgs.runCommand "ses-nix-modules"
     mkdir "$out"
     cp ${file} "$out/config.toml"
     cp ${dailyFile} "$out/daily.toml"
+    # Preserve the three generated examples for isolated runtime checks.
+    mkdir "$out/profiles"
+    cp ${minimum} "$out/profiles/minimal.toml"
+    cp ${panels} "$out/profiles/panels.toml"
+    cp ${themed} "$out/profiles/daily.toml"
     ${lib.optionalString (homeManager != null) ''
       # Export the rendered test units for offline systemd-analyze verify.
       # Never install these or activate the synthetic Home Manager account.

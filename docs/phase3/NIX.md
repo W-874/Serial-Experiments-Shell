@@ -168,6 +168,15 @@ nix run --offline --no-write-lock-file . -- check-config --config "$out/config.t
 nix run --offline --no-write-lock-file . -- check-config --config "$out/daily.toml"
 ```
 
+构建结果中的 `profiles/` 还包含[三个 Nix 示例](../../examples/nix/)各自生成的 TOML。用[隔离测试](../../scripts/phase3/test_nix_profiles.py)检查时钟、独立面板、XDG 链接原子替换与设备释放，再在私有双屏 Sway 和嵌套 niri 运行带有 Mocha 配色的日用配置。这里复用上一步的 `out`，不修改原桌面。
+
+```sh
+package=$(nix build --offline --no-write-lock-file --no-link --print-out-paths .#default)
+nix develop --offline .#test -c cargo build --locked --examples
+nix develop --offline .#test -c bash scripts/with-test-fonts.sh python3 scripts/phase3/test_nix_profiles.py \
+  --binary "$package/bin/ses" --profiles "$out/profiles" --shots renders/nix-profiles
+```
+
 另用 [Home Manager 26.11 发行分支的 9119e111](https://github.com/nix-community/home-manager/tree/9119e111003c5f7bacaf5c51e554f93d8c32f1f1) 和仓库锁定的 nixpkgs 对合成账号做了隔离求值。禁用、手动启动和用户服务三种配置均通过检查。本文的 Home Manager 样例也通过了 TOML 往返及 CLI 校验。模块生成的 `daily.toml` 与示例按 TOML 值一一核对，再在隔离的双屏 Sway 与嵌套 niri 上执行[日用组合测试](../../scripts/phase3/test_daily.py)。已有 `home-manager` 输入的 flake 可复用同一检查。
 
 ```nix
