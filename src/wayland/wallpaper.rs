@@ -25,6 +25,12 @@ struct Pending {
     cancel: Arc<AtomicBool>,
 }
 
+pub(super) enum Update {
+    Remove,
+    Keep,
+    Paint(Rect, Scene),
+}
+
 pub(super) struct Wallpapers {
     ping: Ping,
     degraded: bool,
@@ -141,8 +147,10 @@ impl Wallpapers {
         }
     }
 
-    pub(super) fn scene(&mut self, screen: &Screen, stretch: bool) -> Option<(Rect, Scene)> {
-        let (style, art) = self.current.get(&screen.name)?;
+    pub(super) fn update(&mut self, screen: &Screen, stretch: bool) -> Update {
+        let Some((style, art)) = self.current.get(&screen.name) else {
+            return Update::Remove;
+        };
         let rect = Rect::new(0, 0, screen.w, screen.h);
         let scale = screen
             .wallpaper
@@ -150,12 +158,24 @@ impl Wallpapers {
             .map_or(screen.scale.clamp(1, 8) as u32 * 120, |s| s.scale);
         let (size, degraded) = canvas(rect, scale, stretch, art.is_some());
         self.degraded |= degraded;
-        let size = size?;
+        let Some(size) = size else {
+            return Update::Remove;
+        };
+        let art = art.as_ref().filter(|_| !degraded);
+        // Compare only with an accepted buffer. An unconfigured or queued
+        // surface may not have displayed the latest requested picture.
+        if let Some(layer) = &screen.wallpaper
+            && layer.rect == rect
+            && let Some(front) = layer.front_scene()
+            && front.matches_wallpaper(size, style.color, art, style.mode)
+        {
+            return Update::Keep;
+        }
         let mut scene = Scene::new(size.w, size.h, style.color);
-        if !degraded && let Some(image) = art {
+        if let Some(image) = art {
             scene.wallpaper(image.clone(), style.mode);
         }
-        Some((rect, scene))
+        Update::Paint(rect, scene)
     }
 
     pub(super) fn diagnostics(&self) -> Value {

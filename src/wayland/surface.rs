@@ -337,6 +337,10 @@ impl Surface {
     pub fn reset_buffers(&mut self) {
         self.buffers = None;
     }
+    pub(super) fn front_scene(&self) -> Option<&Scene> {
+        let buffers = self.buffers.as_ref()?;
+        buffers.slots[buffers.front?].contents.as_ref()
+    }
     pub fn memory(&self) -> usize {
         self.buffers.as_ref().map_or(0, |b| b.pool.len())
     }

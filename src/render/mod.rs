@@ -94,6 +94,29 @@ impl Scene {
             });
         }
     }
+    pub(crate) fn matches_wallpaper(
+        &self,
+        size: Rect,
+        color: Color,
+        image: Option<&Artwork>,
+        mode: WallpaperMode,
+    ) -> bool {
+        self.bounds() == size
+            && self.background == color
+            && match (image, &self.ops[..]) {
+                (None, []) => true,
+                (
+                    Some(art),
+                    [
+                        Primitive {
+                            shape: Shape::Wallpaper(old, fit),
+                            ..
+                        },
+                    ],
+                ) => art == old && *fit == mode,
+                _ => false,
+            }
+    }
     pub(crate) fn wallpaper(&mut self, image: Artwork, mode: WallpaperMode) {
         self.ops.push(Primitive {
             rect: self.bounds(),

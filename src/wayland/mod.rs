@@ -326,11 +326,12 @@ impl App {
             let desktop = self.desktop(&name);
             let layout = self.shell.layout(&name, w, &desktop);
             let bar = layout.height;
-            if let Some((rect, scene)) = self.wallpapers.scene(screen, self.wl.viewporter.is_some())
-            {
-                self.show(i, Role::Wallpaper, rect, scene, vec![])?;
-            } else {
-                self.screens[i].wallpaper = None;
+            match self.wallpapers.update(screen, self.wl.viewporter.is_some()) {
+                wallpaper::Update::Paint(rect, scene) => {
+                    self.show(i, Role::Wallpaper, rect, scene, vec![])?
+                }
+                wallpaper::Update::Remove => self.screens[i].wallpaper = None,
+                wallpaper::Update::Keep => {}
             }
             if bar > 0 {
                 let frame = self.shell.bar(
