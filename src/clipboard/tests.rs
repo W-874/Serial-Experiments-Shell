@@ -48,6 +48,42 @@ fn private_start_never_creates_a_listener() {
 }
 
 #[test]
+fn disconnected_workers_drop_old_rows_back_off_and_stop_retrying_when_paused() {
+    // Construct a paused client to exercise deadlines without ever opening
+    // the login display, even if this test runs outside nix develop.
+    let settings = Settings {
+        privacy: true,
+        ..Settings::default()
+    };
+    let (ping, _source) = smithay_client_toolkit::reexports::calloop::ping::make_ping().unwrap();
+    let mut client = Client::start(&settings, ping).unwrap();
+    let mut history = History::new(settings);
+    history.insert(Format::Text, data("discard me"));
+    client.items = history.snapshot().items;
+    let old = client.items[0].id;
+    client.privacy = false;
+    let mut now = Instant::now();
+    for seconds in [1, 2, 4, 8, 16, 32, 60, 60] {
+        client.listening = true;
+        client.ready_since = Some(now);
+        client.stop(Status::Unavailable, now);
+        assert!(client.items.is_empty() && !client.listening);
+        assert!(client.select(old).is_err());
+        assert_eq!(client.deadline(), Some(now + Duration::from_secs(seconds)));
+        now += Duration::from_secs(seconds);
+    }
+    client.ready_since = Some(now);
+    now += Duration::from_secs(30);
+    client.stop(Status::Unavailable, now);
+    assert_eq!(client.deadline(), Some(now + Duration::from_secs(1)));
+    client.toggle_privacy().unwrap();
+    assert!(client.privacy && client.deadline().is_none());
+    client.privacy = false;
+    client.stop(Status::Unsupported, now);
+    assert!(client.deadline().is_none());
+}
+
+#[test]
 fn never_request_marked_or_own_data_regardless_of_offer_order() {
     for marker in [
         "x-kde-passwordManagerHint",

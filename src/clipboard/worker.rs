@@ -60,9 +60,15 @@ impl Worker {
         let thread = thread::Builder::new()
             .name("ses-clipboard".into())
             .spawn(move || {
-                if let Err(status) = serve(settings, reader, receiver, &frontend)
-                    && !frontend.stopped.load(Ordering::Acquire)
-                {
+                // Discard the entire protocol state on failure. Even an
+                // unwinding worker must invalidate the UI's old previews.
+                let result =
+                    std::panic::catch_unwind(|| serve(settings, reader, receiver, &frontend));
+                if !frontend.stopped.load(Ordering::Acquire) {
+                    let status = result
+                        .ok()
+                        .and_then(|r| r.err())
+                        .unwrap_or(Status::Unavailable);
                     frontend.publish(Snapshot {
                         status,
                         items: Vec::new(),

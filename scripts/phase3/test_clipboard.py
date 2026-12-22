@@ -6,12 +6,14 @@ foreground so Session owns every process until cleanup.
 import argparse
 from array import array
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from io import BytesIO
 import json
 import os
 from pathlib import Path
 from select import select
 import socket
+import struct
 import subprocess
 import sys
 import time
@@ -112,7 +114,8 @@ def listeners(s):
 
 
 def inactive(s, privacy=False):
-    expect(s, status="disabled", listening=False, count=0, images=0, privacy=privacy)
+    state = expect(s, status="disabled", listening=False, count=0, images=0, privacy=privacy)
+    assert not state["timers"]["clipboard"]
     until(lambda: listeners(s) == 0, message="capture worker stopped")
     if not privacy:
         s.run(s.binary, "open", "clipboard", success=False)
@@ -279,6 +282,17 @@ def exercise(s, shots):
     s.change(CONFIG)
     expect(s, status="ready", listening=True, count=0)
     assert listeners(s) == 1
+    s.add_monitor()
+    copy(s, b"both outputs share one history")
+    expect(s, count=1, listening=True)
+    assert listeners(s) == 1
+    s.unplug()
+    expect(s, count=1, listening=True)
+    assert listeners(s) == 1
+    open_panel(s)
+    s.key("F3")
+    expect(s, count=0)
+    s.ses("close")
     exercise_history(s, shots)
     exercise_rejections(s)
     exercise_privacy(s, shots)
@@ -304,10 +318,11 @@ def exercise(s, shots):
           "privacy, disable and mock isolation OK")
 
 
-def registry_relay(worker, server, hidden):
+def registry_relay(worker, server, hidden, events):
     """Relay one test worker's Wayland stream, masking unavailable manager names."""
     deadline = time.monotonic() + 15
     masked = set()
+    manager = None
     worker.settimeout(2)
     server.settimeout(2)
     try:
@@ -335,11 +350,24 @@ def registry_relay(worker, server, hidden):
                             word = int.from_bytes(message[4:], sys.byteorder)
                             size = word >> 16
                             assert size >= 8 and size % 4 == 0
-                    if src is server and word & 0xffff == 0:  # wl_registry.global
+                    obj, opcode = int.from_bytes(message[:4], sys.byteorder), word & 0xffff
+                    if src is server and opcode == 0:  # wl_registry.global
+                        if message[16:24] == b"wl_seat\0":
+                            # wl_registry.global_remove for the first seat.
+                            events.setdefault("seat", struct.pack("=II", obj, (12 << 16) | 1)
+                                              + message[8:12])
                         for name in hidden:
                             if message[16:16 + len(name) + 1] == name + b"\0":
                                 message[16:16 + len(name)] = b"_" * len(name)
                                 masked.add(name)
+                    elif src is worker:
+                        if opcode == 0 and message[16:].startswith((
+                            b"ext_data_control_manager_v1\0", b"zwlr_data_control_manager_v1\0"
+                        )):
+                            manager = int.from_bytes(message[-4:], sys.byteorder)  # registry.bind
+                        if obj == manager and opcode == 1 and size == 16:  # get_data_device
+                            # Both data-control protocols use finished opcode 2.
+                            events["finished"] = message[8:12] + struct.pack("=I", (8 << 16) | 2)
                     rights = [(socket.SOL_SOCKET, socket.SCM_RIGHTS, fds)] if fds else []
                     sent = dst.sendmsg([message], rights)
                     if sent < size:
@@ -350,6 +378,82 @@ def registry_relay(worker, server, hidden):
     except (BrokenPipeError, ConnectionResetError):
         return masked
     raise TimeoutError("private data-control relay did not shut down")
+
+
+@contextmanager
+def relay(s, display, hidden=(), *, activate=True):
+    """Accept only the capture connection, never the main session."""
+    alias = s.root / "wayland-clipboard-test"
+    assert private_env(s)["WAYLAND_DISPLAY"] == display and alias.is_symlink()
+    with socket.socket(socket.AF_UNIX) as listener:
+        alias.unlink()
+        listener.settimeout(6)
+        listener.bind(str(alias))
+        listener.listen(1)
+        if activate:
+            s.change(CONFIG)
+        # Automatic recovery has to wake itself. No stats requests or
+        # simulated input during the wait for a replacement connection.
+        worker, _ = listener.accept()
+        alias.unlink()
+        alias.symlink_to(display)
+    with worker, socket.socket(socket.AF_UNIX) as server, ThreadPoolExecutor(1) as pool:
+        server.settimeout(2)
+        server.connect(private_env(s)["WAYLAND_DISPLAY"])
+        events = {}
+        result = pool.submit(registry_relay, worker, server, hidden, events)
+        try:
+            yield worker, events
+            assert result.result(timeout=3) == set(hidden)
+        finally:
+            if not result.done():
+                worker.shutdown(socket.SHUT_RDWR)
+
+
+def exercise_recovery(s, display):
+    for loss in ("socket", "seat", "finished"):
+        with relay(s, display) as (worker, events):
+            expect(s, status="ready", listening=True, count=0)
+            copy(s, FIRST)
+            expect(s, count=1)
+            copy(s, picture(), "image/png")
+            expect(s, count=2, images=1)
+            open_panel(s)
+            s.run("wtype", "-s", "70", "png")
+            expect(s, matches=1)
+            if loss == "socket":
+                worker.shutdown(socket.SHUT_RDWR)
+            else:
+                worker.sendall(events[loss])
+            state = expect(s, status="unavailable", listening=False, count=0, images=0, matches=0)
+            assert state["timers"]["clipboard"] and listeners(s) == 0
+        if loss == "seat":
+            # Model a missing seat through an entire retry before replugging.
+            with relay(s, display, (b"wl_seat",), activate=False):
+                pass
+            state = expect(s, status="unavailable", listening=False, count=0)
+            assert state["timers"]["clipboard"]
+        with relay(s, display, activate=False) as (worker, events):
+            state = expect(s, status="ready", listening=True, count=0, images=0)
+            assert not state["timers"]["clipboard"] and listeners(s) == 1
+            # Ignore the initial selection and clear any search from the
+            # previous connection, including the editor's preedit epoch.
+            assert paste(s, "image/png") == picture()
+            copy(s, b"new selection")
+            expect(s, count=1, matches=1)
+            if loss != "seat":
+                worker.shutdown(socket.SHUT_RDWR)
+                expect(s, status="unavailable", listening=False, count=0)
+                if loss == "socket":
+                    s.key("F2")
+                    inactive(s, privacy=True)
+                    s.change(CONFIG + "\n[services]\nreadOnly=true")
+                    inactive(s)
+                    s.change(CONFIG)
+                    inactive(s, privacy=True)
+            s.change(DISABLED)
+        inactive(s)
+    print("Capture socket, seat and device loss, retry, stale-data cleanup and cancellation OK")
 
 
 def exercise_protocols(s):
@@ -364,21 +468,10 @@ def exercise_protocols(s):
     ext, wlr = b"ext_data_control_manager_v1", b"zwlr_data_control_manager_v1"
     for hidden in [(ext,), (ext, wlr)]:
         inactive(s)
-        with socket.socket(socket.AF_UNIX) as listener:
-            alias.unlink()
-            listener.settimeout(4)
-            listener.bind(str(alias))
-            listener.listen(1)
-            s.change(CONFIG)
-            worker, _ = listener.accept()
-            alias.unlink()
-            alias.symlink_to(display)
-        with worker, socket.socket(socket.AF_UNIX) as server, ThreadPoolExecutor(1) as pool:
-            server.settimeout(2)
-            server.connect(private_env(s)["WAYLAND_DISPLAY"])
-            result = pool.submit(registry_relay, worker, server, hidden)
+        with relay(s, display, hidden):
             if wlr in hidden:
-                expect(s, status="unsupported", listening=False, count=0)
+                state = expect(s, status="unsupported", listening=False, count=0)
+                assert not state["timers"]["clipboard"]
                 until(lambda: listeners(s) == 0, message="unsupported worker stopped")
             else:
                 expect(s, status="ready", listening=True, count=0)
@@ -391,7 +484,7 @@ def exercise_protocols(s):
                 s.wait(lambda st: st["panel"] is None, "fallback selection")
                 until(lambda: paste(s) == FIRST, message="zwlr-only restoration")
             s.change(DISABLED)
-            assert result.result(timeout=3) == set(hidden)
+    exercise_recovery(s, display)
     s.stop()
     print("Private zwlr-only capture and restoration, absent data-control teardown OK")
 

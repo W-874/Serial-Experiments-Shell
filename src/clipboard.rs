@@ -10,7 +10,10 @@ mod worker;
 use crate::backend::{Artwork, Status};
 use serde::Deserialize;
 use smithay_client_toolkit::reexports::calloop::ping::Ping;
-use std::sync::Arc;
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use worker::Worker;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -96,6 +99,9 @@ pub struct Client {
     settings: Settings,
     ping: Ping,
     worker: Option<Worker>,
+    retry_at: Option<Instant>,
+    retry_delay: Duration,
+    ready_since: Option<Instant>,
 }
 
 impl Client {
@@ -103,15 +109,18 @@ impl Client {
         settings.validate()?;
         let mut client = Self {
             listening: false,
-            privacy: true,
+            privacy: settings.privacy,
             status: Status::Disabled,
             items: Vec::new(),
             settings: settings.clone(),
             ping,
             worker: None,
+            retry_at: None,
+            retry_delay: Duration::from_secs(1),
+            ready_since: None,
         };
-        if !settings.privacy {
-            client.toggle_privacy()?;
+        if !client.privacy && client.listen().is_err() {
+            client.stop(Status::Unavailable, Instant::now());
         }
         Ok(client)
     }
@@ -120,10 +129,61 @@ impl Client {
         let Some(snapshot) = self.worker.as_ref().and_then(Worker::take) else {
             return false;
         };
-        self.status = snapshot.status;
-        self.listening = snapshot.status == Status::Ready;
-        self.items = snapshot.items;
+        let now = Instant::now();
+        if snapshot.status == Status::Ready {
+            self.ready_since.get_or_insert(now);
+            self.status = Status::Ready;
+            self.listening = true;
+            self.items = snapshot.items;
+        } else {
+            self.stop(snapshot.status, now);
+        }
         true
+    }
+
+    fn listen(&mut self) -> Result<()> {
+        self.worker = Some(Worker::start(self.settings.clone(), self.ping.clone())?);
+        self.retry_at = None;
+        self.status = Status::Loading;
+        Ok(())
+    }
+
+    fn stop(&mut self, status: Status, now: Instant) {
+        // Join before releasing previews. No transfer, command or snapshot
+        // survives the old connection, including during the retry delay.
+        self.worker = None;
+        self.listening = false;
+        self.items.clear();
+        self.status = status;
+        // A compositor which immediately finishes every device after setup
+        // must not reset the backoff on every brief Ready transition.
+        if self
+            .ready_since
+            .take()
+            .is_some_and(|start| now.saturating_duration_since(start) >= Duration::from_secs(30))
+            || self.privacy
+        {
+            self.retry_delay = Duration::from_secs(1);
+        }
+        self.retry_at = (status == Status::Unavailable && !self.privacy).then(|| {
+            let at = now + self.retry_delay;
+            self.retry_delay = (self.retry_delay * 2).min(Duration::from_secs(60));
+            at
+        });
+    }
+
+    pub(crate) fn deadline(&self) -> Option<Instant> {
+        self.retry_at
+    }
+
+    pub(crate) fn retry(&mut self, now: Instant) -> bool {
+        if self.retry_at.is_some_and(|at| at <= now) {
+            if self.listen().is_err() {
+                self.stop(Status::Unavailable, now);
+            }
+            return true;
+        }
+        false
     }
 
     fn send(&self, command: Command) -> Result<()> {
@@ -152,16 +212,12 @@ impl Client {
 
     pub fn toggle_privacy(&mut self) -> Result<()> {
         if self.privacy {
-            self.worker = Some(Worker::start(self.settings.clone(), self.ping.clone())?);
-            self.status = Status::Loading;
+            // An explicit resume must not silently unpause on spawn failure.
+            self.listen()?;
             self.privacy = false;
         } else {
-            // Stop capture before dropping the UI's final copy of the rows.
-            self.worker = None;
-            self.listening = false;
-            self.items.clear();
-            self.status = Status::Disabled;
             self.privacy = true;
+            self.stop(Status::Disabled, Instant::now());
         }
         Ok(())
     }

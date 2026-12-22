@@ -184,23 +184,24 @@ impl State {
         conn: &Connection,
         qh: &QueueHandle<Self>,
     ) {
+        let Some(manager_name) = self.globals.ext.or(self.globals.wlr) else {
+            self.status = Status::Unsupported;
+            return;
+        };
         let Some(name) = self.globals.seat else {
             self.status = Status::Unavailable;
             return;
         };
         let seat = registry.bind::<WlSeat, _, _>(name, 1, qh, ());
-        let control = if let Some(name) = self.globals.ext {
-            let manager = registry.bind::<ExtManager, _, _>(name, 1, qh, ());
+        let control = if self.globals.ext.is_some() {
+            let manager = registry.bind::<ExtManager, _, _>(manager_name, 1, qh, ());
             let device = manager.get_data_device(&seat, qh, ());
             Control::Ext(manager, device)
-        } else if let Some(name) = self.globals.wlr {
+        } else {
             // Version 1 has regular selections and never requests primary.
-            let manager = registry.bind::<WlrManager, _, _>(name, 1, qh, ());
+            let manager = registry.bind::<WlrManager, _, _>(manager_name, 1, qh, ());
             let device = manager.get_data_device(&seat, qh, ());
             Control::Wlr(manager, device)
-        } else {
-            self.status = Status::Unsupported;
-            return;
         };
         self.control = Some(control);
         // Ignore the initial selection. It may have been copied while

@@ -603,6 +603,7 @@ impl App {
                 "minute": self.next_minute.is_some(),
                 "progress": self.next_second.is_some(),
                 "operation": self.shell.deadline().is_some(),
+                "clipboard": self.shell.clipboard_deadline().is_some(),
                 "reconnect": self.retry.is_some(),
                 "tooltip": self.hover.as_ref().is_some_and(|h| h.deadline.is_some()),
             },
@@ -699,6 +700,7 @@ impl App {
     }
     fn timers(&mut self, now: Instant) {
         self.dirty |= self.shell.expire(now);
+        self.dirty |= self.shell.retry_clipboard(now);
         if self.osd.as_ref().is_some_and(|o| o.until <= now) {
             self.osd = None;
             self.dirty = true;
@@ -743,6 +745,7 @@ impl App {
     fn timeout(&self) -> Option<Duration> {
         [
             self.shell.deadline(),
+            self.shell.clipboard_deadline(),
             self.readers.deadline(),
             self.osd.as_ref().map(|o| o.until),
             self.retry,

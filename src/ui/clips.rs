@@ -9,11 +9,11 @@ use crate::{
     render::{Align, Icon},
 };
 use serde_json::{Value, json};
+use std::time::Instant;
 
 #[derive(Default)]
 pub(super) struct Clips {
     client: Option<Client>,
-    started: bool,
     paused: bool,
     error: Option<&'static str>,
     filtered: Vec<usize>,
@@ -25,13 +25,12 @@ impl Shell {
             || self.state().read_only()
             || !self.cfg.enabled(Module::Clipboard)
         {
-            self.clips = Clips::default();
+            self.reset_clips(self.cfg.enabled(Module::Clipboard));
             return;
         }
-        if self.clips.started {
+        if self.clips.client.is_some() || self.clips.error.is_some() {
             return;
         }
-        self.clips.started = true;
         if !named_display {
             self.clips.error = Some("无法在预先打开的显示连接上使用剪贴板");
             return;
@@ -44,6 +43,14 @@ impl Shell {
                 Err(error) => self.clips.error = Some(error),
             }
         }
+    }
+
+    pub(crate) fn clipboard_deadline(&self) -> Option<Instant> {
+        self.clips.client.as_ref().and_then(Client::deadline)
+    }
+
+    pub(crate) fn retry_clipboard(&mut self, now: Instant) -> bool {
+        self.clips.client.as_mut().is_some_and(|c| c.retry(now)) && self.clipboard_panel()
     }
 
     pub(super) fn reset_clips(&mut self, keep_pause: bool) {
@@ -86,11 +93,20 @@ impl Shell {
                 .is_some_and(|c| c.listening && !c.privacy)
     }
     pub(crate) fn receive_clips(&mut self) -> bool {
-        if self.clips.client.as_mut().is_some_and(Client::drain) && self.clipboard_panel() {
-            self.filter_clips();
-            return true;
+        if !self.clips.client.as_mut().is_some_and(Client::drain) {
+            return false;
         }
-        false
+        self.clips.error = None;
+        if !self.clipboard_panel() {
+            self.clips.filtered.clear();
+            return false;
+        }
+        if !self.clip_search() {
+            self.search = Default::default();
+            self.editor_epoch = self.editor_epoch.wrapping_add(1);
+        }
+        self.filter_clips();
+        true
     }
     pub(super) fn filter_clips(&mut self) {
         self.clips.filtered.clear();
@@ -238,6 +254,8 @@ impl View<'_> {
         let note = shell.clips.error.or_else(|| {
             if client.privacy {
                 Some("隐私模式 · 已停止记录并清空历史")
+            } else if client.deadline().is_some() {
+                Some("剪贴板已断开 · 将自动重试")
             } else if !client.listening {
                 Some(client.status.label())
             } else if client.items.is_empty() {
