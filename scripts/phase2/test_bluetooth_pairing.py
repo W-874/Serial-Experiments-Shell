@@ -243,6 +243,61 @@ async def exercise(s, shots):
     print("Denied, changed peer and panel closure prevent follow-up and release the agent OK")
 
 
+async def pointer_on_niri(s):
+    """Use the private Sway pointer to drive a nested niri and a new, unlinked peer."""
+    private_system_bus(s)
+    s.check_seat()
+    s.seat()
+    s.nest_niri()
+    s.check_seat()
+    login = await Login().start(s)
+    peer = Peer()
+    peer.objects[PHONE][DEVICE]["Connected"] = V("b", False)
+    await peer.start(s)
+    s.start("--fixed-time", config=CONFIG)
+    await asyncio.to_thread(s.ses, "open", "bluetooth", "--output", "winit")
+
+    async def click(y, *, end=False, minimum=0):
+        def mapped(st):
+            panel = st["outputs"][0]["panel"]
+            return (st["keyboardFocus"] and st["panelOutput"] == "winit" and
+                    st["panel"] == "bluetooth" and panel and panel["height"] > max(minimum, y))
+        st = await asyncio.to_thread(s.wait, mapped, "private niri Bluetooth target")
+        rect = st["outputs"][0]["panel"]
+        s.check_seat()
+        await asyncio.to_thread(s.click, rect["x"] + (rect["width"] - 26 if end else 110), rect["y"] + y)
+
+    await expect(s, "bluetooth", status="ready", paired=0, connected=False, count=1)
+    await click(24, end=True)
+    await calls(peer, "StartDiscovery", 1)
+    await expect(s, "bluetooth", feedback="scanning")
+    await click(67)
+    await calls(peer, "StopDiscovery", 1, timeout=2)
+    peer.hold = "Pair"
+    await click(155)
+    await calls(peer, "Pair", 1)
+    task = callback(peer, peer.endpoint, "RequestConfirmation", "ou", [PHONE, 416029])
+    await approval(s, True)
+    assert not task.done() and not peer.calls["Connect"]
+    await click(146, minimum=200)
+    await accepted(task)
+    await approval(s, False)
+    peer.flush()
+    await expect(s, "bluetooth", feedback="pairing", paired=0, connected=False)
+    assert not peer.calls["Connect"]
+    peer.change(PHONE, DEVICE, Paired=V("b", True))
+    await calls(peer, "Connect", 1)
+    await expect(s, "bluetooth", feedback="connecting", paired=1, connected=False)
+    peer.change(PHONE, DEVICE, Connected=V("b", True), ServicesResolved=V("b", True))
+    await expect(s, "bluetooth", feedback="success", paired=1, connected=True)
+    await calls(peer, "UnregisterAgent", 1)
+    assert not peer.calls["Set"] and not peer.calls["RequestDefaultAgent"]
+    await asyncio.to_thread(s.stop)
+    await peer.close()
+    await login.close()
+    print("Nested niri pointer scan, peer selection, confirmation and delayed paired state OK")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path, default=Path("target/debug/ses"))
@@ -250,3 +305,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with PrivateSession(args.binary) as session:
         asyncio.run(exercise(session, args.shots))
+    with PrivateSession(args.binary) as session:
+        asyncio.run(pointer_on_niri(session))

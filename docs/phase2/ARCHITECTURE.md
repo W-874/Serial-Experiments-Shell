@@ -64,7 +64,7 @@ Backend ── Mock                          │
 
 「配对并连接」等待 [Device1.Pair](https://github.com/bluez/bluez/blob/master/doc/org.bluez.Device.rst) 回复和 Paired 属性。随后重读控制器和设备身份，使用原服务所有者和设备路径调用 Connect。每一步都能在下一次写入前响应取消。仅配对不会调用 Connect。整个流程共用一个限于所选设备的认证代理。配对结束后和手动重连未信任的设备时，代理只处理服务授权，拒绝新的配对码请求。
 
-界面同时检查 Paired、Connected 和 ServicesResolved。主动连接还须收到成功回复或 AlreadyConnected。配对带来的临时链路和连接失败后保留的链路在关闭面板后仍按未确认处理，直到成功重试或链路断开。服务发现不能证明音频路由正确。相关[私有总线测试](../../scripts/phase2/test_bluetooth_pairing.py)使用隔离座席，覆盖确认回调、服务授权、回复乱序、失败重试、身份变化和面板关闭。
+界面同时检查 Paired、Connected 和 ServicesResolved。主动连接还须收到成功回复或 AlreadyConnected。配对带来的临时链路和连接失败后保留的链路在关闭面板后仍按未确认处理，直到成功重试或链路断开。服务发现不能证明音频路由正确。相关[私有总线测试](../../scripts/phase2/test_bluetooth_pairing.py)在隔离 Sway 中用键盘覆盖确认回调、服务授权、回复乱序、失败重试、身份变化和面板关闭。嵌套 niri 用虚拟鼠标依次点击刷新、设备、配对并连接和数字确认。两种测试都只操作合成设备。
 
 **代理**　内置默认值为关闭。`externalAgents` 将新网络与新配对的认证交给既有系统代理。启用 `networkAgent` 或 `bluetoothAgent` 可单独为对应操作使用 SES 表单。选中的本地代理优先。两者都关闭时仍可控制已保存网络和已配对设备。系统权限认证继续由外部服务处理。
 
