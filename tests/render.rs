@@ -152,10 +152,10 @@ fn bar_percentages_center_the_ink_at_all_widths_and_scales() {
         let mut renderer = Renderer::new(&theme, icons).unwrap();
         for n in [1, 9, 10, 55, 99, 100] {
             let mut device = Mock::default();
-            device.0.battery = Some(n);
-            device.0.brightness = n;
-            device.0.volume = n;
-            device.0.networks[0].signal = n;
+            device.0.battery.percent = Some(n);
+            device.0.backlight.current = n.into();
+            device.0.audio.volume = n;
+            device.0.wifi.networks[0].signal = n;
             let shell = Shell::new(Config::default(), device, preview::time());
             let layout = shell.layout("test", 1366, &desktop);
             let bar = shell.bar("test", 1366, &desktop, &layout, None);
@@ -291,9 +291,9 @@ fn full_percentages_fit_the_original_bar_slots() {
         return;
     }
     let mut mock = Mock::default();
-    mock.0.volume = 100;
-    mock.0.brightness = 100;
-    mock.0.networks[0].signal = 100;
+    mock.0.audio.volume = 100;
+    mock.0.backlight.current = 100;
+    mock.0.wifi.networks[0].signal = 100;
     let s = Shell::new(Config::default(), mock, preview::time());
     let desk = MockDesktop::default().desktop("eDP-1");
     let layout = s.layout("eDP-1", 1366, &desk);
@@ -371,8 +371,8 @@ fn muted_slider_and_keyboard_focus_do_not_change_the_underlying_level() {
     }
     s.key(&frame, Key::Next, Instant::now());
     s.key(&frame, Key::Enter, Instant::now());
-    assert!(s.state().muted);
-    assert_eq!(s.state().volume, 64);
+    assert!(s.state().audio.muted);
+    assert_eq!(s.state().audio.volume, 64);
     assert!(r.draw(&frame.scene, 0.).is_err());
     assert!(r.draw(&frame.scene, f32::NAN).is_err());
 }

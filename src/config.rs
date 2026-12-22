@@ -449,7 +449,7 @@ impl Config {
         }
         self.modules.get(&m).copied().unwrap_or(!matches!(
             m,
-            Tray | Clipboard | Wallpaper | Osd | PowerProfiles
+            Tray | Clipboard | Wallpaper | Osd | PowerProfiles | Notifications
         ))
     }
     pub fn bar_for(&self, name: &str) -> Bar {

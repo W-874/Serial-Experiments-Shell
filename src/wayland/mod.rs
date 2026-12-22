@@ -234,13 +234,18 @@ impl App {
             let bar = self.shell.cfg.bar_for(name);
             if bar.enable {
                 for m in bar.right {
-                    if self.shell.cfg.enabled(m) && !matches!(m, Module::Power | Module::Lock) {
+                    if self.shell.cfg.enabled(m)
+                        && !matches!(
+                            m,
+                            Module::Power | Module::Lock | Module::Tray | Module::Notifications
+                        )
+                    {
                         demand.request(m, false);
                     }
                 }
             }
             let has_panel = self.shell.panel.as_ref().is_some_and(|p| p.output == *name);
-            if has_panel || self.shell.cfg.enabled(Module::Tray) {
+            if has_panel || self.shell.available(Module::Tray) {
                 let layout = self.shell.layout(name, screen.w, &self.desktop(name));
                 demand.tray_limit = demand.tray_limit.max(layout.tray_visible);
                 if has_panel {
@@ -249,14 +254,11 @@ impl App {
                 }
             }
         }
-        // Only explicitly requested background services may own a bus name.
-        if self.shell.cfg.modules.get(&Module::Notifications) == Some(&true) {
-            demand.request(Module::Notifications, false);
-        } else {
-            demand.modules[crate::backend::Provider::Notifications as usize] = None;
-        }
-        if self.shell.cfg.enabled(Module::Tray) {
-            demand.request(Module::Tray, false);
+        // Exclusive names are opt-in, even when the bar is disabled.
+        for module in [Module::Notifications, Module::Tray] {
+            if self.shell.cfg.enabled(module) {
+                demand.request(module, false);
+            }
         }
         if self.wants_osd() {
             for kind in osd::SOURCES {
@@ -801,7 +803,7 @@ pub fn run(options: Options) -> Result<()> {
     let mut event_loop: EventLoop<App> = EventLoop::try_new().map_err(|e| e.to_string())?;
     let mut shell = if options.mock {
         eprintln!("ses: Mock · simulated devices and desktop only");
-        Shell::new(cfg.clone(), Mock::default(), now)
+        Shell::new(cfg.clone(), Mock::new(options.read_only), now)
     } else {
         let (ping, source) = smithay_client_toolkit::reexports::calloop::ping::make_ping()
             .map_err(|e| e.to_string())?;

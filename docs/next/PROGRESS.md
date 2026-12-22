@@ -24,3 +24,10 @@
 主动断开使用 NetworkManager 的 [DeactivateConnection](https://networkmanager.dev/docs/api/latest/gdbus-org.freedesktop.NetworkManager.html) 指定单个已激活的 Wi-Fi 连接。进入确认页、确认提交与服务执行前均核对目标。重新读取对象后验证唯一所有者、设备、接入点、活动路径、配置与 UUID。不会调用影响整块网卡自动连接策略的 [Device.Disconnect](https://networkmanager.dev/docs/api/latest/gdbus-org.freedesktop.NetworkManager.Device.html)。网络管理器仍可按既有策略重新连接。身份不完整或配置有歧义时不提供误导性的操作。操作收到回复和实际断开事件才报告成功。
 
 通过 8 项网络单元用例、8 项服务 UI 合约用例和私有 `disconnect`、`network_details`、`radios`。原歧义用例曾预期后端在提交后报过期，现同时断言无连接按钮、伪造动作被拒、无请求且操作状态不变。另保留已提交操作遇到旧身份时的拒绝检查。
+
+### M3.5 状态和面板
+
+- [领域模型](../../src/backend/model.rs) 直接持有按提供者拆分的快照。移除可选 System、重复的通知和电池副本以及从 System 向旧 State 的同步。模拟和真实设备都经 [services](../../src/ui/services.rs)、[hub](../../src/ui/hub.rs)、同一命令确认与脱敏查询路径。模拟凭据仅计算字符数，模拟器不能调用宿主设备。
+- [面板对照测试](../../tests/services.rs) 将相同观测分别送入模拟和录制适配器，比较场景、文字、控件范围和动作。另覆盖发现中、断线、权限不足、错误、不支持。旧交互测试已改走设备详情、确认、取消、失效表单、密码长度验证与显式断开。
+- 通知与功耗模式均显式启用。演示场景显式展示通知和电源模式，尊重用户的禁用值。默认守护进程及模拟守护进程不会自行开启这两项。音频有多个输入时显示路由选项，单输入仍有独立麦克风面板。电池行打开详情，模式保留在一级。已保存和已配对状态在设备详情显示。
+- 首轮对比发现直接采用原生菜单会改变音频和电池几何。按 DESIGN.md 恢复一级尺寸，保留详细状态与控制。固定字体的离屏逐像素测试已通过，未替换原 PNG。完整 Wayland 验证与集成检查待后续一起复核。

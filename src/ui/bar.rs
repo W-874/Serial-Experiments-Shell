@@ -6,19 +6,12 @@ use crate::{
     render::{Align, Icon},
 };
 
-fn battery_ac(s: &State) -> Option<bool> {
-    s.system
-        .as_ref()
-        .map_or(Some(s.charging), |sys| sys.battery.ac)
-}
-
 fn battery_color(s: &State, theme: &Theme) -> Color {
     let low = s
-        .system
-        .as_ref()
-        .and_then(|sys| sys.battery.low)
-        .unwrap_or_else(|| s.battery.is_some_and(|n| n <= 20));
-    match battery_ac(s) {
+        .battery
+        .low
+        .unwrap_or_else(|| s.battery.percent.is_some_and(|n| n <= 20));
+    match s.battery.ac {
         Some(true) => theme.accent,
         Some(false) if low => theme.danger,
         _ => theme.foreground,
@@ -30,18 +23,18 @@ pub(super) fn icon(module: Module, s: &State) -> Icon {
         Launcher => Icon::Launcher,
         Bluetooth if !s.ready(Bluetooth) => Icon::Bluetooth,
         Network if !s.ready(Network) => Icon::Wifi,
-        Battery if battery_ac(s) == Some(true) => Icon::Bolt,
-        Bluetooth if !s.bluetooth_on => Icon::BluetoothOff,
+        Battery if s.battery.ac == Some(true) => Icon::Bolt,
+        Bluetooth if !s.bluetooth.bluetooth_on => Icon::BluetoothOff,
         Bluetooth => Icon::Bluetooth,
-        Network if !s.wifi_on => Icon::WifiOff,
+        Network if !s.wifi.wifi_on => Icon::WifiOff,
         Network => Icon::Wifi,
-        Audio if s.muted => Icon::Mute,
+        Audio if s.audio.muted => Icon::Mute,
         Audio => Icon::Volume,
         Brightness => Icon::Sun,
         Battery => Icon::Battery,
         Controls => Icon::Controls,
         Power => Icon::Power,
-        Mic if !s.mic_on => Icon::MicOff,
+        Mic if !s.audio.mic_on => Icon::MicOff,
         Mic => Icon::Mic,
         Night => Icon::Moon,
         Display => Icon::Monitor,
@@ -59,29 +52,11 @@ impl Shell {
             workspaces: desktop.workspaces.len(),
             ..Default::default()
         };
-        if !self.available(Clipboard) {
-            caps.unavailable.insert(Clipboard);
-        }
-        if !self.available(Tray) {
-            caps.unavailable.insert(Tray);
-        }
-        if let Some(sys) = &self.state().system {
-            caps.tray_items = sys.tray.items.len();
-            caps.unavailable.insert(Night);
-            if !self.available(Notifications) {
-                caps.unavailable.insert(Notifications);
+        caps.tray_items = self.state().tray.items.len();
+        for module in [Clipboard, Tray, Night, Notifications, Lock, Nearby, Battery] {
+            if !self.available(module) {
+                caps.unavailable.insert(module);
             }
-            if sys.read_only {
-                caps.unavailable.insert(Lock);
-            }
-            if sys.health(Provider::Battery).status == Status::Unsupported {
-                caps.unavailable.insert(Battery);
-            }
-        } else if self.state().battery.is_none() {
-            caps.unavailable.insert(Battery);
-        }
-        if self.nearby.is_none() {
-            caps.unavailable.insert(Nearby);
         }
         if desktop.title.is_none() {
             caps.unavailable.insert(Title);
@@ -152,15 +127,13 @@ impl Shell {
                 }
                 continue;
             }
-            if m == Tray
-                && let Some(sys) = s.system.as_deref()
-            {
+            if m == Tray {
                 let selected = if active == Some(Tray) {
                     self.tray_anchor(layout)
                 } else {
                     None
                 };
-                v.tray_bar(sys, layout, selected);
+                v.tray_bar(s, layout, selected);
                 continue;
             }
             if m == Title {
@@ -178,15 +151,12 @@ impl Shell {
             }
             let value = match m {
                 Network => s.network().map(|n| n.signal),
-                Battery => s.battery,
+                Battery if s.ready(Battery) => s.battery.percent,
                 Audio => s.level(Slider::Volume),
                 Brightness => s.level(Slider::Brightness),
                 _ => None,
             };
-            let status = s
-                .system
-                .as_ref()
-                .and_then(|sys| Provider::of(m).map(|kind| sys.health(kind)));
+            let status = Provider::of(m).map(|kind| s.health(kind));
             let hint = match m {
                 Power | Lock => m.label().to_owned(),
                 Launcher => m.label().to_owned(),
@@ -194,21 +164,15 @@ impl Shell {
                     format!("{} · {}", m.label(), status.unwrap().label())
                 }
                 Audio if !s.has_output() => "没有音频输出".into(),
-                Network
-                    if s.system.as_ref().is_some_and(|sys| sys.wired) && s.network().is_none() =>
-                {
-                    "有线网络已连接".into()
-                }
-                Network if s.system.as_ref().is_some_and(|sys| !sys.wifi_available) => {
-                    "未发现无线网卡".into()
-                }
-                Battery if s.system.is_some() => format!(
+                Network if s.wifi.wired && s.network().is_none() => "有线网络已连接".into(),
+                Network if !s.wifi.wifi_available => "未发现无线网卡".into(),
+                Battery if s.battery.percent.is_some() => format!(
                     "{}% · {}",
-                    s.battery.unwrap_or_default(),
-                    s.system.as_ref().unwrap().battery.state.label()
+                    s.battery.percent.unwrap_or_default(),
+                    s.battery.state.label()
                 ),
                 Network if s.network().is_some() => s.network().unwrap().name.clone(),
-                Audio if s.muted => format!("静音 · {}%", s.volume),
+                Audio if s.audio.muted => format!("静音 · {}%", s.audio.volume),
                 _ => value.map_or_else(|| m.label().into(), |n| format!("{} {n}%", m.label())),
             };
             v.target(r, Action::Entry(m), hint);
@@ -224,15 +188,16 @@ impl Shell {
                     _ if !s.ready(m) || (m == Audio && !s.has_output()) => t.disabled,
                     Launcher => t.accent,
                     Battery => battery_color(s, t),
-                    Bluetooth if s.bluetooth_on => t.accent,
+                    Bluetooth if s.bluetooth.bluetooth_on => t.accent,
                     Bluetooth | Network
-                        if (m == Bluetooth && !s.bluetooth_on) || (m == Network && !s.wifi_on) =>
+                        if (m == Bluetooth && !s.bluetooth.bluetooth_on)
+                            || (m == Network && !s.wifi.wifi_on) =>
                     {
                         t.disabled
                     }
-                    Audio if s.muted => t.secondary,
-                    Night if s.night => t.accent,
-                    Mic if s.mic_on => t.accent,
+                    Audio if s.audio.muted => t.secondary,
+                    Night if s.night == Some(true) => t.accent,
+                    Mic if s.audio.mic_on => t.accent,
                     _ => t.foreground,
                 }
             };

@@ -180,33 +180,39 @@ def socket_tests(s):
 
 def radios_and_levels(s):
     s.click(1085, 12, 3)
-    s.click(1085, 12)
+    panel(s, "network", 142)
+    s.key("End", "Return")
     panel(s, "network", 98)
-    s.key("Tab", "Return")
+    s.key("Home", "Return")
+    panel(s, "network", 142)
+    s.key("End", "Return")
     panel(s, "network", 224)
     s.click(1100, 136)
-    panel(s, "network", 198)
+    panel(s, "network", 176)
+    s.key("End", "Return")
+    panel(s, "network", 215)
     s.key("a", "Return")
-    panel(s, "network", 198)
+    panel(s, "network", 247)
     s.key("Escape")
     panel(s, "network", 224)
     s.click(1100, 136)
-    s.key("Return")
-    panel(s, "network", 198)
+    panel(s, "network", 176)
+    s.key("End", "Return")
+    panel(s, "network", 215)
     s.run("wtype", "-s", "60", "testonly", "-k", "Return")
     panel(s, "network", 224)
     s.click(1100, 136)
-    panel(s, "network", 275)
+    panel(s, "network", 274)
     s.key("Escape", "Escape")
     panel(s, None)
     s.click(1038, 12)
     panel(s, "bluetooth")
     s.click(1100, 136)
-    panel(s, "bluetooth", 168)
+    panel(s, "bluetooth", 142)
     s.key("End", "Return")
     panel(s, "bluetooth", 224)
     s.click(1100, 136)
-    panel(s, "bluetooth", 181)
+    panel(s, "bluetooth", 185)
     s.key("Escape", "Escape")
     panel(s, None)
     before = s.ses("stats")
@@ -381,7 +387,9 @@ def external_files(s):
     data = s.root / "snapshot.json"
     seed = Path("fixtures/nearby.json").read_bytes()
     data.write_bytes(seed)
-    base = """[extensions.nearby]
+    base = """[modules]
+notifications = true
+[extensions.nearby]
 enable = true
 snapshot = "snapshot.json"
 [theme]
@@ -525,7 +533,7 @@ def nested(s):
     s.stop()
     # This is still a real nested niri Wayland surface. --mock must use
     # its own desktop state and must never connect to niri IPC.
-    s.start("--fixed-time", "--mock")
+    s.start("--fixed-time", "--mock", config="[modules]\nnotifications=true")
     assert not s.ses("stats")["niriListening"]
     navigate(s, "niri")
     nested_scale(s, live=False)
@@ -572,7 +580,7 @@ if __name__ == "__main__":
     if args.suite in ("sway", "both"):
         with Session(args.binary) as s:
             s.seat()
-            s.start("--mock", "--fixed-time")
+            s.start("--mock", "--fixed-time", config="[modules]\nnotifications=true")
             until(lambda: s.query("get_workspaces")[0]["rect"]["y"] == 26, message="exclusive zone")
             socket_tests(s)
             navigate(s, "sway")

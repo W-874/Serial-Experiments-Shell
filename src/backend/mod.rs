@@ -1,12 +1,12 @@
+use crate::config::Module;
 pub mod compositor;
 mod mock;
 mod model;
 mod native;
 mod shortcut;
-pub use native::{Approval, Native};
+pub use native::Native;
 pub use shortcut::Shortcut;
 
-use crate::config::Module;
 pub use mock::Mock;
 pub use model::*;
 
@@ -90,111 +90,12 @@ impl SessionAction {
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Notification {
-    pub app: String,
-    pub message: String,
-    pub time: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Track {
     pub name: String,
     pub artist: String,
     pub position: u32,
     pub duration: u32,
     pub playing: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct State {
-    /// Only the deterministic provider has no system observations.
-    pub system: Option<Box<System>>,
-    pub wifi_on: bool,
-    pub networks: Vec<Network>,
-    pub connected: Option<usize>,
-    pub bluetooth_on: bool,
-    pub devices: Vec<Device>,
-    pub volume: u8,
-    pub muted: bool,
-    pub mic_on: bool,
-    pub outputs: Vec<String>,
-    pub output: usize,
-    pub apps: Vec<(String, u8)>,
-    pub brightness: u8,
-    pub night: bool,
-    pub battery: Option<u8>,
-    pub charging: bool,
-    pub mode: PowerMode,
-    pub notifications: Vec<Notification>,
-    pub quiet: bool,
-    pub track: Option<Track>,
-}
-impl State {
-    /// Begin with no reported observations or usable command targets.
-    /// Only Ready data can supply device values to a view.
-    pub fn unobserved(read_only: bool) -> Self {
-        Self {
-            system: Some(Box::new(System {
-                read_only,
-                ..Default::default()
-            })),
-            wifi_on: false,
-            networks: vec![],
-            connected: None,
-            bluetooth_on: false,
-            devices: vec![],
-            volume: 0,
-            muted: false,
-            mic_on: false,
-            outputs: vec![],
-            output: usize::MAX,
-            apps: vec![],
-            brightness: 0,
-            night: false,
-            battery: None,
-            charging: false,
-            mode: PowerMode::Balanced,
-            notifications: vec![],
-            quiet: false,
-            track: None,
-        }
-    }
-    pub fn is_mock(&self) -> bool {
-        self.system.is_none()
-    }
-    pub fn ready(&self, module: Module) -> bool {
-        self.system.as_ref().is_none_or(|sys| {
-            Provider::of(module).is_none_or(|provider| sys.health(provider).status == Status::Ready)
-        })
-    }
-    pub fn read_only(&self) -> bool {
-        self.system.as_ref().is_some_and(|s| s.read_only)
-    }
-    pub fn has_output(&self) -> bool {
-        self.ready(Module::Audio) && self.outputs.get(self.output).is_some()
-    }
-    pub fn has_input(&self) -> bool {
-        self.system
-            .as_ref()
-            .is_none_or(|s| s.input.is_some_and(|i| i < s.inputs.len()))
-    }
-    pub fn network(&self) -> Option<&Network> {
-        self.connected
-            .and_then(|i| self.networks.get(i))
-            .filter(|_| self.wifi_on)
-    }
-    pub fn level(&self, slider: Slider) -> Option<u8> {
-        if let Some((pending, value)) = self.system.as_ref().and_then(|s| s.preview)
-            && slider == pending
-        {
-            return Some(value);
-        }
-        match slider {
-            Slider::Volume => self.has_output().then_some(self.volume),
-            Slider::Brightness => self.ready(Module::Brightness).then_some(self.brightness),
-            Slider::App(i) => self.apps.get(i).map(|a| a.1),
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -237,6 +138,56 @@ pub enum Command {
     Session(SessionAction),
 }
 
+fn provider(command: Command) -> Option<Provider> {
+    use Command::*;
+    match command {
+        Mute | Mic | SelectOutput(_) | SelectInput(_) | Set(Slider::Volume | Slider::App(_), _) => {
+            Some(Provider::Audio)
+        }
+        Session(_) => Some(Provider::Session),
+        Profile(_) => Some(Provider::Profiles),
+        TrayActivate(_)
+        | TraySecondary(_)
+        | TrayMenu(_)
+        | TrayScroll(_, _)
+        | TraySelect(_)
+        | TrayBack
+        | TrayClose => Some(Provider::Tray),
+        Quiet | Clear | Dismiss(_) | InvokeNotice(_, _) => Some(Provider::Notifications),
+        Set(Slider::Brightness, _) => Some(Provider::Backlight),
+        PlayPause | Skip(_) | Seek(_) | CyclePlayer => Some(Provider::Media),
+        Wifi
+        | Connect(_)
+        | ConnectNew(_)
+        | Disconnect
+        | AutoConnect(_)
+        | Forget(_)
+        | Scan(Module::Network)
+        | Cancel(Module::Network) => Some(Provider::Network),
+        Bluetooth
+        | Pair(_)
+        | ToggleDevice(_)
+        | Trust(_)
+        | Remove(_)
+        | Scan(Module::Bluetooth)
+        | Cancel(Module::Bluetooth) => Some(Provider::Bluetooth),
+        _ => None,
+    }
+}
+
+/// No Clone, Debug or Serialize. Even the editable view only reports a mask.
+/// Pairing numbers are received for the sole purpose of showing them locally.
+pub struct Approval<'a> {
+    pub token: u64,
+    pub provider: Provider,
+    pub target: &'a str,
+    pub title: &'static str,
+    pub detail: zeroize::Zeroizing<String>,
+    pub editable: bool,
+    pub display_only: bool,
+    pub invalid: bool,
+}
+
 pub trait Backend {
     fn state(&self) -> &State;
     fn send(&mut self, command: Command) -> Result<(), &'static str>;
@@ -268,7 +219,9 @@ pub trait Backend {
         false
     }
     fn diagnostics(&self) -> serde_json::Value {
-        serde_json::json!({"mode":"mock", "subscriptions":0, "matches":0, "connections":0, "calls":0, "reconnects":0})
+        let mut result = serde_json::json!({"mode":"mock", "subscriptions":0, "matches":0, "connections":0, "calls":0, "reconnects":0});
+        self.state().describe(&mut result);
+        result
     }
     /// Update progress only while a subscriber needs it.
     fn advance(&mut self, seconds: u32);

@@ -22,22 +22,17 @@ pub(super) struct Levels([Option<Level>; 3]);
 impl Levels {
     pub(super) fn observed(state: &State) -> Self {
         let audio = state.has_output().then_some(Level {
-            percent: state.volume,
-            muted: state.muted,
+            percent: state.audio.volume,
+            muted: state.audio.muted,
         });
-        let mic = state
-            .system
-            .as_ref()
-            .filter(|_| state.ready(Module::Mic) && state.has_input())
-            .map(|s| Level {
-                percent: s.mic_volume,
-                muted: !state.mic_on,
-            });
+        let mic = state.has_input().then_some(Level {
+            percent: state.audio.mic_volume,
+            muted: !state.audio.mic_on,
+        });
         let light = state
-            .system
-            .as_ref()
-            .filter(|_| state.ready(Module::Brightness))
-            .and_then(|s| s.backlight.percent())
+            .ready(Module::Brightness)
+            .then(|| state.backlight.percent())
+            .flatten()
             .map(|percent| Level {
                 percent,
                 muted: false,

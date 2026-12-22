@@ -402,6 +402,7 @@ impl Playback {
         let playing = self.mode == Mode::Playing;
         let enabled = self.control && !read_only && self.has_track();
         MediaSnapshot {
+            stepped: false,
             track: self.has_track().then(|| Track {
                 name: if self.meta.title.is_empty() {
                     player.to_owned()

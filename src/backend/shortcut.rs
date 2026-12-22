@@ -61,18 +61,17 @@ impl Shortcut {
         if !state.ready(self.module()) {
             return Err("unavailable");
         }
-        let system = state.system.as_deref();
         let supported = match self {
             Mute | Louder | Quieter => state.has_output(),
             MicMute => state.has_input(),
-            Brighter | Dimmer => system.is_none_or(|sys| sys.backlight.writable),
+            Brighter | Dimmer => state.backlight.writable,
             PlayPause | Previous | Next => {
-                state.track.is_some()
-                    && system.is_none_or(|sys| match self {
-                        PlayPause => sys.media.can_toggle,
-                        Previous => sys.media.can_previous,
-                        _ => sys.media.can_next,
-                    })
+                state.media.track.is_some()
+                    && match self {
+                        PlayPause => state.media.can_toggle,
+                        Previous => state.media.can_previous,
+                        _ => state.media.can_next,
+                    }
             }
         };
         if !supported {
@@ -131,21 +130,21 @@ mod tests {
             Ok(Some(Command::Set(Slider::Volume, 66)))
         );
         assert_eq!(Louder.command(&state, 60), Ok(None));
-        state.brightness = 6;
+        state.backlight.current = 6;
         assert_eq!(
             Dimmer.command(&state, 60),
             Ok(Some(Command::Set(Slider::Brightness, 5)))
         );
-        state.brightness = 2;
+        state.backlight.current = 2;
         assert_eq!(Dimmer.command(&state, 60), Ok(None));
-        state.outputs.clear();
+        state.audio.outputs.clear();
         assert_eq!(Mute.command(&state, 70), Err("unavailable"));
         assert_eq!(Next.command(&State::unobserved(true), 80), Err("read-only"));
         let mut state = State::unobserved(false);
-        state.track = Mock::default().0.track;
-        let sys = state.system.as_mut().unwrap();
+        state.media.track = Mock::default().0.media.track;
+        let sys = &mut state;
         sys.health[Provider::Media as usize].status = Status::Ready;
-        sys.media.can_next = true;
+        state.media.can_next = true;
         assert_eq!(Next.command(&state, 100), Ok(Some(Command::Skip(1))));
         assert_eq!(Previous.command(&state, 100), Err("unavailable"));
         assert_eq!(PlayPause.command(&state, 100), Err("unavailable"));

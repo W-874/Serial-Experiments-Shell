@@ -18,9 +18,10 @@ impl View<'_> {
         // other hub modules, their controls, or their subscriptions.
         let hub = p.root == Clock;
         let media = s
+            .media
             .track
             .as_ref()
-            .filter(|_| (hub || p.root == Media) && shell.cfg.enabled(Media));
+            .filter(|_| (hub || p.root == Media) && shell.cfg.enabled(Media) && s.ready(Media));
         let notifications = hub && shell.available(Notifications) && s.ready(Notifications);
         let calendar = (hub || p.root == Calendar) && shell.cfg.enabled(Calendar);
         let left = media.is_some() || notifications;
@@ -53,10 +54,8 @@ impl View<'_> {
             h = y + 300;
         }
         if h == 0 {
-            let message = if let Some(sys) = &s.system
-                && shell.cfg.enabled(Media)
-            {
-                let health = sys.health(Provider::Media);
+            let message = if shell.cfg.enabled(Media) {
+                let health = s.health(Provider::Media);
                 if matches!(health.status, Status::Ready | Status::Unavailable) {
                     "暂无正在播放的媒体"
                 } else {
@@ -73,12 +72,11 @@ impl View<'_> {
 
     fn player(&mut self, state: &State, track: &Track, w: i32) {
         let t = self.theme;
-        let sys = state.system.as_deref();
-        let media = sys.map(|s| &s.media);
+        let media = &state.media;
         let cover = if w >= 320 { 72 } else { 0 };
         let start = if cover > 0 { 106 } else { 18 };
         if cover > 0 {
-            let art = sys.and_then(|s| s.artwork.clone());
+            let art = state.artwork.clone();
             if t.media_cover.is_some() || art.is_some() {
                 self.frame.scene.cover(Rect::new(18, 19, 72, 72), art);
             } else {
@@ -88,8 +86,8 @@ impl View<'_> {
         let first = w - 114;
         let mut artist = track.artist.clone();
         let mut title_focus = false;
-        if let Some(system) = sys {
-            let m = &system.media;
+        if !media.player.is_empty() || !media.album.is_empty() || media.players > 1 {
+            let m = media;
             artist = [track.artist.as_str(), m.album.as_str()]
                 .into_iter()
                 .filter(|v| !v.is_empty())
@@ -117,7 +115,7 @@ impl View<'_> {
                 action,
                 hint,
             );
-            let feedback = system.health(Provider::Media).feedback;
+            let feedback = state.health(Provider::Media).feedback;
             if feedback.failed() {
                 artist = feedback.label().to_owned();
             }
@@ -149,11 +147,12 @@ impl View<'_> {
         .enumerate()
         {
             let x = first + 39 * i as i32;
-            let enabled = media.is_none_or(|m| match i {
-                0 => m.can_previous,
-                1 => m.can_toggle,
-                _ => m.can_next,
-            });
+            let enabled = !state.read_only
+                && match i {
+                    0 => media.can_previous,
+                    1 => media.can_toggle,
+                    _ => media.can_next,
+                };
             let focus =
                 enabled && self.target(Rect::new(x - 18, 21, 36, 36), Action::Device(cmd), hint);
             let fg = self.color(
@@ -169,16 +168,12 @@ impl View<'_> {
             self.frame.scene.icon(x, 39, icon, 13, fg);
         }
         let bar = Rect::new(start, 78, (w - start - 74).max(1), 3);
-        let focus = if media.is_none_or(|m| m.can_seek) {
-            let label = if media.is_some() {
-                format!(
-                    "播放进度 · {} / {}",
-                    display_time(track.position),
-                    display_time(track.duration)
-                )
-            } else {
-                "播放进度".to_owned()
-            };
+        let focus = if media.can_seek && !state.read_only {
+            let label = format!(
+                "播放进度 · {} / {}",
+                display_time(track.position),
+                display_time(track.duration)
+            );
             let focus = self.target(Rect::new(start, 67, bar.w, 24), Action::Seek, label);
             self.frame.targets.last_mut().unwrap().track = Some(bar);
             focus
@@ -200,7 +195,7 @@ impl View<'_> {
         let pos = track.position;
         self.frame.scene.text(
             Rect::new(w - 70, 68, 50, 22),
-            if media.is_some_and(|m| m.anchor.is_none()) {
+            if !media.has_position() {
                 "--:--".to_owned()
             } else {
                 display_time(pos)
@@ -222,13 +217,17 @@ impl View<'_> {
         self.frame.scene.icon(
             27,
             y,
-            if s.quiet { Icon::BellOff } else { Icon::Bell },
+            if s.notices.quiet {
+                Icon::BellOff
+            } else {
+                Icon::Bell
+            },
             14,
             t.accent,
         );
         self.frame.scene.text(
             Rect::new(46, y - 12, 70, 24),
-            s.notifications.len().to_string(),
+            s.notices.items.len().to_string(),
             14,
             t.accent,
             Align::Left,
@@ -240,7 +239,7 @@ impl View<'_> {
             let focus = self.target(Rect::new(x - 17, y - 17, 34, 34), Action::Device(cmd), hint);
             let fg = self.color(
                 focus,
-                if s.quiet && cmd == Command::Quiet {
+                if s.notices.quiet && cmd == Command::Quiet {
                     t.accent
                 } else {
                     t.secondary
@@ -248,32 +247,30 @@ impl View<'_> {
             );
             self.frame.scene.icon(x, y, icon, 14, fg);
         }
-        if s.notifications.is_empty() && !s.is_mock() {
+        if !media && s.notices.items.is_empty() {
             self.message(y + 54, "暂无通知");
         }
         let count = if media { 2 } else { 4 };
         let step = if media { 64 } else { 60 };
         let first = y + 39;
         self.frame.notification_area = Some(Rect::new(0, first - 19, w, 300 - first + 19));
-        let max = s.notifications.len().saturating_sub(count);
+        let max = s.notices.items.len().saturating_sub(count);
         self.frame.notification_limit = max;
         let offset = p.notification_offset.min(max);
-        for (index, n) in s.notifications.iter().enumerate().skip(offset).take(count) {
+        for (index, n) in s.notices.items.iter().enumerate().skip(offset).take(count) {
             let y = first + step * (index - offset) as i32;
             let focus = self.target(
                 Rect::new(10, y - 16, w - 20, 55),
                 Action::Page(Page::Notice(index)),
-                format!("{} · {}", n.app, n.message),
+                format!("{} · {}", n.app, n.headline()),
             );
             let accent = self.color(focus, t.accent);
             let fg = self.color(focus, t.foreground);
             let dim = self.color(focus, t.secondary);
-            let icon = if !s.is_mock() {
-                Icon::Bell
-            } else if n.app == "Bluetooth" {
-                Icon::Bluetooth
-            } else {
-                Icon::Terminal
+            let icon = match n.app.as_str() {
+                "Bluetooth" => Icon::Bluetooth,
+                "Alacritty" | "foot" | "kitty" => Icon::Terminal,
+                _ => Icon::Bell,
             };
             self.frame.scene.icon(
                 27,
@@ -298,7 +295,7 @@ impl View<'_> {
             );
             self.frame.scene.text(
                 Rect::new(48, y + 12, w - 68, 24),
-                &n.message,
+                n.headline(),
                 13,
                 dim,
                 Align::Left,

@@ -216,17 +216,12 @@ impl KeyboardHandler for App {
             Keysym::Home => Key::Home,
             Keysym::End => Key::End,
             Keysym::Return | Keysym::KP_Enter => Key::Enter,
-            Keysym::space if !matches!(panel.location.page, Page::Credentials(_)) => Key::Enter,
+            Keysym::space => Key::Enter,
             Keysym::BackSpace => Key::Backspace,
             Keysym::Delete => Key::Delete,
             Keysym::Page_Up => Key::PageUp,
             Keysym::Page_Down => Key::PageDown,
-            _ => match event.utf8 {
-                Some(text) if matches!(panel.location.page, Page::Credentials(_)) => {
-                    Key::Character(text.chars().filter(|c| !c.is_control()).count())
-                }
-                _ => return,
-            },
+            _ => return,
         };
         if let Some(frame) = self.view(index, Role::Panel) {
             self.clear_input();
@@ -302,7 +297,15 @@ impl App {
                 Action::Entry(Module::Bluetooth) => {
                     self.shell.radio_power(output, Module::Bluetooth)
                 }
-                Action::Wifi(i) if self.shell.state().networks.get(*i).is_some_and(|n| n.saved) => {
+                Action::Wifi(i)
+                    if self
+                        .shell
+                        .state()
+                        .wifi
+                        .networks
+                        .get(*i)
+                        .is_some_and(|n| n.saved) =>
+                {
                     self.shell.activate(
                         output,
                         Action::Page(Page::Network(*i)),

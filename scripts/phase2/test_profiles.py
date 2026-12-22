@@ -71,7 +71,9 @@ async def choose(s, fixture, key):
     if (not fixture.calls["GetAll"] or fixture.errors or not fixture.bus.connected
             or s.ses("stats")["panel"] not in ("battery", KEY)):
         raise RuntimeError("private power panel and PPD fixture required")
-    await asyncio.to_thread(s.key, key, "Return")
+    # The first battery row opens details. Standalone starts at profile 1.
+    keys = (key, "Down") if key == "Home" and s.ses("stats")["panel"] == "battery" else (key,)
+    await asyncio.to_thread(s.key, *keys, "Return")
 
 
 async def settings(s, config):

@@ -522,13 +522,18 @@ impl Session<'_> {
                 .query(|ctx| {
                     ctx.introspect().get_sink_info_list(|item| {
                         Callback::list(item, |s| {
-                            Node::device(
+                            let mut node = Node::device(
                                 s.index,
                                 s.name.as_deref()?,
                                 s.description.as_deref(),
                                 s.volume,
                                 s.mute,
-                            )
+                            )?;
+                            node.headphones = matches!(
+                                s.proplist.get_str("device.form_factor").as_deref(),
+                                Some("headset" | "headphone" | "headphones")
+                            );
+                            Some(node)
                         });
                     });
                 })?
@@ -578,6 +583,7 @@ impl Session<'_> {
                                 title: label(title.as_deref().unwrap_or("应用")),
                                 channels: s.volume,
                                 muted: s.mute,
+                                headphones: false,
                             })
                         });
                     });
@@ -705,6 +711,7 @@ struct Node {
     title: String,
     channels: ChannelVolumes,
     muted: bool,
+    headphones: bool,
 }
 
 impl Node {
@@ -733,6 +740,7 @@ impl Node {
             title,
             channels,
             muted,
+            headphones: false,
         })
     }
 
@@ -792,6 +800,12 @@ impl Devices {
         AudioSnapshot {
             output,
             input,
+            headphones: self
+                .outputs
+                .iter()
+                .enumerate()
+                .filter_map(|(i, d)| d.headphones.then_some(i))
+                .collect(),
             outputs: self.outputs.iter().map(|d| d.title.clone()).collect(),
             inputs: self.inputs.iter().map(|d| d.title.clone()).collect(),
             volume: sink.map_or(0, Node::percent),

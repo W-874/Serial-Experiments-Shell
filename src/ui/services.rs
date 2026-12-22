@@ -1,12 +1,11 @@
-//! Real service pages. The geometry and primitives are shared with the offline
-//! scenes. A missing observation must never be formatted as a zero or "off".
+//! All device pages consume the same observations and capabilities. A missing observation must never be formatted as a zero or "off".
 use super::{
     Action, Page, Panel, Shell, View,
     bar::icon,
     components::{Leading, ROW, Row, device_icon},
 };
 use crate::{
-    backend::{Command as Cmd, Feedback, Provider, Slider, State, Status, System},
+    backend::{Command as Cmd, Feedback, Provider, Slider, State, Status},
     config::Module::{self, *},
     render::Icon,
 };
@@ -41,14 +40,13 @@ impl View<'_> {
             return Some(y + 28);
         }
         let s = shell.state();
-        let sys = s.system.as_deref()?;
         let module = panel.section();
         if module == Media {
             // The compact player owns its empty, loading and error states.
             return None;
         }
         let kind = Provider::of(module)?;
-        let health = sys.health(kind);
+        let health = s.health(kind);
         if health.status != Status::Ready {
             if module == Notifications && health.status == Status::Unavailable {
                 self.message(29, "通知由其他服务管理，或会话总线不可用");
@@ -66,19 +64,23 @@ impl View<'_> {
             Page::Confirm(action) => {
                 use crate::backend::SessionAction::*;
                 self.back_heading(action.label());
-                if sys.read_only || !sys.session.supports(action) {
+                if s.read_only || !s.session.supports(action) {
                     self.message(67, "当前会话无法执行此操作");
                     return Some(96);
                 }
                 self.message(
                     67,
-                    match action {
-                        Lock => "请求当前会话的锁屏器锁定屏幕",
-                        Sleep => "电脑将进入睡眠状态",
-                        Hibernate => "将会话保存到磁盘并休眠",
-                        Logout => "将结束本次会话，未保存的工作会丢失",
-                        Reboot => "将重新启动电脑，请先保存工作",
-                        Shutdown => "将关闭电脑，请先保存工作",
+                    if s.is_mock() {
+                        "仅模拟 · 不会执行系统操作"
+                    } else {
+                        match action {
+                            Lock => "请求当前会话的锁屏器锁定屏幕",
+                            Sleep => "电脑将进入睡眠状态",
+                            Hibernate => "将会话保存到磁盘并休眠",
+                            Logout => "将结束本次会话，未保存的工作会丢失",
+                            Reboot => "将重新启动电脑，请先保存工作",
+                            Shutdown => "将关闭电脑，请先保存工作",
+                        }
                     },
                 );
                 self.choice(
@@ -102,10 +104,10 @@ impl View<'_> {
                 self.message(67, text);
                 96
             }
-            Page::Main(Power) if sys.read_only || !sys.session.active => {
+            Page::Main(Power) if s.read_only || !s.session.active => {
                 self.message(
                     29,
-                    if sys.read_only {
+                    if s.read_only {
                         "只读模式"
                     } else {
                         "当前会话未激活"
@@ -113,39 +115,60 @@ impl View<'_> {
                 );
                 58
             }
-            Page::Main(Tray) => self.tray(sys, shell, layout),
-            Page::Main(Audio) => self.live_audio(s, sys, shell.cfg.enabled(Mic)),
+            Page::Main(Tray) => self.tray(s, shell, layout),
+            Page::Main(Audio) => self.audio(s, shell.cfg.enabled(Mic)),
             Page::Main(Mic) => {
-                let end = self.live_inputs(s, sys, 29);
-                self.operation_note(sys, Provider::Audio, end - 8)
+                let end = self.inputs(s, 29);
+                self.operation_note(s, Provider::Audio, end - 8)
             }
             Page::Main(Brightness) => {
                 self.slider(29, Slider::Brightness, Leading::Icon(Icon::Sun), s);
-                self.operation_note(sys, Provider::Backlight, 58)
+                let height = if shell.available(Night) {
+                    let on = s.night == Some(true);
+                    let row = Row::new(Icon::Moon, Night.label(), Action::Device(Cmd::Night))
+                        .detail(if on { "开启" } else { "关闭" })
+                        .active(on);
+                    self.row(77, if s.read_only { row.disabled() } else { row });
+                    110
+                } else {
+                    58
+                };
+                self.operation_note(s, Provider::Backlight, height)
             }
             Page::Main(Battery) => {
-                let h = self.live_battery(sys);
-                if shell.cfg.enabled(PowerProfiles)
-                    && sys.health(Provider::Profiles).status == Status::Ready
-                {
-                    self.divider(h - 10);
-                    self.power_profiles(sys, h + 17)
+                let data = &s.battery;
+                if let Some(percent) = data.percent {
+                    self.row(
+                        29,
+                        Row::new(
+                            Icon::Battery,
+                            &format!("{percent}%"),
+                            Action::Page(Page::BatteryInfo),
+                        )
+                        .detail(data.state.label()),
+                    );
                 } else {
-                    h
+                    self.message(29, "无法读取电量");
+                }
+                if shell.available(PowerProfiles) && s.ready(PowerProfiles) {
+                    self.power_profiles(s, 77)
+                } else {
+                    58
                 }
             }
-            Page::Main(PowerProfiles) => self.power_profiles(sys, 29),
-            Page::Main(Network | Bluetooth) => self.radios(s, sys, panel, module, kind),
-            Page::Network(i) => self.live_network(s, sys, i),
-            Page::Device(i) => self.live_device(s, sys, i, shell.cfg.enabled(Audio)),
+            Page::BatteryInfo => self.battery_details(s),
+            Page::Main(PowerProfiles) => self.power_profiles(s, 29),
+            Page::Main(Network | Bluetooth) => self.radios(s, panel, module, kind),
+            Page::Network(i) => self.network(s, i),
+            Page::Device(i) => self.device(s, i, shell.cfg.enabled(Audio)),
             Page::Disconnect(i, revision) => {
                 let Some(n) = s.network().filter(|_| {
-                    !sys.read_only
+                    !s.read_only
                         && module == Network
                         && health.revision == revision
                         && !health.feedback.busy()
-                        && s.connected == Some(i)
-                        && sys.network_details.can_disconnect
+                        && s.wifi.connected == Some(i)
+                        && s.wifi.network_details.can_disconnect
                 }) else {
                     self.back_heading("当前连接已变化");
                     return Some(52);
@@ -161,13 +184,13 @@ impl View<'_> {
                 142
             }
             Page::Trust(i, revision) => {
-                let Some(d) = s.devices.get(i).filter(|d| {
-                    !sys.read_only
-                        && s.bluetooth_on
+                let Some(d) = s.bluetooth.devices.get(i).filter(|d| {
+                    !s.read_only
+                        && s.bluetooth.bluetooth_on
                         && d.paired
                         && module == Bluetooth
                         && health.revision == revision
-                        && sys.bluetooth_details.can_set_trust.contains(&i)
+                        && s.bluetooth.details.can_set_trust.contains(&i)
                 }) else {
                     self.back_heading("设备已变化，请重新选择");
                     return Some(52);
@@ -188,15 +211,16 @@ impl View<'_> {
                 142
             }
             Page::Remove(m, i, revision) => {
-                let current = if sys.read_only || revision != health.revision || m != module {
+                let current = if s.read_only || revision != health.revision || m != module {
                     None
                 } else if m == Network {
-                    s.networks
+                    s.wifi
+                        .networks
                         .get(i)
                         .filter(|n| {
                             n.saved
-                                && s.connected != Some(i)
-                                && sys.network_details.removable.contains(&i)
+                                && s.wifi.connected != Some(i)
+                                && s.wifi.network_details.removable.contains(&i)
                         })
                         .map(|n| {
                             (
@@ -207,9 +231,15 @@ impl View<'_> {
                             )
                         })
                 } else {
-                    s.devices
+                    s.bluetooth
+                        .devices
                         .get(i)
-                        .filter(|d| d.paired && !d.connected && s.bluetooth_on)
+                        .filter(|d| {
+                            d.paired
+                                && !d.connected
+                                && s.bluetooth.bluetooth_on
+                                && s.bluetooth.details.can_remove.contains(&i)
+                        })
                         .map(|d| {
                             (
                                 &d.name,
@@ -228,19 +258,19 @@ impl View<'_> {
                 self.choice(112, Action::ConfirmDevice(command, revision), confirm, true);
                 142
             }
-            Page::RadioPower(m) => self.switch(s, sys, m, kind),
+            Page::RadioPower(m) => self.switch(s, m, kind),
             _ => return None,
         };
         Some(height)
     }
 
-    fn operation_note(&mut self, sys: &System, kind: Provider, h: i32) -> i32 {
-        let feedback = sys.health(kind).feedback;
+    fn operation_note(&mut self, s: &State, kind: Provider, h: i32) -> i32 {
+        let feedback = s.health(kind).feedback;
         let note = if feedback.failed() {
             feedback.label()
-        } else if sys.read_only {
+        } else if s.read_only {
             "只读模式"
-        } else if kind == Provider::Backlight && !sys.backlight.writable {
+        } else if kind == Provider::Backlight && !s.backlight.writable {
             "亮度控制服务不可用"
         } else {
             return h;
@@ -249,10 +279,10 @@ impl View<'_> {
         h + 36
     }
 
-    fn power_profiles(&mut self, sys: &System, mut y: i32) -> i32 {
+    fn power_profiles(&mut self, s: &State, mut y: i32) -> i32 {
         use crate::backend::PowerMode;
-        let health = sys.health(Provider::Profiles);
-        let data = &sys.profiles;
+        let health = s.health(Provider::Profiles);
+        let data = &s.profiles;
         for &mode in &data.modes {
             let glyph = match mode {
                 PowerMode::Saver => Icon::Moon,
@@ -265,15 +295,16 @@ impl View<'_> {
                 Action::ConfirmDevice(Cmd::Profile(mode), health.revision),
             )
             .checked(data.active == Some(mode));
-            self.row(
+            self.row_with_height(
                 y,
-                if sys.read_only || health.feedback.busy() {
+                42,
+                if s.read_only || health.feedback.busy() {
                     row.disabled()
                 } else {
                     row
                 },
             );
-            y += ROW;
+            y += 42;
         }
         if data.degraded || data.modes.is_empty() {
             self.message(
@@ -286,21 +317,16 @@ impl View<'_> {
             );
             y += 34;
         }
-        self.operation_note(sys, Provider::Profiles, y - 14)
+        self.operation_note(s, Provider::Profiles, y - 15)
     }
 
-    fn live_battery(&mut self, sys: &System) -> i32 {
-        let data = &sys.battery;
+    fn battery_details(&mut self, s: &State) -> i32 {
+        let data = &s.battery;
         let Some(percent) = data.percent else {
-            self.message(29, "无法读取电量");
+            self.back_heading("无法读取电量");
             return 58;
         };
-        self.row(
-            29,
-            Row::new(Icon::Battery, &format!("{percent}%"), Action::Hint)
-                .detail(data.state.label())
-                .disabled(),
-        );
+        self.back_heading(&format!("电池   {percent}%   {}", data.state.label()));
         let mut y = 70;
         if let Some(online) = data.ac {
             self.message(
@@ -337,68 +363,83 @@ impl View<'_> {
         y
     }
 
-    fn live_inputs(&mut self, s: &State, sys: &System, mut y: i32) -> i32 {
+    fn inputs(&mut self, s: &State, mut y: i32) -> i32 {
         if s.has_input() {
-            let state = if s.mic_on {
-                format!("{}%", sys.mic_volume)
+            let state = if s.audio.mic_on {
+                format!("{}%", s.audio.mic_volume)
             } else {
                 "静音".into()
             };
             let row = Row::new(icon(Mic, s), "麦克风", Action::Device(Cmd::Mic))
-                .active(s.mic_on)
+                .active(s.audio.mic_on)
                 .detail(state);
-            self.row_with_height(y, 39, if sys.read_only { row.disabled() } else { row });
+            self.row_with_height(y, 39, if s.read_only { row.disabled() } else { row });
         } else {
             self.message(y, "没有默认音频输入");
         }
         y += 39;
-        for (i, input) in sys.inputs.iter().enumerate() {
+        for (i, input) in s.audio.inputs.iter().enumerate() {
             let row = Row::new(Icon::Mic, input, Action::Device(Cmd::SelectInput(i)))
-                .checked(sys.input == Some(i));
-            self.row_with_height(y, 39, if sys.read_only { row.disabled() } else { row });
+                .checked(s.audio.input == Some(i));
+            self.row_with_height(y, 39, if s.read_only { row.disabled() } else { row });
             y += 39;
         }
         y
     }
 
-    fn live_audio(&mut self, s: &State, sys: &System, inputs: bool) -> i32 {
+    fn audio(&mut self, s: &State, inputs: bool) -> i32 {
         if s.has_output() {
             self.slider(29, Slider::Volume, Leading::Icon(icon(Audio, s)), s);
         } else {
             self.message(29, "没有默认音频输出");
         }
         let mut y = 76;
-        for (i, out) in s.outputs.iter().enumerate() {
-            let row = Row::new(Icon::Volume, out, Action::Device(Cmd::SelectOutput(i)))
-                .checked(s.output == i);
-            self.row_with_height(y, 39, if sys.read_only { row.disabled() } else { row });
+        for (i, out) in s.audio.outputs.iter().enumerate() {
+            let icon = if s.audio.headphones.contains(&i) {
+                Icon::Headphones
+            } else {
+                Icon::Volume
+            };
+            let row = Row::new(icon, out, Action::Device(Cmd::SelectOutput(i)))
+                .checked(s.audio.output == Some(i));
+            self.row_with_height(y, 39, if s.read_only { row.disabled() } else { row });
             y += 39;
         }
-        if inputs {
+        // The dedicated microphone panel and Control Center own mute.
+        // Inline the routing controls when there is a choice of sources.
+        if inputs && (s.audio.inputs.len() > 1 || !s.has_output()) {
             self.divider(y - 14);
             y += 13;
-            y = self.live_inputs(s, sys, y);
+            y = self.inputs(s, y);
         }
-        if !s.apps.is_empty() {
+        if !s.audio.apps.is_empty() {
             self.divider(y - 14);
-            for (i, (name, _)) in s.apps.iter().enumerate() {
-                self.slider(y + 14, Slider::App(i), Leading::Name(name), s);
+            for (i, (name, _)) in s.audio.apps.iter().enumerate() {
+                self.slider(y + 19, Slider::App(i), Leading::Name(name), s);
                 y += 41;
             }
         }
         self.operation_note(
-            sys,
+            s,
             Provider::Audio,
-            if s.apps.is_empty() { y - 8 } else { y + 1 },
+            if s.audio.apps.is_empty() {
+                y - 8
+            } else {
+                y + 14
+            },
         )
     }
 
-    fn radios(&mut self, s: &State, sys: &System, p: &Panel, m: Module, kind: Provider) -> i32 {
-        let feedback = sys.health(kind).feedback;
+    fn radios(&mut self, s: &State, p: &Panel, m: Module, kind: Provider) -> i32 {
+        let feedback = s.health(kind).feedback;
         let wifi = m == Network;
-        let on = if wifi { s.wifi_on } else { s.bluetooth_on };
-        let available = !wifi || sys.wifi_available;
-        let editable = !sys.read_only && available;
+        let on = if wifi {
+            s.wifi.wifi_on
+        } else {
+            s.bluetooth.bluetooth_on
+        };
+        let available = !wifi || s.wifi.wifi_available;
+        let editable = !s.read_only && available;
         let power = Action::Page(Page::RadioPower(m));
         let header = if wifi && !available {
             "网络"
@@ -410,15 +451,15 @@ impl View<'_> {
             error
         } else if feedback != Feedback::Idle {
             feedback.label()
-        } else if wifi && sys.connecting {
+        } else if wifi && s.wifi.connecting {
             "正在连接…"
-        } else if wifi && sys.wired && sys.vpn {
+        } else if wifi && s.wifi.wired && s.wifi.vpn {
             "有线 · VPN"
-        } else if wifi && sys.vpn {
+        } else if wifi && s.wifi.vpn {
             "VPN"
-        } else if wifi && sys.wired {
+        } else if wifi && s.wifi.wired {
             "有线网络"
-        } else if wifi && !sys.online {
+        } else if wifi && on && !s.wifi.online {
             "未连接"
         } else {
             ""
@@ -427,7 +468,7 @@ impl View<'_> {
             title.push_str(" · ");
             title.push_str(note);
         }
-        if sys.read_only {
+        if s.read_only {
             title.push_str(" · 只读");
         }
         let busy = feedback.busy();
@@ -446,7 +487,7 @@ impl View<'_> {
         if !available {
             self.message(
                 67,
-                if sys.wired {
+                if s.wifi.wired {
                     "有线网络已连接 · 无无线网卡"
                 } else {
                     "未发现无线网卡"
@@ -463,30 +504,26 @@ impl View<'_> {
             return 98;
         }
         let count = if wifi {
-            for (i, n) in s.networks.iter().enumerate() {
-                let connected = s.connected == Some(i);
+            for (i, n) in s.wifi.networks.iter().enumerate() {
+                let connected = s.wifi.connected == Some(i);
                 let glyph = if n.secured && !connected {
                     Icon::Lock
                 } else {
                     Icon::Wifi
                 };
-                let detail = if n.saved && !connected {
-                    format!("已保存 {}%", n.signal)
-                } else {
-                    format!("{}%", n.signal)
-                };
+                // Keep scan rows compact. The detail page reports profile
+                // state and the supported actions for this particular AP.
+                let detail = format!("{}%", n.signal);
                 let row = Row::new(glyph, &n.name, Action::Wifi(i))
                     .detail(detail)
                     .checked(connected);
                 self.row(67 + i as i32 * ROW, if busy { row.disabled() } else { row });
             }
-            s.networks.len()
+            s.wifi.networks.len()
         } else {
-            for (i, d) in s.devices.iter().enumerate() {
+            for (i, d) in s.bluetooth.devices.iter().enumerate() {
                 let note = if d.connected {
                     d.battery.map(|n| format!("{n}%")).unwrap_or_default()
-                } else if d.paired {
-                    "已配对".into()
                 } else {
                     String::new()
                 };
@@ -495,7 +532,7 @@ impl View<'_> {
                     .checked(d.connected);
                 self.row(67 + i as i32 * ROW, if busy { row.disabled() } else { row });
             }
-            s.devices.len()
+            s.bluetooth.devices.len()
         };
         if count == 0 {
             self.message(
@@ -510,12 +547,16 @@ impl View<'_> {
         52 + count.max(1) as i32 * ROW
     }
 
-    fn switch(&mut self, s: &State, sys: &System, m: Module, kind: Provider) -> i32 {
+    fn switch(&mut self, s: &State, m: Module, kind: Provider) -> i32 {
         self.back_heading(m.label());
         let (on, cmd, warning) = if m == Network {
-            (s.wifi_on, Cmd::Wifi, "关闭 Wi-Fi 会中断无线连接")
+            (s.wifi.wifi_on, Cmd::Wifi, "关闭 Wi-Fi 会中断无线连接")
         } else {
-            (s.bluetooth_on, Cmd::Bluetooth, "关闭蓝牙会断开已连接的设备")
+            (
+                s.bluetooth.bluetooth_on,
+                Cmd::Bluetooth,
+                "关闭蓝牙会断开已连接的设备",
+            )
         };
         self.message(
             67,
@@ -525,10 +566,10 @@ impl View<'_> {
                 "开启此设备的无线电"
             },
         );
-        if !sys.read_only {
+        if !s.read_only {
             self.choice(
                 112,
-                Action::ConfirmDevice(cmd, sys.health(kind).revision),
+                Action::ConfirmDevice(cmd, s.health(kind).revision),
                 if on { "确认关闭" } else { "确认开启" },
                 on,
             );
@@ -536,13 +577,13 @@ impl View<'_> {
         142
     }
 
-    fn live_network(&mut self, s: &State, sys: &System, i: usize) -> i32 {
-        let Some(n) = s.networks.get(i) else {
+    fn network(&mut self, s: &State, i: usize) -> i32 {
+        let Some(n) = s.wifi.networks.get(i) else {
             self.back_heading("网络已消失");
             return 52;
         };
         self.back_heading(&n.name);
-        let connected = s.connected == Some(i);
+        let connected = s.wifi.connected == Some(i);
         let kind = if connected {
             "已连接"
         } else if n.saved {
@@ -553,7 +594,7 @@ impl View<'_> {
         let security = if n.secured { "加密" } else { "开放" };
         self.message(67, &format!("{kind}   {security}   信号 {}%", n.signal));
         let mut y = 101;
-        let data = &sys.network_details;
+        let data = &s.wifi.network_details;
         if connected {
             for (label, items) in [
                 ("IP", &data.addresses),
@@ -566,8 +607,8 @@ impl View<'_> {
                 }
             }
         }
-        if !sys.read_only && n.saved {
-            let version = sys.health(Provider::Network).revision;
+        if !s.read_only && n.saved {
+            let version = s.health(Provider::Network).revision;
             let enabled = data.editable.contains(&i);
             let row = Row::new(
                 Icon::Wifi,
@@ -590,12 +631,12 @@ impl View<'_> {
                 y += ROW;
             }
         }
-        if sys.read_only {
+        if s.read_only {
             return y - 3;
         }
         if connected {
             if data.can_disconnect {
-                let revision = sys.health(Provider::Network).revision;
+                let revision = s.health(Provider::Network).revision;
                 self.row(
                     y + 6,
                     Row::new(
@@ -613,7 +654,7 @@ impl View<'_> {
             self.message(y, "无法确认唯一配置或不支持此认证方式");
             return y + 30;
         }
-        if !n.saved && !sys.external_agents && sys.agent != Some(Provider::Network) {
+        if !n.saved && !s.external_agents && s.agent != Some(Provider::Network) {
             self.message(101, "新网络需要启用认证代理");
             return 132;
         }
@@ -622,9 +663,11 @@ impl View<'_> {
         } else {
             Cmd::ConnectNew(i)
         };
-        let notice = if n.saved {
+        let notice = if s.is_mock() && !n.saved {
+            "模拟连接 · 请勿输入真实密码"
+        } else if n.saved {
             "切换网络可能会中断当前连接"
-        } else if sys.agent == Some(Provider::Network) {
+        } else if s.agent == Some(Provider::Network) {
             "临时连接 · 切换会中断当前连接"
         } else {
             "临时连接 · 由系统代理处理认证"
@@ -632,15 +675,15 @@ impl View<'_> {
         self.message(y, notice);
         self.choice(
             y + 45,
-            Action::ConfirmDevice(cmd, sys.health(Provider::Network).revision),
+            Action::ConfirmDevice(cmd, s.health(Provider::Network).revision),
             "确认连接",
             false,
         );
         y + 75
     }
 
-    fn live_device(&mut self, s: &State, sys: &System, i: usize, route: bool) -> i32 {
-        let Some(d) = s.devices.get(i) else {
+    fn device(&mut self, s: &State, i: usize, route: bool) -> i32 {
+        let Some(d) = s.bluetooth.devices.get(i) else {
             self.back_heading("设备已移除");
             return 52;
         };
@@ -656,15 +699,14 @@ impl View<'_> {
             .battery
             .map(|n| format!("{state}   电池 {n}%"))
             .unwrap_or_else(|| state.into());
-        let detail =
-            if sys.read_only && d.paired && sys.bluetooth_details.can_set_trust.contains(&i) {
-                format!("{detail}   {}", if d.trusted { "已信任" } else { "未信任" })
-            } else {
-                detail
-            };
+        let detail = if s.read_only && d.paired && s.bluetooth.details.can_set_trust.contains(&i) {
+            format!("{detail}   {}", if d.trusted { "已信任" } else { "未信任" })
+        } else {
+            detail
+        };
         self.message(67, &detail);
         let mut y = 112;
-        let revision = sys.health(Provider::Bluetooth).revision;
+        let revision = s.health(Provider::Bluetooth).revision;
         use crate::backend::DeviceKind;
         if d.connected && route && matches!(d.kind, DeviceKind::Headphones | DeviceKind::Speaker) {
             self.row(
@@ -677,13 +719,13 @@ impl View<'_> {
             );
             y += ROW;
         }
-        if sys.read_only || d.connected && !d.paired {
+        if s.read_only || d.connected && !d.paired {
             return y - 14;
         }
         if d.paired
             && !d.connected
-            && s.bluetooth_on
-            && sys.bluetooth_details.can_remove.contains(&i)
+            && s.bluetooth.bluetooth_on
+            && s.bluetooth.details.can_remove.contains(&i)
         {
             self.row(
                 y,
@@ -696,7 +738,7 @@ impl View<'_> {
             );
             y += ROW;
         }
-        if d.paired && s.bluetooth_on && sys.bluetooth_details.can_set_trust.contains(&i) {
+        if d.paired && s.bluetooth.bluetooth_on && s.bluetooth.details.can_set_trust.contains(&i) {
             self.row(
                 y,
                 Row::new(
@@ -717,9 +759,11 @@ impl View<'_> {
                     "确认连接"
                 },
             )
-        } else if sys.agent == Some(Provider::Bluetooth) {
+        } else if s.is_mock() {
+            (Cmd::Pair(i), "确认模拟配对")
+        } else if s.agent == Some(Provider::Bluetooth) {
             (Cmd::Pair(i), "确认配对 · 由 SES 处理认证")
-        } else if sys.external_agents {
+        } else if s.external_agents {
             (Cmd::Pair(i), "确认配对 · 使用系统代理")
         } else {
             self.message(101, "配对需要启用认证代理");

@@ -1,8 +1,6 @@
 //! The UI owns a plain snapshot and never touches a host interface. One
 //! coalescing inbox bridges the service worker to the Wayland event loop.
 mod agent;
-mod prompt;
-pub use prompt::Approval;
 mod art;
 mod audio;
 mod backlight;
@@ -13,6 +11,7 @@ mod network;
 mod notifications;
 mod power;
 mod profiles;
+mod prompt;
 mod radio;
 mod session;
 mod supervisor;
@@ -215,43 +214,6 @@ pub struct Native {
     next_level: Instant,
 }
 
-fn provider(command: Command) -> Option<Provider> {
-    use Command::*;
-    match command {
-        Mute | Mic | SelectOutput(_) | SelectInput(_) | Set(Slider::Volume | Slider::App(_), _) => {
-            Some(Provider::Audio)
-        }
-        Session(_) => Some(Provider::Session),
-        Profile(_) => Some(Provider::Profiles),
-        TrayActivate(_)
-        | TraySecondary(_)
-        | TrayMenu(_)
-        | TrayScroll(_, _)
-        | TraySelect(_)
-        | TrayBack
-        | TrayClose => Some(Provider::Tray),
-        Quiet | Clear | Dismiss(_) | InvokeNotice(_, _) => Some(Provider::Notifications),
-        Set(Slider::Brightness, _) => Some(Provider::Backlight),
-        PlayPause | Skip(_) | Seek(_) | CyclePlayer => Some(Provider::Media),
-        Wifi
-        | Connect(_)
-        | ConnectNew(_)
-        | Disconnect
-        | AutoConnect(_)
-        | Forget(_)
-        | Scan(Module::Network)
-        | Cancel(Module::Network) => Some(Provider::Network),
-        Bluetooth
-        | Pair(_)
-        | ToggleDevice(_)
-        | Trust(_)
-        | Remove(_)
-        | Scan(Module::Bluetooth)
-        | Cancel(Module::Bluetooth) => Some(Provider::Bluetooth),
-        _ => None,
-    }
-}
-
 impl Native {
     pub fn new(ping: Ping, force_read_only: bool) -> Self {
         let state = State::unobserved(force_read_only);
@@ -274,13 +236,6 @@ impl Native {
             preview_until: None,
             next_level: Instant::now(),
         }
-    }
-
-    fn system(&self) -> &System {
-        self.state.system.as_deref().unwrap()
-    }
-    fn system_mut(&mut self) -> &mut System {
-        self.state.system.as_deref_mut().unwrap()
     }
 
     fn reset(&mut self, kind: Provider, status: Status, epoch: u64) {
@@ -310,7 +265,7 @@ impl Native {
         }
         self.scope_dirty = false;
         let config = &demand.services;
-        let sys = self.system_mut();
+        let sys = &mut self.state;
         sys.read_only = config.read_only;
         sys.external_agents = config.external_agents && !config.read_only;
         let allowed = demand.approval.filter(|kind| {
@@ -360,7 +315,7 @@ impl Native {
                 },
                 read_only: config.read_only,
                 volume_limit: config.volume_limit,
-                external_agents: self.system().external_agents,
+                external_agents: self.state.external_agents,
                 native_agent: allowed == Some(kind),
                 resume: self.resume,
             };
@@ -390,77 +345,29 @@ impl Native {
     }
 
     fn clear_preview(&mut self) {
-        self.system_mut().preview = None;
+        self.state.preview = None;
         self.preview_until = None;
         self.queued = None;
     }
 
     fn apply(&mut self, kind: Provider, update: Update) {
         let health = update.health;
-        let previous = self.system().health(kind);
-        self.system_mut().health[kind as usize] = health;
+        let previous = self.state.health(kind);
+        self.state.health[kind as usize] = health;
         let s = &mut self.state;
-        let sys = s.system.as_mut().unwrap();
         match update.data {
-            Snapshot::Profiles(data) => sys.profiles = data,
-            Snapshot::Battery(data) => {
-                s.battery = data.percent;
-                s.charging = data.state == Charge::Charging;
-                sys.battery = data;
-            }
-            Snapshot::Backlight(data) => {
-                s.brightness = data.percent().unwrap_or_default();
-                sys.backlight = data;
-            }
-            Snapshot::Audio(data) => {
-                s.volume = data.volume;
-                s.muted = data.muted;
-                s.mic_on = data.mic_on;
-                s.outputs = data.outputs;
-                s.output = data.output.unwrap_or(usize::MAX);
-                s.apps = data.apps;
-                sys.mic_volume = data.mic_volume;
-                sys.inputs = data.inputs;
-                sys.input = data.input;
-            }
-            Snapshot::Network(data) => {
-                s.wifi_on = data.wifi_on;
-                s.networks = data.networks;
-                s.connected = data.connected;
-                sys.wifi_available = data.wifi_available;
-                sys.online = data.online;
-                sys.wired = data.wired;
-                sys.vpn = data.vpn;
-                sys.connecting = data.connecting;
-                sys.network_details = data.network_details;
-            }
-            Snapshot::Bluetooth(data) => {
-                sys.bluetooth_details = data.details;
-                s.bluetooth_on = data.bluetooth_on;
-                s.devices = data.devices;
-            }
-            Snapshot::Tray(data) => sys.tray = data,
-            Snapshot::Notifications(data) => {
-                s.quiet = data.quiet;
-                s.notifications = data
-                    .items
-                    .iter()
-                    .map(|n| Notification {
-                        app: n.app.clone(),
-                        message: if n.summary.is_empty() {
-                            n.body.clone()
-                        } else {
-                            n.summary.clone()
-                        },
-                        time: n.time.clone(),
-                    })
-                    .collect();
-                sys.notices = data;
-            }
-            Snapshot::Session(data) => sys.session = data,
+            Snapshot::Profiles(data) => s.profiles = data,
+            Snapshot::Battery(data) => s.battery = data,
+            Snapshot::Backlight(data) => s.backlight = data,
+            Snapshot::Audio(data) => s.audio = data,
+            Snapshot::Network(data) => s.wifi = data,
+            Snapshot::Bluetooth(data) => s.bluetooth = data,
+            Snapshot::Tray(data) => s.tray = data,
+            Snapshot::Notifications(data) => s.notices = data,
+            Snapshot::Session(data) => s.session = data,
             Snapshot::Media(mut data) => {
-                if data.art != sys.media.art || health.revision != previous.revision {
-                    sys.artwork = None;
+                if data.art != s.media.art || health.revision != previous.revision {
+                    s.artwork = None;
                     self.cover = revision();
                     if let Some(driver) = &self.driver {
                         driver
@@ -472,17 +379,16 @@ impl Native {
                 if let Some(track) = &mut data.track {
                     track.position = current;
                 }
-                s.track.clone_from(&data.track);
-                sys.media = data;
+                s.media = data;
             }
         }
-        if let Some((slider, value)) = sys.preview
+        if let Some((slider, value)) = s.preview
             && provider(Command::Set(slider, value)) == Some(kind)
         {
             let actual = match slider {
-                Slider::Brightness => Some(s.brightness),
-                Slider::Volume => Some(s.volume),
-                Slider::App(i) => s.apps.get(i).map(|app| app.1),
+                Slider::Brightness => s.backlight.percent(),
+                Slider::Volume => Some(s.audio.volume),
+                Slider::App(i) => s.audio.apps.get(i).map(|app| app.1),
             };
             if previous.revision != health.revision
                 || health.feedback.failed()
@@ -496,7 +402,7 @@ impl Native {
     }
 
     fn dispatch(&self, kind: Provider, req: Request) -> std::result::Result<(), &'static str> {
-        if self.system().health(kind).revision != req.revision {
+        if self.state.health(kind).revision != req.revision {
             return Err("设备已变化");
         }
         self.driver.as_ref().ok_or("服务不可用")?.endpoints[kind as usize]
@@ -555,9 +461,9 @@ impl Backend for Native {
         }
         if let Some((token, pixels)) = art
             && token == self.cover
-            && self.system().media.art.is_some()
+            && self.state.media.art.is_some()
         {
-            self.system_mut().artwork = Some(pixels);
+            self.state.artwork = Some(pixels);
             changed = true;
         }
         changed
@@ -574,11 +480,11 @@ impl Backend for Native {
             return Ok(None);
         };
         let kind = key.provider();
-        let health = self.system().health(kind);
+        let health = self.state.health(kind);
         // A hardware key never supersedes an outstanding drag or transport action.
         if health.feedback.busy()
             || self
-                .system()
+                .state
                 .preview
                 .is_some_and(|(s, _)| provider(Command::Set(s, 0)) == Some(kind))
         {
@@ -604,7 +510,7 @@ impl Backend for Native {
 
     fn send(&mut self, mut command: Command) -> std::result::Result<(), &'static str> {
         let kind = provider(command).ok_or("未接入此操作")?;
-        let health = self.system().health(kind);
+        let health = self.state.health(kind);
         if self.state.read_only() && command != Command::CyclePlayer {
             return Err("只读模式");
         }
@@ -613,19 +519,19 @@ impl Backend for Native {
         }
         if command == Command::Disconnect
             && (self.state.network().is_none()
-                || !self.system().network_details.can_disconnect
+                || !self.state.wifi.network_details.can_disconnect
                 || health.feedback.busy())
         {
             return Err("当前连接已变化");
         }
         if let Command::Session(action) = command
-            && (!self.system().session.supports(action) || health.feedback.busy())
+            && (!self.state.session.supports(action) || health.feedback.busy())
         {
             return Err("当前会话无法执行此操作");
         }
         if matches!(command, Command::Pair(_) | Command::ConnectNew(_))
-            && !self.system().external_agents
-            && self.system().agent != Some(kind)
+            && !self.state.external_agents
+            && self.state.agent != Some(kind)
         {
             return Err("未启用认证代理");
         }
@@ -634,7 +540,7 @@ impl Backend for Native {
             if self.state.level(slider).is_none() {
                 return Err("没有设备");
             }
-            if slider == Slider::Brightness && !self.system().backlight.writable {
+            if slider == Slider::Brightness && !self.state.backlight.writable {
                 return Err("亮度控制服务不可用");
             }
             let level = match slider {
@@ -643,7 +549,7 @@ impl Backend for Native {
             };
             command = Command::Set(slider, level);
             if self
-                .system()
+                .state
                 .preview
                 .is_some_and(|(active, _)| active != slider)
             {
@@ -658,7 +564,7 @@ impl Backend for Native {
                     revision: health.revision,
                 },
             ));
-            self.system_mut().preview = Some((slider, level));
+            self.state.preview = Some((slider, level));
             self.preview_until = Some(now + Duration::from_secs(4));
             if now >= self.next_level {
                 self.flush(now)?;
@@ -678,7 +584,7 @@ impl Backend for Native {
             command,
             Command::Pair(_) | Command::ConnectNew(_) | Command::Session(_)
         ) {
-            self.system_mut().health[kind as usize].feedback = Feedback::Applying;
+            self.state.health[kind as usize].feedback = Feedback::Applying;
         }
         Ok(())
     }
@@ -699,8 +605,8 @@ impl Backend for Native {
     }
 
     fn advance(&mut self, _: u32) {
-        let current = self.system().media.position(Instant::now());
-        if let Some(track) = self.state.track.as_mut() {
+        let current = self.state.media.position(Instant::now());
+        if let Some(track) = self.state.media.track.as_mut() {
             track.position = current;
         }
     }
@@ -710,9 +616,9 @@ impl Backend for Native {
     }
     fn revoke_approval(&mut self) {
         // Even an immediate reopen in the same dispatch cycle ends authorization.
-        if self.system().agent.is_some() {
+        if self.state.agent.is_some() {
             self.prompts.scope(None, &mut self.form);
-            self.system_mut().agent = None;
+            self.state.agent = None;
             self.scope_dirty = true;
         }
     }
@@ -727,11 +633,10 @@ impl Backend for Native {
 
     fn diagnostics(&self) -> Value {
         let s = &self.state;
-        let sys = self.system();
         let subscriptions = self.demand.modules.iter().flatten().count();
         let counts = self.driver.as_ref().map(|d| &*d.counts);
         let mut result = json!({
-            "mode":if sys.read_only { "readOnly" } else { "native" },
+            "mode":if s.read_only { "readOnly" } else { "native" },
             "subscriptions":subscriptions,
             "approval":self.form.is_some(),
             "matches":counts.map_or(0, |c| c.matches.load(Ordering::Relaxed)),
@@ -739,98 +644,7 @@ impl Backend for Native {
             "calls":counts.map_or(0, |c| c.calls.load(Ordering::Relaxed)),
             "reconnects":counts.map_or(0, |c| c.reconnects.load(Ordering::Relaxed)),
         });
-        // Explicit whitelist. Diagnostics must never serialize a snapshot, a
-        // target, untrusted text or a raw service error.
-        for kind in Provider::ALL {
-            let (key, mut fields) = match kind {
-                Provider::Profiles => (
-                    "power-profiles",
-                    json!({
-                        "count":sys.profiles.modes.len(), "active":sys.profiles.active.map(PowerMode::id),
-                        "degraded":sys.profiles.degraded,
-                    }),
-                ),
-                Provider::Battery => (
-                    "battery",
-                    json!({
-                        "count":sys.battery.count, "percent":s.battery, "charging":s.charging,
-                        "ac":sys.battery.ac, "health":sys.battery.health, "seconds":sys.battery.seconds,
-                    }),
-                ),
-                Provider::Backlight => (
-                    "brightness",
-                    json!({
-                        "percent":sys.backlight.percent(), "current":sys.backlight.current,
-                        "maximum":sys.backlight.maximum,"actual":sys.backlight.actual,
-                        "writable":sys.backlight.writable && !sys.read_only,
-                    }),
-                ),
-                Provider::Audio => (
-                    "audio",
-                    json!({
-                        "outputs":s.outputs.len(), "inputs":sys.inputs.len(), "apps":s.apps.len(),
-                        "volume":s.has_output().then_some(s.volume), "muted":s.has_output().then_some(s.muted),
-                        "micOn":s.has_input().then_some(s.mic_on), "micVolume":s.has_input().then_some(sys.mic_volume),
-                    }),
-                ),
-                Provider::Network => (
-                    "network",
-                    json!({
-                        "count":s.networks.len(), "powered":s.wifi_on, "available":sys.wifi_available,
-                        "connected":s.network().is_some(), "online":sys.online, "wired":sys.wired,
-                        "canDisconnect":sys.network_details.can_disconnect && !sys.read_only,
-                        "unavailableRows":sys.network_details.unavailable.len(),
-                        "vpn":sys.vpn, "saved":s.networks.iter().filter(|n| n.saved).count(),
-                        "addresses":sys.network_details.addresses.len(),"gateways":sys.network_details.gateways.len(),
-                        "dns":sys.network_details.dns.len(),"editable":sys.network_details.editable.len(),
-                        "removable":sys.network_details.removable.len(),
-                        "autoConnect":s.networks.iter().filter(|n|n.saved && n.auto_connect).count(),
-                    }),
-                ),
-                Provider::Bluetooth => (
-                    "bluetooth",
-                    json!({
-                        "count":s.devices.len(), "powered":s.bluetooth_on,
-                        "connected":s.devices.iter().any(|d| d.connected),
-                        "paired":s.devices.iter().filter(|d| d.paired).count(),
-                    }),
-                ),
-                Provider::Tray => (
-                    "tray",
-                    json!({"count":sys.tray.items.len(), "menu":sys.tray.menu.is_some(),
-                        "entries":sys.tray.entries.len(), "canBack":sys.tray.can_back,
-                        "icons":sys.tray.items.iter().filter(|item|item.icon.is_some()).count(),
-                        "attention":sys.tray.items.iter().filter(|item|item.attention).count(),
-                    }),
-                ),
-                Provider::Notifications => (
-                    "notifications",
-                    json!({
-                        "count":sys.notices.items.len(),"quiet":sys.notices.quiet,
-                        "active":sys.notices.items.iter().filter(|n|n.active).count(),
-                        "popup":sys.notices.popup.is_some(),
-                    }),
-                ),
-                Provider::Session => (
-                    "session",
-                    json!({
-                        "active":sys.session.active,"suspend":sys.session.suspend,
-                        "hibernate":sys.session.hibernate,"reboot":sys.session.reboot,"shutdown":sys.session.shutdown,
-                    }),
-                ),
-                Provider::Media => (
-                    "media",
-                    json!({
-                        "count":sys.media.players, "hasTrack":s.track.is_some(), "canSeek":sys.media.can_seek,
-                        "hasArt":sys.artwork.is_some(), "playing":s.track.as_ref().is_some_and(|t| t.playing),
-                    }),
-                ),
-            };
-            let health = sys.health(kind);
-            fields["status"] = json!(health.status);
-            fields["feedback"] = json!(health.feedback);
-            result[key] = fields;
-        }
+        self.state.describe(&mut result);
         result
     }
 }

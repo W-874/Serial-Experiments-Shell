@@ -24,10 +24,9 @@ use chrono::NaiveDate;
 pub enum Page {
     Main(Module),
     Network(usize),
+    BatteryInfo,
     Disconnect(usize, u64),
-    Credentials(usize),
     Device(usize),
-    Pair(usize),
     Confirm(SessionAction),
     SessionRequest(SessionAction),
     RadioPower(Module),
@@ -36,7 +35,6 @@ pub enum Page {
     Message(String),
     Share(String),
     Notice(usize),
-    BatteryInfo,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,7 +57,6 @@ pub enum Action {
     ClipPrivacy,
     Approval(u64, bool),
     Wifi(usize),
-    Submit(usize),
     Scan(Module),
     Adjust(Slider),
     Seek,
@@ -91,7 +88,6 @@ pub enum Key {
     TogglePrivacy,
     ClearHistory,
     Backspace,
-    Character(usize),
     Delete,
 }
 #[derive(Clone, Debug)]
@@ -172,10 +168,7 @@ pub struct Panel {
     pub month: NaiveDate,
     pub notification_offset: usize,
     history: Vec<Location>,
-    // Simulated input keeps a count only, never the credential itself.
-    typed: usize,
     error: Option<&'static str>,
-    scan: Option<std::time::Instant>,
 }
 impl Panel {
     fn section(&self) -> Module {
@@ -197,9 +190,7 @@ impl Panel {
         self.reset_transient();
     }
     fn reset_transient(&mut self) {
-        self.typed = 0;
         self.error = None;
-        self.scan = None;
     }
     fn pop(&mut self) -> bool {
         self.reset_transient();

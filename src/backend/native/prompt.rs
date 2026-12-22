@@ -1,7 +1,7 @@
 //! Only this short-lived form and its one-shot reply own typed data. The
 //! ordinary snapshot, command queue, hot-reload state and diagnostics never do.
 use super::{
-    Bus, Feedback, Provider, Result, Signals, agent,
+    Approval, Bus, Feedback, Provider, Result, Signals, agent,
     bus::{LOGIN, LOGIN_PATH, PROPS},
     revision,
 };
@@ -30,19 +30,6 @@ pub(super) enum Answer {
     Rejected,
     Approved,
     Text(Zeroizing<String>),
-}
-
-/// No Clone, Debug or Serialize. Even the editable view only reports a mask.
-/// Pairing numbers are received for the sole purpose of showing them locally.
-pub struct Approval<'a> {
-    pub token: u64,
-    pub provider: Provider,
-    pub target: &'a str,
-    pub title: &'static str,
-    pub detail: Zeroizing<String>,
-    pub editable: bool,
-    pub display_only: bool,
-    pub invalid: bool,
 }
 
 pub(super) struct Form {

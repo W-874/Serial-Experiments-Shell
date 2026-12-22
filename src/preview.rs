@@ -66,20 +66,29 @@ fn nearby_preview(cfg: &mut Config) -> Result<(), String> {
 }
 
 pub fn sample(name: &str, mut cfg: Config) -> Result<(Shell, Option<Module>), String> {
+    // Offline fixtures opt into the optional panels they demonstrate.
+    // An explicit user choice always wins, even when rendering a fixture.
+    cfg.modules.entry(Notifications).or_insert(true);
+    cfg.modules.entry(PowerProfiles).or_insert(true);
     let mut mock = Mock::default();
     let mut date = time();
     let panel = match name {
         "bar" => None,
         "no-media" => {
-            mock.0.track = None;
+            mock.0.media.track = None;
             Some(Clock)
         }
         "no-notifications" => {
-            mock.0.notifications.clear();
+            mock.0.notices.items.clear();
             Some(Clock)
         }
         "no-battery" => {
-            mock.0.battery = None;
+            mock.0.battery = Default::default();
+            mock.report(
+                crate::backend::Provider::Battery,
+                crate::backend::Status::Unsupported,
+                crate::backend::Feedback::Idle,
+            );
             None
         }
         "six-weeks" => {
@@ -90,19 +99,20 @@ pub fn sample(name: &str, mut cfg: Config) -> Result<(Shell, Option<Module>), St
             Some(Clock)
         }
         "network-off" => {
-            mock.0.wifi_on = false;
-            mock.0.connected = None;
+            mock.0.wifi.wifi_on = false;
+            mock.0.wifi.connected = None;
+            mock.0.wifi.online = false;
             Some(Network)
         }
         "bluetooth-off" => {
-            mock.0.bluetooth_on = false;
-            for d in &mut mock.0.devices {
+            mock.0.bluetooth.bluetooth_on = false;
+            for d in &mut mock.0.bluetooth.devices {
                 d.connected = false;
             }
             Some(Bluetooth)
         }
         "long-ssid" => {
-            mock.0.networks[0].name = "串行实验 · serial port 874 · 很长的家庭网络名称".into();
+            mock.0.wifi.networks[0].name = "串行实验 · serial port 874 · 很长的家庭网络名称".into();
             Some(Network)
         }
         "collected" => {

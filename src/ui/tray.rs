@@ -2,7 +2,7 @@
 //! that did not fit on this output needs an application list.
 use super::{Action, Key, Page, Shell, View};
 use crate::{
-    backend::{Command, Provider, Status, System, TrayItem},
+    backend::{Command, Provider, State, Status, TrayItem},
     config::Module::Tray,
     layout::{Layout, Rect},
     render::{Align, Icon},
@@ -27,9 +27,10 @@ impl Shell {
     pub(crate) fn tray_item(&mut self, output: &str, token: u64, context: bool) {
         let Some(item) = self
             .state()
-            .system
-            .as_ref()
-            .and_then(|s| s.tray.items.iter().find(|item| item.token == token))
+            .tray
+            .items
+            .iter()
+            .find(|item| item.token == token)
         else {
             return;
         };
@@ -92,13 +93,13 @@ impl Shell {
         let Some(pick) = self.tray_pick else {
             return false;
         };
-        if self.state().system.as_ref().is_some_and(|s| {
-            s.tray.can_back
-                && s.tray
-                    .menu
-                    .and_then(|i| s.tray.items.get(i))
-                    .is_some_and(|it| it.token == pick.token)
-        }) {
+        let s = self.state();
+        if s.tray.can_back
+            && s.tray
+                .menu
+                .and_then(|i| s.tray.items.get(i))
+                .is_some_and(|it| it.token == pick.token)
+        {
             self.command(Command::TrayBack);
             self.reset_tray_focus();
         } else if pick.folded {
@@ -123,9 +124,7 @@ impl Shell {
             }
             return true;
         }
-        let Some(sys) = self.state().system.as_ref() else {
-            return false;
-        };
+        let sys = self.state();
         if sys.tray.items.len() > layout.tray_visible {
             return self.open(output, Tray, false);
         }
@@ -149,9 +148,7 @@ impl Shell {
         let Some(output) = self.panel.as_ref().map(|p| p.output.clone()) else {
             return false;
         };
-        let Some(sys) = self.state().system.as_ref() else {
-            return false;
-        };
+        let sys = self.state();
         let menus = sys
             .tray
             .items
@@ -194,9 +191,7 @@ impl Shell {
         {
             return;
         }
-        let Some(sys) = self.state().system.as_ref() else {
-            return;
-        };
+        let sys = self.state();
         let data = &sys.tray;
         let Some(mut pick) = self.tray_pick else {
             if data.items.len() <= layout.tray_visible {
@@ -220,7 +215,7 @@ impl Shell {
     }
 
     pub(crate) fn tray_anchor(&self, layout: &Layout) -> Option<Rect> {
-        let data = &self.state().system.as_ref()?.tray;
+        let data = &self.state().tray;
         let index = self
             .tray_pick
             .and_then(|pick| data.items.iter().position(|it| it.token == pick.token))
@@ -268,7 +263,7 @@ impl View<'_> {
         }
     }
 
-    pub(super) fn tray_bar(&mut self, sys: &System, layout: &Layout, selected: Option<Rect>) {
+    pub(super) fn tray_bar(&mut self, sys: &State, layout: &Layout, selected: Option<Rect>) {
         let items = &sys.tray.items;
         for (i, item) in items.iter().take(layout.tray_visible).enumerate() {
             let Some(cell) = layout.tray_cell(i) else {
@@ -303,7 +298,7 @@ impl View<'_> {
         }
     }
 
-    pub(super) fn tray(&mut self, sys: &System, shell: &Shell, layout: &Layout) -> i32 {
+    pub(super) fn tray(&mut self, sys: &State, shell: &Shell, layout: &Layout) -> i32 {
         let data = &sys.tray;
         let feedback = sys.health(Provider::Tray).feedback;
         let w = self.w();

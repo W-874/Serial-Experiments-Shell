@@ -40,8 +40,7 @@ fn frame(shell: &Shell, width: i32) -> Frame {
 
 fn status(status: Status) -> State {
     let mut s = State::unobserved(false);
-    let sys = s.system.as_mut().unwrap();
-    sys.health.fill(Health {
+    s.health.fill(Health {
         status,
         revision: 17,
         feedback: Feedback::Idle,
@@ -51,30 +50,29 @@ fn status(status: Status) -> State {
 
 fn observed() -> State {
     let mut s = status(Status::Ready);
-    let sys = s.system.as_mut().unwrap();
     let label = "长名称 · 音響試験 🎧 Mixed".repeat(8);
-    s.volume = 51;
-    s.outputs = vec![label.clone(), "Line out".into()];
-    s.output = 0;
-    s.mic_on = true;
-    sys.inputs = vec!["USB".into()];
-    sys.input = Some(0);
-    s.apps = vec![(label.clone(), 47)];
-    s.brightness = 81;
-    sys.backlight.writable = true;
-    s.battery = Some(87);
-    sys.battery.percent = s.battery;
-    s.wifi_on = true;
-    sys.wifi_available = true;
-    s.networks = vec![Network {
+    s.audio.volume = 51;
+    s.audio.outputs = vec![label.clone(), "Line out".into()];
+    s.audio.output = Some(0);
+    s.audio.mic_on = true;
+    s.audio.inputs = vec!["USB".into()];
+    s.audio.input = Some(0);
+    s.audio.apps = vec![(label.clone(), 47)];
+    s.backlight.current = 81;
+    s.backlight.maximum = 100;
+    s.backlight.writable = true;
+    s.battery.percent = Some(87);
+    s.wifi.wifi_on = true;
+    s.wifi.wifi_available = true;
+    s.wifi.networks = vec![Network {
         name: label.clone(),
         signal: 65,
         saved: true,
         secured: true,
         auto_connect: false,
     }];
-    s.bluetooth_on = true;
-    s.devices = vec![Device {
+    s.bluetooth.bluetooth_on = true;
+    s.bluetooth.devices = vec![Device {
         name: label.clone(),
         kind: DeviceKind::Headphones,
         battery: Some(73),
@@ -82,20 +80,19 @@ fn observed() -> State {
         trusted: false,
         connected: true,
     }];
-    s.track = Some(Track {
+    s.media.track = Some(Track {
         name: label.clone(),
         artist: label,
         duration: 200,
         position: 30,
         playing: true,
     });
-    sys.media.track.clone_from(&s.track);
-    sys.media.anchor = Some(Instant::now());
-    sys.media.rate_milli = 1000;
-    sys.media.players = 2;
-    sys.media.can_next = true;
-    sys.media.can_toggle = true;
-    sys.media.can_seek = true;
+    s.media.anchor = Some(Instant::now());
+    s.media.rate_milli = 1000;
+    s.media.players = 2;
+    s.media.can_next = true;
+    s.media.can_toggle = true;
+    s.media.can_seek = true;
     s
 }
 
@@ -112,7 +109,7 @@ fn unknown_data_produces_no_levels_or_destructive_targets() {
         assert!(!s.is_mock() && !s.has_output() && !s.has_input());
         assert_eq!(s.level(Slider::Volume), None);
         assert_eq!(s.level(Slider::Brightness), None);
-        assert!(s.battery.is_none() && s.track.is_none() && s.network().is_none());
+        assert!(s.battery.percent.is_none() && s.media.track.is_none() && s.network().is_none());
         for module in [
             Module::Network,
             Module::Bluetooth,
@@ -120,7 +117,20 @@ fn unknown_data_produces_no_levels_or_destructive_targets() {
             Module::Battery,
             Module::Brightness,
         ] {
-            let (shell, _) = open(s.clone(), module);
+            // Permanent absence hides the battery entry. A panel opened
+            // while discovery was still loading must also degrade safely.
+            let shell = if module == Module::Battery && value == Status::Unsupported {
+                let mut shell = Shell::new(
+                    Config::default(),
+                    Recorder(s.clone(), Log::default()),
+                    preview::time(),
+                );
+                assert!(!shell.open(SCREEN, module, false));
+                shell.panel = open(status(Status::Loading), module).0.panel;
+                shell
+            } else {
+                open(s.clone(), module).0
+            };
             let f = frame(&shell, 1366);
             assert!(f.targets.is_empty());
             let text = format!("{:?}", f.scene);
@@ -169,11 +179,10 @@ fn native_panels_preserve_unique_targets_and_bounds_with_long_labels() {
 #[test]
 fn read_only_removes_all_hardware_writes_and_does_not_install_mock_notifications() {
     let mut s = observed();
-    let sys = s.system.as_mut().unwrap();
-    sys.read_only = true;
-    sys.media.can_next = false;
-    sys.media.can_toggle = false;
-    sys.media.can_seek = false;
+    s.read_only = true;
+    s.media.can_next = false;
+    s.media.can_toggle = false;
+    s.media.can_seek = false;
     for m in [
         Module::Clock,
         Module::Network,
@@ -258,7 +267,7 @@ fn radio_power_keyboard_confirmation_is_explicit_and_escape_is_inert() {
 #[test]
 fn unknown_media_position_does_not_start_a_timer_and_capabilities_gate_buttons() {
     let mut s = observed();
-    s.system.as_mut().unwrap().media.anchor = None;
+    s.media.anchor = None;
     let (shell, _) = open(s, Module::Clock);
     assert!(!shell.playing());
     let f = frame(&shell, 1366);
@@ -274,12 +283,7 @@ fn unknown_media_position_does_not_start_a_timer_and_capabilities_gate_buttons()
 #[test]
 fn ambiguous_wifi_never_offers_or_accepts_a_connect_action() {
     let mut s = observed();
-    s.system
-        .as_mut()
-        .unwrap()
-        .network_details
-        .unavailable
-        .push(0);
+    s.wifi.network_details.unavailable.push(0);
     let (mut shell, log) = open(s, Module::Network);
     let now = Instant::now();
     shell.activate(SCREEN, Action::Wifi(0), None, now);
@@ -294,8 +298,8 @@ fn ambiguous_wifi_never_offers_or_accepts_a_connect_action() {
 #[test]
 fn disconnect_requires_confirmed_current_wifi_revision_and_origin() {
     let mut s = observed();
-    s.connected = Some(0);
-    s.system.as_mut().unwrap().network_details.can_disconnect = true;
+    s.wifi.connected = Some(0);
+    s.wifi.network_details.can_disconnect = true;
     let (mut shell, log) = open(s, Module::Network);
     let now = Instant::now();
     let confirm = Action::ConfirmDevice(Command::Disconnect, 17);
@@ -320,4 +324,75 @@ fn disconnect_requires_confirmed_current_wifi_revision_and_origin() {
         shell.panel.unwrap().location.page,
         Page::Main(Module::Network)
     );
+}
+
+#[test]
+fn mock_and_native_observations_share_pixels_and_actions() {
+    use ses::backend::{Mock, Provider, Source};
+    let mut cfg = Config::default();
+    cfg.modules.insert(Module::PowerProfiles, true);
+    cfg.modules.insert(Module::Notifications, true);
+    let mut mock = Mock::default();
+    // A different transport, with exactly the same observed facts.
+    mock.0.media.stepped = false;
+    let mut observations = mock.0.clone();
+    observations.source = Source::Native;
+    let mut simulated = Shell::new(cfg.clone(), mock, preview::time());
+    let mut observed = Shell::new(cfg, Recorder(observations, Log::default()), preview::time());
+    for module in [
+        Module::Audio,
+        Module::Mic,
+        Module::Battery,
+        Module::PowerProfiles,
+        Module::Network,
+        Module::Bluetooth,
+        Module::Brightness,
+        Module::Clock,
+        Module::Notifications,
+        Module::Controls,
+        Module::Power,
+    ] {
+        assert!(simulated.open(SCREEN, module, false));
+        assert!(observed.open(SCREEN, module, false));
+        for w in [320, 720, 1366] {
+            let a = frame(&simulated, w);
+            let b = frame(&observed, w);
+            assert_eq!(a.scene, b.scene, "{module:?}");
+            assert_eq!(a.targets.len(), b.targets.len());
+            for (x, y) in a.targets.iter().zip(&b.targets) {
+                assert_eq!(
+                    (&x.action, x.rect, x.track, &x.name),
+                    (&y.action, y.rect, y.track, &y.name)
+                );
+            }
+        }
+    }
+    assert_eq!(
+        observed.state().health(Provider::Audio),
+        simulated.state().health(Provider::Audio)
+    );
+}
+
+#[test]
+fn synthetic_failures_use_the_same_unavailable_view_without_actionable_rows() {
+    use ses::backend::{Mock, Provider};
+    for (status, feedback) in [
+        (Status::Loading, Feedback::Idle),
+        (Status::Unavailable, Feedback::Idle),
+        (Status::Error, Feedback::Denied),
+        (Status::Error, Feedback::Failed),
+        (Status::Unsupported, Feedback::Idle),
+    ] {
+        let mut mock = Mock::default();
+        mock.report(Provider::Network, status, feedback);
+        assert!(mock.state().network().is_none());
+        assert!(mock.send(Command::Disconnect).is_err());
+        let label = mock.state().health(Provider::Network).label();
+        let (s, _) = open(mock.0, Module::Network);
+        let view = frame(&s, 1366);
+        assert!(view.targets.is_empty());
+        let scene = format!("{:?}", view.scene);
+        assert!(scene.contains(label));
+        assert!(!scene.contains("serial port"));
+    }
 }

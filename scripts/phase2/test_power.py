@@ -136,6 +136,7 @@ async def test_battery(s, service, login, shots):
     await asyncio.to_thread(bar_color, s, accent)
     service.change(DISPLAY, DEVICE, WarningLevel=V("u", 1))
     await open_panel(s, "battery")
+    await asyncio.to_thread(s.key, "Home", "Return")
     service.insert(EXTRA, cell(12., 12.))
     await expect(s, "battery", count=2, health=46)
     service.change(LINE, DEVICE, Online=V("b", False))

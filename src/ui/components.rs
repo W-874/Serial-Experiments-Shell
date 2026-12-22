@@ -238,8 +238,7 @@ impl View<'_> {
         };
         let enabled = !s.read_only()
             && s.level(slider).is_some()
-            && (slider != Slider::Brightness
-                || s.system.as_ref().is_none_or(|sys| sys.backlight.writable));
+            && (slider != Slider::Brightness || s.backlight.writable);
         let focused = enabled
             && self.target(
                 Rect::new(0, y - 20, w, 41),
@@ -249,7 +248,7 @@ impl View<'_> {
         let accent = self.color(focused, t.accent);
         let fg = self.color(focused, t.foreground);
         let dim = self.color(focused, t.secondary);
-        let muted = slider == Slider::Volume && s.muted;
+        let muted = slider == Slider::Volume && s.audio.muted;
         let (x, max_segments, number_color, size) = match leading {
             Leading::Icon(icon) => {
                 self.frame

@@ -45,10 +45,7 @@ fn audio(level: u8) -> AudioSnapshot {
 #[test]
 fn only_current_demand_can_publish_and_disabled_data_is_retired() {
     let (mut native, _) = isolated(Provider::Audio, false);
-    assert_eq!(
-        native.system().health(Provider::Audio).status,
-        Status::Loading
-    );
+    assert_eq!(native.state.health(Provider::Audio).status, Status::Loading);
     assert_eq!(native.state().level(Slider::Volume), None);
     let old = publisher(&native);
     let mut new = native.demand.clone();
@@ -67,9 +64,9 @@ fn only_current_demand_can_publish_and_disabled_data_is_retired() {
     assert!(native.driver.is_none());
     current.publish(2, Status::Ready, audio(40), Feedback::Idle);
     assert!(!native.drain());
-    assert!(native.state.outputs.is_empty());
+    assert!(native.state.audio.outputs.is_empty());
     assert_eq!(
-        native.system().health(Provider::Audio).status,
+        native.state.health(Provider::Audio).status,
         Status::Disabled
     );
     assert_eq!(native.diagnostics()["subscriptions"], 0);
@@ -115,8 +112,8 @@ fn read_only_override_and_agent_gates_precede_queueing() {
     demand.services.read_only = false;
     demand.services.external_agents = true;
     native.demand(demand);
-    native.system_mut().health[Provider::Network as usize].status = Status::Ready;
-    assert!(native.state.read_only() && !native.system().external_agents);
+    native.state.health[Provider::Network as usize].status = Status::Ready;
+    assert!(native.state.read_only() && !native.state.external_agents);
     for cmd in [
         Command::Wifi,
         Command::Scan(Module::Network),
@@ -127,7 +124,7 @@ fn read_only_override_and_agent_gates_precede_queueing() {
     }
     assert!(requests.try_recv().is_err());
     let (mut native, mut requests) = isolated(Provider::Network, false);
-    native.system_mut().health[Provider::Network as usize].status = Status::Ready;
+    native.state.health[Provider::Network as usize].status = Status::Ready;
     assert!(native.send(Command::ConnectNew(0)).is_err());
     assert!(native.send(Command::Disconnect).is_err());
     assert!(requests.try_recv().is_err());
@@ -180,13 +177,13 @@ fn stale_art_cannot_overwrite_current_owner_or_survive_close() {
     let pixels = Artwork(Arc::new(tiny_skia::Pixmap::new(1, 1).unwrap()));
     native.inbox.lock().artwork = Some((id, pixels.clone()));
     assert!(!native.drain());
-    assert!(native.system().artwork.is_none());
+    assert!(native.state.artwork.is_none());
     native.inbox.lock().artwork = Some((native.cover, pixels));
     assert!(native.drain());
-    assert!(native.system().artwork.is_some());
+    assert!(native.state.artwork.is_some());
     assert!(!native.diagnostics().to_string().contains("private-marker"));
     native.demand(Demand::default());
-    assert!(native.system().artwork.is_none());
+    assert!(native.state.artwork.is_none());
 }
 
 #[test]
@@ -209,7 +206,7 @@ fn shortcut_acknowledgement_survives_newer_device_data_but_not_reconfiguration()
     );
     source.publish(42, Status::Ready, audio(23), Feedback::Idle);
     native.drain();
-    assert_eq!(native.state().volume, 23);
+    assert_eq!(native.state().audio.volume, 23);
     assert_eq!(native.result(Provider::Audio, id), Some(Feedback::Success));
     assert_eq!(native.result(Provider::Media, id), None);
     assert_eq!(native.result(Provider::Audio, id + 1), None);

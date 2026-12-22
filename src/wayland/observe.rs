@@ -47,45 +47,26 @@ fn reject(stream: &UnixStream, id: u64, reason: &str) -> bool {
     send(stream, id, json!({"ok":false,"error":reason}));
     false
 }
-fn allowed(shell: &Shell, kind: Module) -> bool {
-    shell.cfg.enabled(kind)
-        && match kind {
-            Module::Notifications | Module::Tray => shell.available(kind),
-            _ => true,
+fn restriction(shell: &Shell, kind: Module) -> Option<&'static str> {
+    if !shell.cfg.enabled(kind) {
+        return Some("disabled");
+    }
+    if matches!(kind, Module::Notifications | Module::Tray) {
+        if shell.state().read_only() {
+            return Some("read-only");
         }
+        if !shell.available(kind) {
+            return Some("unsupported");
+        }
+    }
+    None
 }
 
 // Use only the same redacted, scalar data exported by the service diagnostics.
 // No names, image data, commands, paths, auth requests or raw backend errors.
 fn snapshot(shell: &Shell, kind: Module, topic: &str) -> Value {
     use Module::*;
-    let state = shell.state();
-    let mut result = if state.is_mock() {
-        let mut fields = match kind {
-            Audio => {
-                json!({"volume":state.volume, "muted":state.muted, "outputs":state.outputs.len(),"apps":state.apps.len()})
-            }
-            Mic => json!({"micOn":state.mic_on}),
-            Brightness => json!({"percent":state.brightness}),
-            Battery => json!({"percent":state.battery,"charging":state.charging}),
-            Network => {
-                json!({"powered":state.wifi_on,"connected":state.network().is_some(),"count":state.networks.len()})
-            }
-            Bluetooth => {
-                json!({"powered":state.bluetooth_on,"connected":state.devices.iter().any(|d|d.connected),"count":state.devices.len()})
-            }
-            Media => {
-                json!({"hasTrack":state.track.is_some(),"playing":state.track.as_ref().is_some_and(|t|t.playing)})
-            }
-            Notifications => json!({"count":state.notifications.len(),"quiet":state.quiet}),
-            Power => json!({"active":true}),
-            PowerProfiles => json!({"active":state.mode.id(), "count":3, "degraded":false}),
-            _ => json!({}),
-        };
-        fields["mode"] = json!("mock");
-        fields["status"] = json!("ready");
-        fields
-    } else {
+    let mut result = {
         let mut services = shell.diagnostics();
         let key = if kind == Mic { "audio" } else { topic };
         let mut fields = services[key].take();
@@ -147,8 +128,7 @@ impl Client {
         if *busy {
             return true;
         }
-        let sys = state.system.as_deref();
-        let health = sys.map(|sys| sys.health(key.provider()));
+        let health = state.health(key.provider());
         let result = if let Some((ticket, generation)) = self.ticket {
             match shell.shortcut_result(key, ticket) {
                 Some(Feedback::Success) => "acknowledged",
@@ -158,9 +138,7 @@ impl Client {
                     return reject(&self.stream, id, "stale");
                 }
                 Some(_) => return reject(&self.stream, id, "failed"),
-                None if health
-                    .is_some_and(|h| h.revision == generation && h.status == Status::Ready) =>
-                {
+                None if health.revision == generation && health.status == Status::Ready => {
                     *busy = true;
                     return true;
                 }
@@ -168,11 +146,10 @@ impl Client {
             }
         } else {
             // On a cold start the sysfs snapshot can precede discovery of logind.
-            if let Some(health) = health {
+            {
                 match health.status {
                     Status::Ready
-                        if key.provider() == Provider::Backlight
-                            && sys.is_some_and(|s| !s.backlight.writable) =>
+                        if key.provider() == Provider::Backlight && !state.backlight.writable =>
                     {
                         return true;
                     }
@@ -182,14 +159,15 @@ impl Client {
                     _ => return reject(&self.stream, id, "unavailable"),
                 }
             }
+            let simulated = state.is_mock();
             match shell.shortcut(key) {
                 Err(reason) => return reject(&self.stream, id, reason),
                 Ok(Some(ticket)) => {
-                    self.ticket = Some((ticket, health.unwrap().revision));
+                    self.ticket = Some((ticket, health.revision));
                     *busy = true;
                     return true;
                 }
-                Ok(None) if health.is_none() => "simulated",
+                Ok(None) if simulated => "simulated",
                 Ok(None) => "unchanged",
             }
         };
@@ -215,8 +193,8 @@ impl Client {
             return true;
         };
         let id = query.request_id;
-        if !allowed(shell, *kind) {
-            return reject(&self.stream, id, "disabled");
+        if let Some(reason) = restriction(shell, *kind) {
+            return reject(&self.stream, id, reason);
         }
         if query.op == Operation::Key {
             let key = Shortcut::parse(&query.topic).expect("validated key");
@@ -318,7 +296,7 @@ impl Readers {
     pub(super) fn demand(&self, shell: &Shell, demand: &mut Demand) {
         for client in self.clients.values() {
             if let Some((query, kind)) = &client.query
-                && allowed(shell, *kind)
+                && restriction(shell, *kind).is_none()
                 && !(query.op == Operation::Key
                     && (shell.state().read_only() || shell.cfg.services.read_only))
             {

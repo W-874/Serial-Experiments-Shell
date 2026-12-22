@@ -53,6 +53,13 @@ pub struct Shell {
 impl Shell {
     pub fn new(cfg: Config, devices: impl Backend + 'static, now: NaiveDateTime) -> Self {
         let nearby = extension(&cfg);
+        let mut devices = devices;
+        if devices.state().is_mock() && cfg.services.read_only {
+            devices.demand(Demand {
+                services: cfg.services,
+                ..Default::default()
+            });
+        }
         Self {
             cfg,
             devices: Box::new(devices),
@@ -112,14 +119,14 @@ impl Shell {
     /// UI rows are indices, never durable command targets. Retire row focus,
     /// details and gestures when the underlying adapter changes identity.
     pub(crate) fn receive(&mut self) -> Option<Invalidated> {
-        let sys = self.state().system.as_ref()?;
+        let sys = self.state();
         let before = sys.health;
         let items = sys.tray.items_revision;
         let token = self.approval().map(|v| v.token);
         if !self.devices.drain() {
             return None;
         }
-        let sys = self.state().system.as_ref().unwrap();
+        let sys = self.state();
         let after = sys.health;
         let same_items = items == sys.tray.items_revision;
         let changed_form = token != self.approval().map(|v| v.token);
@@ -170,11 +177,7 @@ impl Shell {
                 }
                 if matches!(
                     panel.location.page,
-                    Page::Network(_)
-                        | Page::Device(_)
-                        | Page::Pair(_)
-                        | Page::Credentials(_)
-                        | Page::RadioPower(_)
+                    Page::Network(_) | Page::Device(_) | Page::RadioPower(_)
                 ) {
                     panel.pop();
                     panel.location.focus = None;
@@ -199,10 +202,10 @@ impl Shell {
         })
     }
 
-    pub(crate) fn approval(&self) -> Option<crate::backend::Approval<'_>> {
+    pub fn approval(&self) -> Option<crate::backend::Approval<'_>> {
         self.devices.approval()
     }
-    pub(crate) fn edit_approval(&mut self, token: u64, text: Option<&str>) {
+    pub fn edit_approval(&mut self, token: u64, text: Option<&str>) {
         self.devices.edit_approval(token, text);
     }
     pub(crate) fn reject_approval(&mut self) {
@@ -220,18 +223,15 @@ impl Shell {
         if !matches!(m, Network | Bluetooth) || !self.available(m) {
             return;
         }
-        if self.state().is_mock() {
-            self.command(if m == Network {
-                Command::Wifi
-            } else {
-                Command::Bluetooth
-            });
-        } else if self.open(output, m, false)
+        if self.open(output, m, false)
             && !self.state().read_only()
             && self.state().ready(m)
-            && let Some(sys) = &self.state().system
-            && (m != Network || sys.wifi_available)
-            && !sys.health(Provider::of(m).unwrap()).feedback.busy()
+            && (m != Network || self.state().wifi.wifi_available)
+            && !self
+                .state()
+                .health(Provider::of(m).unwrap())
+                .feedback
+                .busy()
             && self
                 .panel
                 .as_ref()
@@ -265,20 +265,24 @@ impl Shell {
             }
             self.visibility_until = None;
         }
+        if self.state().is_mock() && self.cfg.services.read_only != cfg.services.read_only {
+            self.devices.demand(Demand {
+                services: cfg.services,
+                ..Default::default()
+            });
+        }
         self.cfg = cfg;
     }
     pub fn available(&self, m: Module) -> bool {
         self.cfg.enabled(m)
-            && (self.state().is_mock() || m != Night)
-            && (m != Notifications
-                || self.state().is_mock()
-                || (self.cfg.modules.get(&Notifications) == Some(&true)
-                    && !self.state().read_only()))
-            && (!matches!(m, Tray | Clipboard)
-                || !self.state().is_mock() && !self.state().read_only())
-            && (m != Lock || !self.state().read_only())
-            && (m != Battery || !self.state().is_mock() || self.state().battery.is_some())
-            && (m != Nearby || self.nearby.is_some())
+            && match m {
+                Night => self.state().night.is_some() && !self.state().read_only,
+                Notifications | Lock => !self.state().read_only,
+                Tray | Clipboard => !self.state().is_mock() && !self.state().read_only,
+                Battery => self.state().health(Provider::Battery).status != Status::Unsupported,
+                Nearby => self.nearby.is_some(),
+                _ => true,
+            }
             && (m != Clock
                 || [Calendar, Media, Notifications]
                     .into_iter()
@@ -312,7 +316,6 @@ impl Shell {
             }
             Keyboard => Page::Message("键盘布局 · 由合成器管理".into()),
             Display => Page::Message("显示器排列 · 由合成器管理".into()),
-            Lock if self.state().is_mock() => Page::Message("模拟锁定 · 会话未锁定".into()),
             Lock => Page::Confirm(SessionAction::Lock),
             _ if !module.panel() => return false,
             _ => Page::Main(module),
@@ -324,9 +327,7 @@ impl Shell {
             month: self.now.date().with_day(1).unwrap(),
             notification_offset: 0,
             history: vec![],
-            typed: 0,
             error: None,
-            scan: None,
         });
         if module == Clipboard {
             self.filter_clips();
@@ -371,9 +372,7 @@ impl Shell {
         }
     }
     pub fn command(&mut self, cmd: Command) {
-        if let Command::Session(action) = cmd
-            && !self.state().is_mock()
-        {
+        if let Command::Session(action) = cmd {
             if self.cfg.enabled(if action == SessionAction::Lock {
                 Lock
             } else {
@@ -394,86 +393,52 @@ impl Shell {
         if !self.state().is_mock() {
             self.external = match cmd {
                 Command::Session(_) => Some(Provider::Session),
-                Command::Pair(_)
-                    if self
-                        .state()
-                        .system
-                        .as_ref()
-                        .is_some_and(|sys| sys.agent != Some(Provider::Bluetooth)) =>
-                {
+                Command::Pair(_) if self.state().agent != Some(Provider::Bluetooth) => {
                     Some(Provider::Bluetooth)
                 }
-                Command::ConnectNew(_)
-                    if self
-                        .state()
-                        .system
-                        .as_ref()
-                        .is_some_and(|sys| sys.agent != Some(Provider::Network)) =>
-                {
+                Command::ConnectNew(_) if self.state().agent != Some(Provider::Network) => {
                     Some(Provider::Network)
                 }
                 _ => self.external,
             };
-            if let Some(p) = &mut self.panel {
-                p.error = None;
-                if matches!(cmd, Command::Clear) {
-                    p.notification_offset = 0;
-                    p.location.focus = None;
-                }
-                if let Command::Session(action) = cmd {
-                    p.location = Location::new(Page::SessionRequest(action));
-                }
-                if matches!(
-                    cmd,
-                    Command::Disconnect
-                        | Command::Forget(_)
-                        | Command::Remove(_)
-                        | Command::Trust(_)
-                ) {
-                    p.pop(); // Retire the confirmation and the row it referenced.
-                }
-                if matches!(
-                    cmd,
-                    Command::Disconnect
-                        | Command::Forget(_)
-                        | Command::Remove(_)
-                        | Command::Trust(_)
-                        | Command::AutoConnect(_)
-                        | Command::Wifi
-                        | Command::Bluetooth
-                        | Command::Pair(_)
-                        | Command::ToggleDevice(_)
-                        | Command::Connect(_)
-                        | Command::ConnectNew(_)
-                ) {
-                    p.pop();
-                    p.location.focus = None;
-                }
-            }
-            return;
         }
+        let simulated = self.state().is_mock();
         if let Some(p) = &mut self.panel {
+            p.error = None;
             match cmd {
-                Command::Connect(_)
-                | Command::Disconnect
-                | Command::Forget(_)
-                | Command::Remove(_)
-                | Command::Pair(_)
-                | Command::Dismiss(_) => {
-                    p.pop();
-                }
                 Command::Clear => {
                     p.notification_offset = 0;
                     p.location.focus = None;
                 }
-                Command::Session(a) => {
-                    let msg = if a == SessionAction::Lock {
-                        "模拟锁定 · 会话未锁定".into()
+                Command::Session(action) => {
+                    p.location = if simulated {
+                        p.history.clear();
+                        Location::new(Page::Message(format!("模拟{} · 未执行", action.label())))
                     } else {
-                        format!("模拟{} · 未执行", a.label())
+                        Location::new(Page::SessionRequest(action))
                     };
-                    p.location = Location::new(Page::Message(msg));
-                    p.history.clear();
+                }
+                Command::Disconnect
+                | Command::Forget(_)
+                | Command::Remove(_)
+                | Command::Trust(_) => {
+                    // Retire both the confirmation and the row it referenced.
+                    p.pop();
+                    p.pop();
+                    p.location.focus = None;
+                }
+                Command::AutoConnect(_)
+                | Command::Wifi
+                | Command::Bluetooth
+                | Command::Pair(_)
+                | Command::ToggleDevice(_)
+                | Command::Connect(_)
+                | Command::ConnectNew(_) => {
+                    p.pop();
+                    p.location.focus = None;
+                }
+                Command::Dismiss(_) if matches!(p.location.page, Page::Notice(_)) => {
+                    p.pop();
                 }
                 _ => {}
             }
@@ -523,9 +488,7 @@ impl Shell {
             | Action::ClipClear
             | Action::ClipPrivacy => self.clip_action(action),
             Action::ShowNotice(id) => {
-                let Some(sys) = self.state().system.as_ref() else {
-                    return;
-                };
+                let sys = self.state();
                 if sys.notices.popup == Some(id)
                     && let Some(i) = sys
                         .notices
@@ -563,14 +526,10 @@ impl Shell {
                 } else {
                     kind
                 };
+                let s = self.state();
                 let matches_page = match (&panel.location.page, cmd) {
                     (Page::Main(Battery | PowerProfiles), Command::Profile(mode)) => {
-                        self.cfg.enabled(PowerProfiles)
-                            && self
-                                .state()
-                                .system
-                                .as_ref()
-                                .is_some_and(|s| s.profiles.modes.contains(&mode))
+                        self.cfg.enabled(PowerProfiles) && s.profiles.modes.contains(&mode)
                     }
                     (Page::Confirm(a), Command::Session(b)) => {
                         *a == b
@@ -580,129 +539,82 @@ impl Shell {
                                 Power
                             })
                             && !self.state().read_only()
-                            && self
-                                .state()
-                                .system
-                                .as_ref()
-                                .is_some_and(|s| s.session.supports(b))
+                            && s.session.supports(b)
                     }
                     (Page::RadioPower(Network), Command::Wifi)
                     | (Page::RadioPower(Bluetooth), Command::Bluetooth) => true,
                     (Page::Disconnect(i, origin), Command::Disconnect) => {
                         kind == Provider::Network
                             && *origin == revision
-                            && self.state().connected == Some(*i)
+                            && self.state().wifi.connected == Some(*i)
                             && self.state().network().is_some()
-                            && self
-                                .state()
-                                .system
-                                .as_ref()
-                                .is_some_and(|s| s.network_details.can_disconnect)
+                            && s.wifi.network_details.can_disconnect
                     }
                     (Page::Remove(Network, i, origin), Command::Forget(j)) => {
                         *origin == revision
                             && *i == j
-                            && self.state().connected != Some(j)
-                            && self
-                                .state()
-                                .system
-                                .as_ref()
-                                .is_some_and(|s| s.network_details.removable.contains(&j))
+                            && self.state().wifi.connected != Some(j)
+                            && s.wifi.network_details.removable.contains(&j)
                     }
                     (Page::Trust(i, origin), Command::Trust(j)) => {
                         *origin == revision
                             && *i == j
                             && kind == Provider::Bluetooth
-                            && self.state().bluetooth_on
-                            && self.state().devices.get(j).is_some_and(|d| d.paired)
+                            && self.state().bluetooth.bluetooth_on
                             && self
                                 .state()
-                                .system
-                                .as_ref()
-                                .is_some_and(|s| s.bluetooth_details.can_set_trust.contains(&j))
+                                .bluetooth
+                                .devices
+                                .get(j)
+                                .is_some_and(|d| d.paired)
+                            && s.bluetooth.details.can_set_trust.contains(&j)
                     }
                     (Page::Remove(Bluetooth, i, origin), Command::Remove(j)) => {
                         *origin == revision
                             && *i == j
-                            && self.state().bluetooth_on
-                            && self
-                                .state()
+                            && s.bluetooth.bluetooth_on
+                            && s.bluetooth.details.can_remove.contains(&j)
+                            && s.bluetooth
                                 .devices
                                 .get(j)
                                 .is_some_and(|d| d.paired && !d.connected)
                     }
                     (Page::Network(i), Command::AutoConnect(j)) => {
-                        *i == j
-                            && self
-                                .state()
-                                .system
-                                .as_ref()
-                                .is_some_and(|s| s.network_details.editable.contains(&j))
+                        *i == j && s.wifi.network_details.editable.contains(&j)
                     }
                     (Page::Network(i), Command::Connect(j) | Command::ConnectNew(j)) => {
                         *i == j
-                            && self.state().connected != Some(j)
-                            && self.state().networks.get(j).is_some_and(|network| {
+                            && self.state().wifi.connected != Some(j)
+                            && self.state().wifi.networks.get(j).is_some_and(|network| {
                                 network.saved == matches!(cmd, Command::Connect(_))
                             })
-                            && self
-                                .state()
-                                .system
-                                .as_ref()
-                                .is_some_and(|s| !s.network_details.unavailable.contains(&j))
+                            && !s.wifi.network_details.unavailable.contains(&j)
                     }
-                    (Page::Device(i), Command::Pair(j) | Command::ToggleDevice(j)) => *i == j,
+                    (Page::Device(i), Command::Pair(j) | Command::ToggleDevice(j)) => {
+                        *i == j
+                            && s.bluetooth.bluetooth_on
+                            && s.bluetooth.devices.get(j).is_some_and(|d| {
+                                if d.paired {
+                                    matches!(cmd, Command::ToggleDevice(_))
+                                } else {
+                                    !d.connected && matches!(cmd, Command::Pair(_))
+                                }
+                            })
+                    }
                     _ => false,
                 };
-                if matches_page
-                    && !self.state().read_only()
-                    && panel.output == output
-                    && self.state().system.as_ref().is_some_and(|s| {
-                        let health = s.health(kind);
-                        health.status == Status::Ready
-                            && health.revision == revision
-                            && !health.feedback.busy()
-                    })
-                {
+                if matches_page && !self.state().read_only() && panel.output == output && {
+                    let health = s.health(kind);
+                    health.status == Status::Ready
+                        && health.revision == revision
+                        && !health.feedback.busy()
+                } {
                     self.dispatch(cmd);
                 }
             }
-            Action::Wifi(i) if !self.state().is_mock() => self.push(Page::Network(i)),
-            Action::Wifi(i) => {
-                let s = self.state();
-                if s.connected == Some(i) {
-                    self.push(Page::Network(i));
-                } else if let Some(n) = s.networks.get(i) {
-                    if n.secured && !n.saved {
-                        self.push(Page::Credentials(i));
-                    } else {
-                        self.command(Command::Connect(i));
-                    }
-                }
-            }
-            Action::Submit(i) => {
-                if let Some(p) = &mut self.panel
-                    && p.location.page == Page::Credentials(i)
-                {
-                    if p.typed >= 8 {
-                        self.command(Command::Connect(i));
-                    } else {
-                        p.error = Some("模拟口令至少 8 位");
-                    }
-                }
-            }
-            Action::Scan(m) if !self.state().is_mock() => self.command(Command::Scan(m)),
-            Action::Scan(m) => {
-                if let Some(p) = &mut self.panel
-                    && p.location.page == Page::Main(m)
-                {
-                    p.scan = if p.scan.is_some() {
-                        None
-                    } else {
-                        Some(now + Duration::from_millis(850))
-                    };
-                }
-            }
+            Action::Wifi(i) => self.push(Page::Network(i)),
+            Action::Scan(m) if matches!(m, Network | Bluetooth) => self.command(Command::Scan(m)),
+            Action::Scan(_) => {}
             Action::Adjust(slider) => {
                 if let Some(v) = value {
                     self.command(Command::Set(slider, v));
@@ -831,23 +743,20 @@ impl Shell {
         true
     }
     pub fn playing(&self) -> bool {
+        let media = &self.state().media;
         self.panel
             .as_ref()
             .is_some_and(|p| matches!(p.location.page, Page::Main(Clock | Media)))
             && self.cfg.enabled(Media)
-            && self.state().track.as_ref().is_some_and(|t| {
+            && self.state().ready(Media)
+            && media.has_position()
+            && media.track.as_ref().is_some_and(|t| {
                 t.playing
-                    && self.state().system.as_ref().is_none_or(|s| {
-                        let media = &s.media;
-                        media.anchor.is_some()
-                            && match media.rate_milli.cmp(&0) {
-                                std::cmp::Ordering::Greater => {
-                                    t.duration == 0 || t.position < t.duration
-                                }
-                                std::cmp::Ordering::Less => t.position > 0,
-                                std::cmp::Ordering::Equal => false,
-                            }
-                    })
+                    && match media.rate_milli.cmp(&0) {
+                        std::cmp::Ordering::Greater => t.duration == 0 || t.position < t.duration,
+                        std::cmp::Ordering::Less => t.position > 0,
+                        std::cmp::Ordering::Equal => false,
+                    }
             })
     }
     pub fn progress(&mut self, elapsed: u32) {
@@ -856,11 +765,10 @@ impl Shell {
         }
     }
     pub fn deadline(&self) -> Option<Instant> {
-        self.panel
+        self.nearby
             .as_ref()
-            .and_then(|p| p.scan)
+            .and_then(Session::deadline)
             .into_iter()
-            .chain(self.nearby.as_ref().and_then(Session::deadline))
             .chain(self.visibility_until)
             .chain(self.devices.deadline())
             .min()
@@ -875,12 +783,6 @@ impl Shell {
     }
     pub fn expire(&mut self, now: Instant) -> bool {
         let mut changed = self.devices.expire(now);
-        if let Some(p) = &mut self.panel
-            && p.scan.is_some_and(|end| now >= end)
-        {
-            p.scan = None;
-            changed = true;
-        }
         if self.nearby.as_mut().is_some_and(|s| s.expire(now)) {
             self.expired();
             changed = true;
@@ -970,9 +872,9 @@ impl Shell {
                     if self
                         .devices
                         .state()
-                        .system
-                        .as_ref()
-                        .and_then(|s| s.tray.entries.get(*i))
+                        .tray
+                        .entries
+                        .get(*i)
                         .is_some_and(|item| item.submenu) =>
                 {
                     let i = *i;
@@ -989,26 +891,6 @@ impl Shell {
         if key == Key::Escape {
             self.back();
             return;
-        }
-        if let Page::Credentials(i) = p.location.page {
-            match key {
-                Key::Character(count) => {
-                    p.typed = p.typed.saturating_add(count).min(64);
-                    p.error = None;
-                    return;
-                }
-                Key::Backspace => {
-                    p.typed = p.typed.saturating_sub(1);
-                    p.error = None;
-                    return;
-                }
-                Key::Enter if p.focused().is_none() => {
-                    let output = p.output.clone();
-                    self.activate(&output, Action::Submit(i), None, now);
-                    return;
-                }
-                _ => {}
-            }
         }
         // In a stacked hub the calendar has no focusable days. Keep paging
         // the outer viewport possible even when there are many notices.
@@ -1047,7 +929,7 @@ impl Shell {
                 let direction = if key == Key::Left { -1 } else { 1 };
                 if let Some(&Action::Adjust(slider)) = p.focused() {
                     self.adjust(slider, direction * 2);
-                } else if let Some(t) = &self.state().track {
+                } else if let Some(t) = &self.state().media.track {
                     let pct = (u64::from(t.position) * 100 / u64::from(t.duration.max(1))).min(100)
                         as i32;
                     self.command(Command::Seek((pct + direction * 5).clamp(0, 100) as u8));

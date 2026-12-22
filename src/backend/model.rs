@@ -3,6 +3,7 @@
 use super::{Device, Network, Slider, Track};
 use crate::config::Module;
 use serde::Serialize;
+use serde_json::{Value, json};
 use std::{path::PathBuf, sync::Arc, time::Instant};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
@@ -207,12 +208,13 @@ impl BacklightSnapshot {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct AudioSnapshot {
+pub struct AudioSnapshot {
     pub volume: u8,
     pub muted: bool,
     pub mic_on: bool,
     pub mic_volume: u8,
     pub outputs: Vec<String>,
+    pub headphones: Vec<usize>,
     pub output: Option<usize>,
     pub inputs: Vec<String>,
     pub input: Option<usize>,
@@ -233,7 +235,7 @@ pub struct NetworkDetails {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct NetworkSnapshot {
+pub struct NetworkSnapshot {
     pub network_details: NetworkDetails,
     pub wifi_available: bool,
     pub wifi_on: bool,
@@ -252,7 +254,7 @@ pub struct BluetoothDetails {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct BluetoothSnapshot {
+pub struct BluetoothSnapshot {
     pub details: BluetoothDetails,
     pub bluetooth_on: bool,
     pub devices: Vec<Device>,
@@ -269,12 +271,17 @@ pub struct MediaSnapshot {
     pub can_previous: bool,
     pub can_next: bool,
     pub can_seek: bool,
+    /// A deterministic time source advances on explicit ticks, without a wall-clock anchor.
+    pub stepped: bool,
     pub anchor: Option<Instant>,
     pub position_us: u64,
     pub rate_milli: i32,
 }
 
 impl MediaSnapshot {
+    pub fn has_position(&self) -> bool {
+        self.stepped || self.anchor.is_some()
+    }
     pub fn position(&self, now: Instant) -> u32 {
         let Some(track) = &self.track else { return 0 };
         let micros = i128::from(self.position_us);
@@ -343,6 +350,16 @@ pub struct Notice {
     pub default_action: bool,
 }
 
+impl Notice {
+    pub fn headline(&self) -> &str {
+        if self.summary.is_empty() {
+            &self.body
+        } else {
+            &self.summary
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NotificationsSnapshot {
     pub items: Vec<Notice>,
@@ -380,36 +397,183 @@ pub struct TraySnapshot {
     pub can_back: bool,
 }
 
+/// Device data and capability flags are independent of the adapter driving it.
+/// Mock and Native both publish these same snapshots and use the same UI.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct System {
-    pub bluetooth_details: BluetoothDetails,
-    pub network_details: NetworkDetails,
-    pub tray: TraySnapshot,
-    pub notices: NotificationsSnapshot,
-    pub session: SessionSnapshot,
+pub struct State {
+    pub source: Source,
     pub health: [Health; Provider::ALL.len()],
     pub read_only: bool,
     pub external_agents: bool,
     pub agent: Option<Provider>,
+    pub audio: AudioSnapshot,
+    pub wifi: NetworkSnapshot,
+    pub bluetooth: BluetoothSnapshot,
     pub battery: BatterySnapshot,
     pub profiles: ProfilesSnapshot,
     pub backlight: BacklightSnapshot,
-    pub mic_volume: u8,
-    pub inputs: Vec<String>,
-    pub input: Option<usize>,
-    pub wifi_available: bool,
-    pub online: bool,
-    pub wired: bool,
-    pub vpn: bool,
-    pub connecting: bool,
     pub media: MediaSnapshot,
+    pub notices: NotificationsSnapshot,
+    pub tray: TraySnapshot,
+    pub session: SessionSnapshot,
+    pub night: Option<bool>,
     pub artwork: Option<Artwork>,
     pub(crate) preview: Option<(Slider, u8)>,
 }
 
-impl System {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Source {
+    #[default]
+    Native,
+    Mock,
+}
+
+impl State {
+    pub fn unobserved(read_only: bool) -> Self {
+        Self {
+            read_only,
+            ..Self::default()
+        }
+    }
+    pub fn is_mock(&self) -> bool {
+        self.source == Source::Mock
+    }
     pub fn health(&self, provider: Provider) -> Health {
         self.health[provider as usize]
+    }
+    pub fn ready(&self, module: Module) -> bool {
+        Provider::of(module).is_none_or(|p| self.health(p).status == Status::Ready)
+    }
+    pub fn read_only(&self) -> bool {
+        self.read_only
+    }
+    pub fn has_output(&self) -> bool {
+        self.ready(Module::Audio)
+            && self
+                .audio
+                .output
+                .is_some_and(|i| i < self.audio.outputs.len())
+    }
+    pub fn has_input(&self) -> bool {
+        self.ready(Module::Mic)
+            && self
+                .audio
+                .input
+                .is_some_and(|i| i < self.audio.inputs.len())
+    }
+    pub fn network(&self) -> Option<&Network> {
+        self.wifi
+            .connected
+            .and_then(|i| self.wifi.networks.get(i))
+            .filter(|_| self.wifi.wifi_on && self.ready(Module::Network))
+    }
+    pub fn level(&self, slider: Slider) -> Option<u8> {
+        if let Some((pending, value)) = self.preview
+            && slider == pending
+        {
+            return Some(value);
+        }
+        match slider {
+            Slider::Volume => self.has_output().then_some(self.audio.volume),
+            Slider::Brightness if self.ready(Module::Brightness) => self.backlight.percent(),
+            Slider::App(i) if self.ready(Module::Audio) => self.audio.apps.get(i).map(|a| a.1),
+            _ => None,
+        }
+    }
+    pub(super) fn describe(&self, result: &mut Value) {
+        let s = self;
+        // Explicit whitelist. Diagnostics must never serialize a snapshot, a
+        // target, untrusted text or a raw service error.
+        for kind in Provider::ALL {
+            let (key, mut fields) = match kind {
+                Provider::Profiles => (
+                    "power-profiles",
+                    json!({
+                        "count":s.profiles.modes.len(), "active":s.profiles.active.map(super::PowerMode::id),
+                        "degraded":s.profiles.degraded,
+                    }),
+                ),
+                Provider::Battery => (
+                    "battery",
+                    json!({
+                        "count":s.battery.count, "percent":s.battery.percent, "charging":s.battery.state == Charge::Charging,
+                        "ac":s.battery.ac, "health":s.battery.health, "seconds":s.battery.seconds,
+                    }),
+                ),
+                Provider::Backlight => (
+                    "brightness",
+                    json!({
+                        "percent":s.backlight.percent(), "current":s.backlight.current,
+                        "maximum":s.backlight.maximum,"actual":s.backlight.actual,
+                        "writable":s.backlight.writable && !s.read_only,
+                    }),
+                ),
+                Provider::Audio => (
+                    "audio",
+                    json!({
+                        "outputs":s.audio.outputs.len(), "inputs":s.audio.inputs.len(), "apps":s.audio.apps.len(),
+                        "volume":s.has_output().then_some(s.audio.volume), "muted":s.has_output().then_some(s.audio.muted),
+                        "micOn":s.has_input().then_some(s.audio.mic_on), "micVolume":s.has_input().then_some(s.audio.mic_volume),
+                    }),
+                ),
+                Provider::Network => (
+                    "network",
+                    json!({
+                        "count":s.wifi.networks.len(), "powered":s.wifi.wifi_on, "available":s.wifi.wifi_available,
+                        "connected":s.network().is_some(), "online":s.wifi.online, "wired":s.wifi.wired,
+                        "canDisconnect":s.wifi.network_details.can_disconnect && !s.read_only,
+                        "unavailableRows":s.wifi.network_details.unavailable.len(),
+                        "vpn":s.wifi.vpn, "saved":s.wifi.networks.iter().filter(|n| n.saved).count(),
+                        "addresses":s.wifi.network_details.addresses.len(),"gateways":s.wifi.network_details.gateways.len(),
+                        "dns":s.wifi.network_details.dns.len(),"editable":s.wifi.network_details.editable.len(),
+                        "removable":s.wifi.network_details.removable.len(),
+                        "autoConnect":s.wifi.networks.iter().filter(|n|n.saved && n.auto_connect).count(),
+                    }),
+                ),
+                Provider::Bluetooth => (
+                    "bluetooth",
+                    json!({
+                        "count":s.bluetooth.devices.len(), "powered":s.bluetooth.bluetooth_on,
+                        "connected":s.bluetooth.devices.iter().any(|d| d.connected),
+                        "paired":s.bluetooth.devices.iter().filter(|d| d.paired).count(),
+                    }),
+                ),
+                Provider::Tray => (
+                    "tray",
+                    json!({"count":s.tray.items.len(), "menu":s.tray.menu.is_some(),
+                        "entries":s.tray.entries.len(), "canBack":s.tray.can_back,
+                        "icons":s.tray.items.iter().filter(|item|item.icon.is_some()).count(),
+                        "attention":s.tray.items.iter().filter(|item|item.attention).count(),
+                    }),
+                ),
+                Provider::Notifications => (
+                    "notifications",
+                    json!({
+                        "count":s.notices.items.len(),"quiet":s.notices.quiet,
+                        "active":s.notices.items.iter().filter(|n|n.active).count(),
+                        "popup":s.notices.popup.is_some(),
+                    }),
+                ),
+                Provider::Session => (
+                    "session",
+                    json!({
+                        "active":s.session.active,"suspend":s.session.suspend,
+                        "hibernate":s.session.hibernate,"reboot":s.session.reboot,"shutdown":s.session.shutdown,
+                    }),
+                ),
+                Provider::Media => (
+                    "media",
+                    json!({
+                        "count":s.media.players, "hasTrack":s.media.track.is_some(), "canSeek":s.media.can_seek,
+                        "hasArt":s.artwork.is_some(), "playing":s.media.track.as_ref().is_some_and(|t| t.playing),
+                    }),
+                ),
+            };
+            let health = s.health(kind);
+            fields["status"] = json!(health.status);
+            fields["feedback"] = json!(health.feedback);
+            result[key] = fields;
+        }
     }
 }
 

@@ -23,7 +23,7 @@ impl Shell {
         {
             return None;
         }
-        let notifications = &self.state().system.as_ref()?.notices;
+        let notifications = &self.state().notices;
         let id = notifications.popup?;
         let (i, notice) = notifications
             .items
