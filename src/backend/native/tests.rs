@@ -352,10 +352,10 @@ fn resume_retires_device_epochs_but_does_not_lose_queued_registry_updates() {
     native.inbox.resume();
     assert!(native.drain());
     assert_eq!(
-        native.system().health(Provider::Audio).status,
+        native.state().health(Provider::Audio).status,
         Status::Loading
     );
-    assert_eq!(native.system().health(notices).status, Status::Unavailable);
-    assert_eq!(native.system().tray.items_revision, 58);
+    assert_eq!(native.state().health(notices).status, Status::Unavailable);
+    assert_eq!(native.state().tray.items_revision, 58);
     assert!(!native.drain());
 }
