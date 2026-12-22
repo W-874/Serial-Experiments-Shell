@@ -28,7 +28,7 @@ pub(super) async fn run(mut requests: watch::Receiver<Option<Job>>, inbox: Arc<I
                 .as_ref()
                 .is_some_and(|(id, _)| *id == token)
         {
-            inbox.lock().artwork = Some((token, Artwork(Arc::new(pixels))));
+            inbox.lock().artwork = Some((token, Artwork::new(pixels)));
             inbox.ping.ping();
         }
     }

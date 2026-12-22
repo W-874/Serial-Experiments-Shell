@@ -3,7 +3,7 @@
 use super::{Address, Api, Bus, Feedback, Result};
 use crate::backend::{Artwork, TrayEntry, TrayItem, label, native::bus::PROPS};
 use dbus::arg::{ArgType, Iter, ReadAll, TypeMismatchError, Variant};
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{collections::BTreeSet, time::Duration};
 use tiny_skia::Pixmap;
 
 pub(super) const MENU: &str = "com.canonical.dbusmenu";
@@ -102,7 +102,7 @@ impl<'a> Icon<'a> {
             let premultiply = |c: u8| ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
             pixel.copy_from_slice(&[premultiply(r), premultiply(g), premultiply(b), a]);
         }
-        Some(Artwork(Arc::new(pixmap)))
+        Some(Artwork::new(pixmap))
     }
 }
 

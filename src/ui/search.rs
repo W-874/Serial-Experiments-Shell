@@ -27,7 +27,7 @@ pub(super) struct Search {
 
 impl Search {
     fn visible(&self, limit: i32) -> (String, Option<i32>, Option<(i32, i32)>) {
-        let text = format!("{}{}", self.query.as_str(), self.preedit.as_str());
+        let text = Zeroizing::new(format!("{}{}", self.query.as_str(), self.preedit.as_str()));
         let advance = |t: &str| {
             t.graphemes(true)
                 .map(|g| if g.is_ascii() { 9 } else { 15 })
@@ -323,7 +323,9 @@ impl Shell {
         self.search.caret = caret;
     }
     pub(crate) fn search_cursor(&self, width: i32) -> i32 {
-        self.search.visible(width).1.unwrap_or(18)
+        let (text, cursor, _) = self.search.visible(width);
+        drop(Zeroizing::new(text));
+        cursor.unwrap_or(18)
     }
     pub(crate) fn search_text(&self) -> Option<&str> {
         if self.approval().is_some() {
@@ -426,6 +428,7 @@ impl View<'_> {
     pub(super) fn search_heading(&mut self, search: &Search, placeholder: &str, limit: i32) {
         let t = self.theme;
         let plain = search.query.is_empty() && search.preedit.is_empty();
+        self.frame.scene.private |= !plain;
         let (mut text, cursor, marked) = search.visible(limit);
         if plain {
             text = placeholder.to_string();

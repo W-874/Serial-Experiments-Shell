@@ -79,12 +79,33 @@ impl Dispatch2<WpFractionalScaleV1, App> for Scale {
 struct Slot {
     buffer: Buffer,
     contents: Option<Scene>,
+    private: bool,
 }
 struct Buffers {
     pool: SlotPool,
     slots: Vec<Slot>,
     front: Option<usize>,
     size: Rect,
+}
+impl Slot {
+    fn retire(&mut self, pool: &mut SlotPool) {
+        if self.private {
+            self.contents = None;
+            // Never mutate a buffer the compositor may still be reading.
+            if let Some(bytes) = self.buffer.canvas(pool) {
+                use zeroize::Zeroize;
+                bytes.zeroize();
+                self.private = false;
+            }
+        }
+    }
+}
+impl Drop for Buffers {
+    fn drop(&mut self) {
+        for slot in &mut self.slots {
+            slot.retire(&mut self.pool);
+        }
+    }
 }
 impl Buffers {
     fn new(shm: &Shm, size: Rect) -> Result<Self, String> {
@@ -118,6 +139,7 @@ impl Buffers {
         self.slots.push(Slot {
             buffer,
             contents: None,
+            private: false,
         });
         Ok(self.slots.len() - 1)
     }
@@ -146,7 +168,7 @@ impl Buffers {
         let slot = &mut self.slots[i];
         // A released buffer may be older. Repaint relative to its own contents.
         if let Some(update) = relative(slot).filter(|r| r.w > 0 && r.h > 0) {
-            let pixmap = renderer.draw_region(&scene, scale, update)?;
+            let mut pixmap = renderer.draw_region(&scene, scale, update)?;
             let canvas = slot
                 .buffer
                 .canvas(&mut self.pool)
@@ -170,14 +192,19 @@ impl Buffers {
                     );
                 }
             }
+            if scene.private {
+                use zeroize::Zeroize;
+                pixmap.data_mut().zeroize();
+            }
         }
+        slot.private = scene.private;
         slot.contents = Some(scene);
         slot.buffer.attach_to(surface).map_err(|e| e.to_string())?;
         // Keep the current list for incremental damage. A released older slot
         // must not retain removed private rows or their decoded thumbnails.
         for (index, old) in self.slots.iter_mut().enumerate() {
-            if index != i && old.contents.as_ref().is_some_and(|s| s.private) {
-                old.contents = None;
+            if index != i {
+                old.retire(&mut self.pool);
             }
         }
         self.front = Some(i);
@@ -334,7 +361,12 @@ impl Surface {
         }
         let scale = self.scale as f32 / 120.;
         let size = scale_rect(scene.bounds(), scale);
-        if self.buffers.as_ref().is_none_or(|b| b.size != size) {
+        // Detach the entire old pool when leaving a private panel. Released
+        // slots can be wiped immediately. Outstanding slots disappear with
+        // their compositor references, never reused for public frames.
+        if self.buffers.as_ref().is_none_or(|b| {
+            b.size != size || (!scene.private && b.slots.iter().any(|slot| slot.private))
+        }) {
             self.buffers = Some(Buffers::new(&wl.shm, size)?);
             if self.viewport.is_none() {
                 self.surface().set_buffer_scale((self.scale / 120) as i32);

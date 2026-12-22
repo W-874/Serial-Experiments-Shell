@@ -18,6 +18,7 @@ impl View<'_> {
         layout: &crate::layout::Layout,
     ) -> Option<i32> {
         if let Some(a) = shell.approval() {
+            self.frame.scene.private = true;
             self.back_to_controls = false;
             self.heading(a.target, None, None);
             self.message(67, a.title);

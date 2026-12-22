@@ -56,7 +56,7 @@ struct Entry {
     name: String,
     size: u32,
     until: Instant,
-    pixels: Option<Weak<tiny_skia::Pixmap>>,
+    pixels: Option<Weak<crate::backend::Pixels>>,
 }
 
 #[derive(Default)]
@@ -240,13 +240,13 @@ fn decode(fd: OwnedFd, size: u32) -> Option<Artwork> {
     if bytes.starts_with(b"\x89PNG") || bytes.starts_with(b"\xff\xd8") {
         raster(&bytes, size, MAX_SIDE)
     } else {
-        Some(Artwork(Arc::new(svg::rasterize(&bytes, size)?)))
+        Some(Artwork::new(svg::rasterize(&bytes, size)?))
     }
 }
 
 fn raster(bytes: &[u8], size: u32, limit: u32) -> Option<Artwork> {
     let pixels = image::decode(bytes, limit, u64::from(limit).pow(2))?;
-    Some(Artwork(Arc::new(image::thumbnail(pixels, size)?)))
+    Some(Artwork::new(image::thumbnail(pixels, size)?))
 }
 
 #[cfg(test)]
@@ -412,7 +412,7 @@ mod tests {
         cache.put("missing", 32, None, now);
         assert!(matches!(cache.find("missing", 32, now), Some(None)));
         assert!(cache.find("missing", 32, now + RETRY).is_none());
-        let icon = Artwork(Arc::new(Pixmap::new(1, 1).unwrap()));
+        let icon = Artwork::new(Pixmap::new(1, 1).unwrap());
         cache.put("found", 32, Some(&icon), now);
         assert!(matches!(cache.find("found", 32, now), Some(Some(_))));
         drop(icon);

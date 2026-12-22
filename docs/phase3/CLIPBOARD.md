@@ -65,3 +65,5 @@ nix develop .#test -c cargo test --locked --lib clipboard::tests
 nix develop .#test -c cargo build --locked --bin ses --example test-seat
 nix develop .#test -c python3 scripts/phase3/test_clipboard.py --binary target/debug/ses --shots renders/m3/clipboard
 ```
+
+渲染期间，私有场景不在 Debug 中输出文字，不把文字加入共享行缓存。丢弃场景时清零所持文字，缩略图的最后一个引用负责清零像素。提交后清零 CPU 暂存图像和已释放的旧共享内存槽，退出私有面板时丢弃整池。合成器仍持有的缓冲不可覆写，生命周期由它的释放事件决定。这些措施无法擦除其他客户端、输入法、合成器截图或字体库内部的拷贝。

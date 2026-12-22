@@ -33,13 +33,39 @@ struct Primitive {
     shape: Shape,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Scene {
     pub w: i32,
     pub h: i32,
     pub background: Color,
     ops: Vec<Primitive>,
     pub(crate) private: bool,
+}
+
+impl std::fmt::Debug for Scene {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut view = f.debug_struct("Scene");
+        view.field("w", &self.w)
+            .field("h", &self.h)
+            .field("background", &self.background);
+        if self.private {
+            view.field("private", &true).finish_non_exhaustive()
+        } else {
+            view.field("ops", &self.ops).finish()
+        }
+    }
+}
+impl Drop for Scene {
+    fn drop(&mut self) {
+        if self.private {
+            use zeroize::Zeroize;
+            for op in &mut self.ops {
+                if let Shape::Text(text, ..) = &mut op.shape {
+                    text.zeroize();
+                }
+            }
+        }
+    }
 }
 
 impl Scene {
@@ -331,11 +357,7 @@ impl Renderer {
                     draw_wallpaper(&mut image, r, &art.0, *mode);
                 }
                 Shape::Cover(art, symbolic) => {
-                    if let Some(cover) = art
-                        .as_ref()
-                        .map(|image| image.0.as_ref())
-                        .or(self.cover.as_ref())
-                    {
+                    if let Some(cover) = art.as_ref().map(Artwork::pixels).or(self.cover.as_ref()) {
                         // Symbolic exports are alpha masks. Color only the
                         // bounded thumbnail; never modify shared pixels.
                         let tinted;
@@ -390,5 +412,28 @@ impl Renderer {
             }
         }
         Ok(image)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_previews_redact_debug_and_release_shared_thumbnails() {
+        let mut scene = Scene::new(8, 8, Color(0));
+        scene.private = true;
+        scene.text(scene.bounds(), "private-fixture", 10, Color(1), Align::Left);
+        let thumb = Artwork::private(Pixmap::new(1, 1).unwrap());
+        let pixels = std::sync::Arc::downgrade(&thumb.0);
+        scene.cover(scene.bounds(), Some(thumb));
+        let mut parent = Scene::new(8, 8, Color(0));
+        parent.append(&scene, 0, 0);
+        drop(scene);
+        assert!(parent.private);
+        assert!(!format!("{parent:?}").contains("private-fixture"));
+        assert!(pixels.upgrade().is_some());
+        drop(parent);
+        assert!(pixels.upgrade().is_none());
     }
 }

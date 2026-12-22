@@ -89,7 +89,7 @@ pub(crate) const MAX_PIXELS: u64 = 32 * 1024 * 1024;
 pub(crate) fn decode_wallpaper(path: &Path, budget: u64) -> Option<crate::backend::Artwork> {
     let bytes = super::local_bytes(path, MAX_FILE).ok()?;
     let pixels = crate::image::decode(&bytes, 8192, budget.min(MAX_PIXELS))?;
-    Some(crate::backend::Artwork(std::sync::Arc::new(pixels)))
+    Some(crate::backend::Artwork::new(pixels))
 }
 
 impl Config {

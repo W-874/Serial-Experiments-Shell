@@ -301,7 +301,46 @@ impl MediaSnapshot {
 /// Shared, bounded pixels. Identity is enough for damage and slot repair.
 /// No metadata or file path reaches the renderer.
 #[derive(Clone)]
-pub struct Artwork(pub(crate) Arc<tiny_skia::Pixmap>);
+pub struct Artwork(pub(crate) Arc<Pixels>);
+
+// Put the wipe on the shared allocation, not on the handles. A thumbnail can
+// simultaneously belong to the capture worker, UI and Wayland display list.
+#[derive(PartialEq)]
+pub(crate) struct Pixels {
+    image: tiny_skia::Pixmap,
+    private: bool,
+}
+impl std::ops::Deref for Pixels {
+    type Target = tiny_skia::Pixmap;
+    fn deref(&self) -> &Self::Target {
+        &self.image
+    }
+}
+impl Drop for Pixels {
+    fn drop(&mut self) {
+        if self.private {
+            use zeroize::Zeroize;
+            self.image.data_mut().zeroize();
+        }
+    }
+}
+impl Artwork {
+    pub(crate) fn new(image: tiny_skia::Pixmap) -> Self {
+        Self(Arc::new(Pixels {
+            image,
+            private: false,
+        }))
+    }
+    pub(crate) fn private(image: tiny_skia::Pixmap) -> Self {
+        Self(Arc::new(Pixels {
+            image,
+            private: true,
+        }))
+    }
+    pub(crate) fn pixels(&self) -> &tiny_skia::Pixmap {
+        &self.0
+    }
+}
 
 impl std::fmt::Debug for Artwork {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

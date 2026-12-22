@@ -174,7 +174,7 @@ fn stale_art_cannot_overwrite_current_owner_or_survive_close() {
     native.apply(Provider::Media, item(1));
     let id = native.cover;
     native.apply(Provider::Media, item(2));
-    let pixels = Artwork(Arc::new(tiny_skia::Pixmap::new(1, 1).unwrap()));
+    let pixels = Artwork::new(tiny_skia::Pixmap::new(1, 1).unwrap());
     native.inbox.lock().artwork = Some((id, pixels.clone()));
     assert!(!native.drain());
     assert!(native.state.artwork.is_none());
@@ -305,10 +305,7 @@ fn lowering_audio_limit_discards_old_level_and_preserves_radio_revision() {
     native.expire(at);
     assert!(requests.try_recv().is_err());
     assert!(native.deadline().is_none());
-    assert_eq!(
-        old_radio,
-        native.state().health(Provider::Network).revision
-    );
+    assert_eq!(old_radio, native.state().health(Provider::Network).revision);
 }
 
 #[test]

@@ -251,7 +251,7 @@ fn preview(format: Format, bytes: &[u8], settings: &Settings) -> Option<Item> {
         let pixels = image::decode(bytes, 4096, 8_388_608)?;
         let title = format!("{name} · {} × {}", pixels.width(), pixels.height());
         let search = format!("图片 image {}", title.to_lowercase());
-        let thumbnail = Artwork(Arc::new(image::private_thumbnail(pixels, 64)?));
+        let thumbnail = Artwork::private(image::private_thumbnail(pixels, 64)?);
         (title, search, Some(thumbnail))
     };
     static NEXT: AtomicU64 = AtomicU64::new(1);
