@@ -76,6 +76,7 @@ async def exercise(s, shots):
     await expect(s, "bluetooth", feedback="scanning")
     await activate(s, 1)
     await calls(peer, "StopDiscovery", 1, timeout=2)
+    await expect(s, "bluetooth", feedback="cancelled")
     assert not peer.calls["Pair"]
     await asyncio.to_thread(s.wait, lambda st: st["outputs"][0]["panel"]["height"] > 150,
                             "explicit pairing choices")
@@ -273,6 +274,9 @@ async def pointer_on_niri(s):
     await expect(s, "bluetooth", feedback="scanning")
     await click(67)
     await calls(peer, "StopDiscovery", 1, timeout=2)
+    # The mock sees StopDiscovery before SES can accept the next command.
+    # Wait for the cancellation to reach the panel, not just the mock.
+    await expect(s, "bluetooth", feedback="cancelled")
     peer.hold = "Pair"
     await click(155)
     await calls(peer, "Pair", 1)
