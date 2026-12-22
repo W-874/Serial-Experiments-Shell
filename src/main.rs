@@ -18,6 +18,11 @@ fn main() -> ExitCode {
 fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let cmd = args.next().unwrap_or_else(|| "help".to_string());
+    if cmd == "theme" {
+        let text = ses::theme::command(args)?;
+        return std::io::Write::write_all(&mut std::io::stdout().lock(), text.as_bytes())
+            .map_err(|e| e.to_string());
+    }
     let mut opt = preview::Options::default();
     let mut dest = None;
     let mut config = None;
@@ -119,6 +124,7 @@ fn run() -> Result<(), String> {
   ses key KEY [--json]
   ses render [SCENE|all|review] [--out PATH] [--config FILE] [--width N --height N --scale N --no-icons]
   ses check-config [--config FILE]
+  ses theme list|licenses|show|check|export|--help
 
 PANEL  {}
 TOPIC  {}

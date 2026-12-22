@@ -39,5 +39,6 @@ pub mod backend;
 pub mod ipc;
 pub mod preview;
 pub mod render;
+pub mod theme;
 pub mod ui;
 pub mod wayland;
