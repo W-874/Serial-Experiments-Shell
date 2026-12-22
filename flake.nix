@@ -7,6 +7,7 @@
       perSystem = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ];
       packagesFor = system: nixpkgs.legacyPackages.${system};
     in {
+      lib.exportTheme = import ./nix/export-theme.nix { inherit self; };
       nixosModules = {
         default = self.nixosModules.ses;
         ses = import ./nix/nixos.nix { inherit self; };
@@ -58,6 +59,7 @@
             # Neither the pure build nor the installed package selects fonts.
             cargoTestFlags = [
               "--workspace" "--lib" "--test" "interaction" "--test" "modules" "--test" "public_components" "--test" "resources" "--test" "services"
+              "--test" "themes" "--test" "theme_cli"
             ];
           };
         });

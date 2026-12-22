@@ -31,6 +31,8 @@ in
           outputs."DP-1".height = 30;
           outputs."HDMI-A-1".enable = false;
           theme.font = "JetBrains Mono";
+          theme.preset = "tokyo-night";
+          compositor.adapter = "auto";
         }
       '';
       description = ''

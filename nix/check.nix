@@ -141,6 +141,17 @@ let
     settings = builtins.fromTOML (builtins.readFile ../examples/daily.toml);
   };
   dailyFile = daily.xdg.configFile."ses/config.toml".source;
+  profile = path: (home (import path { inherit pkgs; })).xdg.configFile."ses/config.toml".source;
+  minimum = profile ../examples/nix/minimal.nix;
+  panels = profile ../examples/nix/panels.nix;
+  themed = profile ../examples/nix/daily.nix;
+  exportTheme = args: self.lib.exportTheme ({
+    inherit pkgs;
+    configFile = themed;
+  } // args);
+  palette = exportTheme { };
+  css = exportTheme { format = "css"; };
+  foot = exportTheme { template = ../examples/themes/foot.ini.tmpl; };
   user = home enabled;
   machine = os enabled;
   file = user.xdg.configFile."ses/config.toml".source;
@@ -179,6 +190,15 @@ pkgs.runCommand "ses-nix-modules"
   ''
     ${exe} check-config --config ${file}
     ${exe} check-config --config ${dailyFile}
+    for profile in ${minimum} ${panels} ${themed}; do
+      ${exe} check-config --config "$profile"
+    done
+    ${exe} theme export --config ${themed} > actual.json
+    cmp actual.json ${palette}
+    grep -F 'catppuccin-mocha' ${palette}
+    grep -F -- '--ses-accent:' ${css}
+    grep -F '[colors]' ${foot}
+    if grep -F '{{' ${foot}; then exit 1; fi
     python3 -I - ${file} ${dailyFile} ${../examples/daily.toml} <<'PY'
     import json, os, sys, tomllib
     with open(sys.argv[1], "rb") as config:
