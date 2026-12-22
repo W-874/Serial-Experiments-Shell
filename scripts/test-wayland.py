@@ -193,6 +193,20 @@ def adaptive_bar(s):
     print("Icon-only, per-output percentage restoration and adjacent targets OK")
 
 
+def stable_hover(s):
+    s.swaymsg("seat seat0 cursor set 683 12")
+    s.wait(lambda st: st["outputs"][0]["surfaces"] == 2 and not st["timers"]["tooltip"],
+           "mapped clock tooltip")
+    time.sleep(.12)
+    before = s.ses("stats")
+    for i in range(40):
+        s.swaymsg(f"seat seat0 cursor set {676 + i % 15} 12")
+    after = s.wait(lambda st: st["pointerMotions"] >= before["pointerMotions"] + 40,
+                   "clock motions")
+    for key in ("frameBuilds", "sceneBuilds", "draws", "frames", "damagePixels"):
+        assert before[key] == after[key], (key, before[key], after[key])
+
+
 def socket_tests(s):
     err = s.run(s.binary, "daemon", "--mock", success=False)
     assert "already running" in err, err
@@ -726,6 +740,7 @@ if __name__ == "__main__":
             s.start("--mock", "--fixed-time", config=HUB_FIXTURE)
             until(lambda: s.query("get_workspaces")[0]["rect"]["y"] == 26, message="exclusive zone")
             socket_tests(s)
+            stable_hover(s)
             navigate(s, "sway")
             adaptive_bar(s)
             radios_and_levels(s)
