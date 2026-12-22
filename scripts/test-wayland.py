@@ -8,6 +8,10 @@ import time
 
 from headless import Session, until
 
+# The original hub goldens include two simulated notifications. A daemon
+# launched with empty settings now correctly starts without a provider.
+HUB_FIXTURE = "[modules]\nnotifications=true"
+
 
 def nearby_config():
     path = Path("fixtures/nearby.json").resolve(strict=True)
@@ -79,6 +83,9 @@ def focus(s):
 
 
 def hotplug(s):
+    assert "disabled" in s.run(s.binary, "open", "notifications", success=False)
+    s.change(HUB_FIXTURE)
+    assert s.ses("get", "notifications")["count"] == 2
     for scale, expected in [(1.25, 150), (1.5, 180), (2, 240), (1, 120)]:
         s.swaymsg(f"output HEADLESS-1 scale {scale}")
         s.wait(lambda st: (st["outputs"][0]["bar"] or {}).get("scale120") == expected, f"scale {scale}")
@@ -613,7 +620,7 @@ def nested(s):
     s.stop()
     # This is still a real nested niri Wayland surface. --mock must use
     # its own desktop state and must never connect to niri IPC.
-    s.start("--fixed-time", "--mock", config="[modules]\nnotifications=true")
+    s.start("--fixed-time", "--mock", config=HUB_FIXTURE)
     assert not s.ses("stats")["niriListening"]
     navigate(s, "niri")
     nested_scale(s, live=False)
@@ -660,7 +667,7 @@ if __name__ == "__main__":
     if args.suite in ("sway", "both"):
         with Session(args.binary) as s:
             s.seat()
-            s.start("--mock", "--fixed-time", config="[modules]\nnotifications=true")
+            s.start("--mock", "--fixed-time", config=HUB_FIXTURE)
             until(lambda: s.query("get_workspaces")[0]["rect"]["y"] == 26, message="exclusive zone")
             socket_tests(s)
             navigate(s, "sway")
