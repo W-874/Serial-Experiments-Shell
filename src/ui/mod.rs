@@ -228,7 +228,7 @@ impl<'a> View<'a> {
             hover,
             back_to_controls: false,
             frame: Frame {
-                scene: Scene::new(w, h, theme.background),
+                scene: Scene::new(w, h, theme.surface),
                 targets: vec![],
                 max_scroll: 0,
                 notification_area: None,

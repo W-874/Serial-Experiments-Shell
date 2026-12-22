@@ -79,6 +79,7 @@ impl Shell {
             .filter(|p| p.output == output)
             .map(|p| p.root);
         let mut v = View::new(t, width, layout.height, None, hover);
+        v.frame.scene.background = t.background;
         for slot in &layout.slots {
             let m = slot.module;
             let r = slot.rect;
@@ -111,7 +112,7 @@ impl Shell {
                     let color = if ws.active {
                         t.on_accent
                     } else if ws.urgent {
-                        t.danger
+                        t.warning
                     } else {
                         t.secondary
                     };

@@ -44,11 +44,11 @@ impl View<'_> {
             if split {
                 self.frame
                     .scene
-                    .fill(Rect::new(359, 18, 1, 264), self.theme.track);
+                    .fill(Rect::new(359, 18, 1, 264), self.theme.border);
             } else if left {
                 self.frame
                     .scene
-                    .fill(Rect::new(18, h, w - 36, 1), self.theme.track);
+                    .fill(Rect::new(18, h, w - 36, 1), self.theme.border);
             }
             self.calendar(p.month, shell.now.date(), x, y, w);
             h = y + 300;
@@ -212,7 +212,7 @@ impl View<'_> {
         if media {
             self.frame
                 .scene
-                .fill(Rect::new(18, 111, w - 38, 1), t.track);
+                .fill(Rect::new(18, 111, w - 38, 1), t.border);
         }
         self.frame.scene.icon(
             27,

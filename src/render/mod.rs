@@ -474,6 +474,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn colors_never_change_the_geometry_or_text_of_offline_scenes() {
+        use crate::{config::Config, preview};
+        for (w, h) in [(1366, 768), (320, 360)] {
+            for &name in preview::SCENES {
+                let base = preview::scene(name, Config::default(), w, h, "test").unwrap();
+                for preset in Theme::presets() {
+                    let config = Config {
+                        theme: Theme::from_preset(preset).unwrap(),
+                        ..Config::default()
+                    };
+                    let next = preview::scene(name, config, w, h, "test").unwrap();
+                    assert_eq!(base.bounds(), next.bounds());
+                    assert_eq!(base.ops.len(), next.ops.len(), "{name} {preset}");
+                    for (left, right) in base.ops.iter().zip(&next.ops) {
+                        assert_eq!(
+                            (left.rect, &left.shape),
+                            (right.rect, &right.shape),
+                            "{name} {preset}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn private_previews_redact_debug_and_release_shared_thumbnails() {
         let mut scene = Scene::new(8, 8, Color(0));
         scene.private = true;

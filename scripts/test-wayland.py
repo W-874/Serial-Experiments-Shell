@@ -471,6 +471,17 @@ mediaCover = "user.png"
     assert panel(s, "clock", 300)["outputs"][0]["panel"] == old["outputs"][0]["panel"]
     assert color_at_center() == second
 
+    for preset in ("catppuccin-latte", "tokyo-night-moon", "material-3", "ses"):
+        st = s.change(base + f'preset = "{preset}"\n')
+        assert st["fontReloads"] == 0 and st["coverChanges"] == 1
+        assert panel(s, "clock", 300)["outputs"][0]["panel"] == old["outputs"][0]["panel"]
+        assert color_at_center() == second
+    previous = s.ses("stats")
+    s.config.write_text(base + 'preset = "missing-preset"\n')
+    s.wait(lambda st: st["rejected"] > previous["rejected"], "invalid palette rollback")
+    assert panel(s, "clock", 300)["reloads"] == previous["reloads"]
+    assert color_at_center() == second
+
     old = s.ses("stats")
     s.config.write_text(base + 'iconFont = "/no/such/SES-font.ttf"\n')
     s.wait(lambda st: st["rejected"] > old["rejected"], "unreadable icon font")

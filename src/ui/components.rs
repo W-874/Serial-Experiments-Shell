@@ -149,7 +149,7 @@ impl View<'_> {
             Align::Right,
         );
         if row.checked {
-            let checked = self.color(focused, t.accent);
+            let checked = self.color(focused, t.success);
             self.frame.scene.icon(w - 25, y, Icon::Check, 12, checked);
         } else if enabled {
             self.frame.scene.icon(w - 25, y, Icon::Right, 11, dim);
@@ -224,7 +224,7 @@ impl View<'_> {
         let w = self.w();
         self.frame
             .scene
-            .fill(Rect::new(PAD, y, w - 2 * PAD, 1), self.theme.track);
+            .fill(Rect::new(PAD, y, w - 2 * PAD, 1), self.theme.border);
     }
 
     pub(super) fn slider(&mut self, y: i32, slider: Slider, leading: Leading<'_>, s: &State) {

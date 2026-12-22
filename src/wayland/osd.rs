@@ -109,7 +109,7 @@ impl Osd {
         let (position, margin) = cfg.osd_for(&screen.name, active)?;
         let rect = placement(screen.w, screen.h, bar, position, margin);
         let theme = &cfg.theme;
-        let mut scene = Scene::new(rect.w, rect.h, theme.background);
+        let mut scene = Scene::new(rect.w, rect.h, theme.surface);
         let Level { percent, muted } = self.level;
         let icon = match self.kind {
             Module::Audio if muted => Icon::Mute,
