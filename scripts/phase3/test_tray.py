@@ -318,6 +318,22 @@ async def external(s, app, other, shots):
             await asyncio.to_thread(s.click, x, y, button)
         await calls(app, method, previous + 1)
     s.ses("close")
+    # A visible tray item has its own 28px target. The 8px group gap must
+    # belong to neither it nor the adjacent 35px system status button.
+    grouped = CONFIG.replace('right=["tray"]', 'right=["tray","bluetooth"]').replace(
+        "bluetooth=false", "bluetooth=true")
+    await asyncio.to_thread(s.change, grouped)
+    await status(s, count=1)
+    start = 1366 - 35
+    await asyncio.to_thread(s.click, start - 9, 12)
+    await calls(app, "Activate", 2)
+    for edge in (start - 8, start - 1):
+        await asyncio.to_thread(s.click, edge, 12)
+        assert s.ses("stats")["panel"] is None
+    await asyncio.to_thread(s.click, start, 12)
+    await asyncio.to_thread(s.wait, lambda st: st["panel"] == "bluetooth", "adjacent radio")
+    assert app.calls["Activate"] == 2
+    await asyncio.to_thread(s.change, CONFIG)
     # Transfer directly to another external watcher. SES must never queue.
     replacement.listing = ["org.example.Other"]
     assert await replacement.bus.request_name(WATCH) == RequestNameReply.IN_QUEUE

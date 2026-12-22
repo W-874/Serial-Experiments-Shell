@@ -3,6 +3,10 @@ use crate::config::{Bar, Config, Module, Module::*};
 use std::collections::BTreeSet;
 
 pub(crate) const TRAY_CELL: i32 = 28;
+const TRAY_GAP: i32 = 8;
+const STATUS_CELL: i32 = 35;
+pub(crate) const INDICATOR_ICON: i32 = 15;
+pub(crate) const INDICATOR_GAP: i32 = 5;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rect {
@@ -84,6 +88,8 @@ pub struct Layout {
 pub struct Capabilities {
     pub workspaces: usize,
     pub tray_items: usize,
+    /// Indexed by Module. None means the icon has no accompanying text.
+    pub percentages: [Option<u8>; Module::ALL.len()],
     // An offline radio is still an available capability.
     pub unavailable: BTreeSet<Module>,
 }
@@ -121,12 +127,17 @@ fn collect(cfg: &Config, caps: &Capabilities, visible: &[Slot]) -> Collection {
     result
 }
 
-fn width(m: Module, value: bool) -> i32 {
-    match (m, value) {
-        (Audio | Brightness | Network, true) => 58,
-        (Battery, true) => 66,
-        _ => 35,
-    }
+pub(crate) fn status_width(percent: Option<u8>) -> i32 {
+    let digits = match percent {
+        None => return STATUS_CELL,
+        Some(0..=9) => 1,
+        Some(10..=99) => 2,
+        Some(_) => 3,
+    };
+    // Seven pixels of padding on each side and one 8px column per
+    // character at 12px, including the '%' sign. Keep equal-length
+    // labels stable across icon, mute and charging state changes.
+    2 * 7 + INDICATOR_ICON + INDICATOR_GAP + 8 * (digits + 1)
 }
 
 fn right_slots(
@@ -145,41 +156,43 @@ fn right_slots(
         .iter()
         .copied()
         .filter(|&m| (m != Controls || controls) && caps.allows(cfg, m))
-        .collect::<Vec<_>>();
-    let mut sizes = right
-        .iter()
-        .map(|&m| {
-            if m == Tray {
+        .map(|module| {
+            let value = caps.percentages[module as usize].filter(|_| {
+                Module::PERCENTAGES.contains(&module) && !bar.icon_only.contains(&module)
+            });
+            let width = if module == Tray {
                 let count = caps.tray_items.min(cfg.tray.max_items)
                     + usize::from(caps.tray_items > cfg.tray.max_items);
                 TRAY_CELL * count as i32
             } else {
-                width(m, true)
+                status_width(value)
+            };
+            Slot {
+                module,
+                rect: Rect::new(0, 0, width, bar.height as i32),
+                value: value.is_some(),
             }
         })
-        .collect::<Vec<i32>>();
-    let mut need = sizes.iter().sum::<i32>();
+        .collect::<Vec<_>>();
+    let mut need = right.iter().map(|slot| slot.rect.w).sum::<i32>();
     // Take only the necessary whole cells from the tray. Its last remaining
     // cell becomes the overflow button if not all applications fit.
     if need > limit
-        && let Some(i) = right.iter().position(|m| *m == Tray)
+        && let Some(tray) = right.iter_mut().find(|s| s.module == Tray)
     {
-        let cells = ((need - limit + TRAY_CELL - 1) / TRAY_CELL).min(sizes[i] / TRAY_CELL - 1);
+        let cells = ((need - limit + TRAY_CELL - 1) / TRAY_CELL).min(tray.rect.w / TRAY_CELL - 1);
         need -= cells * TRAY_CELL;
-        sizes[i] -= cells * TRAY_CELL;
+        tray.rect.w -= cells * TRAY_CELL;
     }
     // Shrink values before dropping entire actions. Keep connection and panel
     // navigation reachable for as long as the physical space permits.
-    for (m, size) in right.iter().zip(&mut sizes) {
+    for slot in right.iter_mut().filter(|s| s.value) {
         if need <= limit {
             break;
         }
-        if *m == Tray {
-            continue;
-        }
-        let compact = width(*m, false);
-        need -= *size - compact;
-        *size = compact;
+        need -= slot.rect.w - STATUS_CELL;
+        slot.rect.w = STATUS_CELL;
+        slot.value = false;
     }
     for m in [
         Nearby, Mic, Night, Display, Keyboard, Lock, Tray, Clipboard, Bluetooth, Brightness,
@@ -188,25 +201,28 @@ fn right_slots(
         if need <= limit {
             break;
         }
-        if let Some(i) = right.iter().position(|&id| id == m) {
-            need -= sizes.remove(i);
-            right.remove(i);
+        if let Some(i) = right.iter().position(|s| s.module == m) {
+            need -= right.remove(i).rect.w;
         }
     }
-    let mut x = total - need;
+    // Use spare space at tray boundaries only. A gap never displaces a
+    // value, folds a tray item or becomes part of either adjacent target.
+    let boundaries = right
+        .windows(2)
+        .filter(|pair| pair[0].module == Tray || pair[1].module == Tray)
+        .count() as i32;
+    let gap = ((limit - need) / boundaries.max(1)).min(TRAY_GAP);
+    let mut x = total - need - gap * boundaries;
+    let mut previous = None;
+    for slot in &mut right {
+        if previous == Some(Tray) || (previous.is_some() && slot.module == Tray) {
+            x += gap;
+        }
+        slot.rect.x = x;
+        x += slot.rect.w;
+        previous = Some(slot.module);
+    }
     right
-        .into_iter()
-        .zip(sizes)
-        .map(|(module, w)| {
-            let rect = Rect::new(x, 0, w, bar.height as i32);
-            x += w;
-            Slot {
-                module,
-                rect,
-                value: w > width(module, false),
-            }
-        })
-        .collect()
 }
 
 impl Layout {
@@ -312,15 +328,14 @@ impl Layout {
 mod tests {
     use super::*;
     fn measure(cfg: &Config, w: i32) -> Layout {
-        Layout::measure(
-            cfg,
-            &Capabilities {
-                workspaces: 2,
-                ..Default::default()
-            },
-            "eDP-1",
-            w,
-        )
+        let mut caps = Capabilities {
+            workspaces: 2,
+            ..Default::default()
+        };
+        for (module, n) in [(Network, 82), (Audio, 64), (Brightness, 80), (Battery, 100)] {
+            caps.percentages[module as usize] = Some(n);
+        }
+        Layout::measure(cfg, &caps, "eDP-1", w)
     }
     #[test]
     fn reference_geometry_and_collection() {
@@ -407,7 +422,8 @@ mod tests {
                 assert_eq!(layout.tray_cell(i).unwrap().w, TRAY_CELL);
             }
             if let Some(rect) = layout.slot(Tray) {
-                assert_eq!(rect.x + rect.w, width - 35);
+                let gap = (width - 35 - rect.w).min(8);
+                assert_eq!(rect.x + rect.w + gap, width - 35);
                 assert_eq!(rect.w % TRAY_CELL, 0);
             }
         }
@@ -420,6 +436,52 @@ mod tests {
         let capped = at(&config, &caps, 800);
         assert_eq!(capped.tray_visible, 2);
         assert_eq!(capped.tray_cell(2), layout.tray_cell(2));
+    }
+
+    #[test]
+    fn tray_spacing_yields_to_contents_on_both_sides() {
+        let mut cfg = Config::parse(
+            "[bar]\nleft=[]\ncenter=[]\nright=['audio','tray','power']\n[modules]\ntray=true",
+        )
+        .unwrap();
+        let mut caps = Capabilities {
+            tray_items: 2,
+            ..Default::default()
+        };
+        caps.percentages[Audio as usize] = Some(0);
+        let at = |cfg: &Config, w| Layout::measure(cfg, &caps, "test", w);
+        let content = 50 + 2 * 28 + 35;
+        for extra in 0..=32 {
+            let layout = at(&cfg, content + extra);
+            assert_eq!(layout.tray_visible, 2);
+            let audio = layout.slot(Audio).unwrap();
+            assert_eq!(audio.w, 50);
+            let tray = layout.slot(Tray).unwrap();
+            let gap = (extra / 2).min(8);
+            assert_eq!(tray.x - audio.x - audio.w, gap);
+            assert_eq!(layout.slot(Power).unwrap().x - tray.x - tray.w, gap);
+        }
+        cfg.bar.right = vec![Tray];
+        assert_eq!(at(&cfg, 100).slot(Tray), Some(Rect::new(44, 0, 56, 26)));
+    }
+
+    #[test]
+    fn narrow_outputs_remove_only_as_much_text_as_necessary() {
+        let cfg = Config::parse(
+            "[bar]\nleft=[]\ncenter=[]\nright=['network','audio','brightness','battery']",
+        )
+        .unwrap();
+        let mut limit = 58 + 58 + 58 + 66;
+        for (i, module) in Module::PERCENTAGES.into_iter().enumerate() {
+            let full = measure(&cfg, limit);
+            assert!(full.slots[i].value);
+            let compact = measure(&cfg, limit - 1);
+            assert_eq!(compact.slots.len(), 4);
+            assert_eq!(compact.slot(module).unwrap().w, 35);
+            assert!(compact.slots[..=i].iter().all(|s| !s.value));
+            assert!(compact.slots[i + 1..].iter().all(|s| s.value));
+            limit -= full.slot(module).unwrap().w - 35;
+        }
     }
 
     #[test]

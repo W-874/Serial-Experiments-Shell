@@ -18,6 +18,22 @@ fn battery_color(s: &State, theme: &Theme) -> Color {
     }
 }
 
+// Layout, painting and hit testing must all agree about whether there is
+// a percentage. A real 0% is distinct from an unavailable reading.
+fn percentage(module: Module, s: &State) -> Option<u8> {
+    match module {
+        Network => s.network().map(|n| n.signal),
+        Audio => s.level(Slider::Volume),
+        Brightness => s.level(Slider::Brightness),
+        Battery if s.ready(Battery) => s.battery.percent,
+        _ => None,
+    }
+}
+
+pub(super) fn status_widths(s: &State) -> [i32; Module::PERCENTAGES.len()] {
+    Module::PERCENTAGES.map(|m| crate::layout::status_width(percentage(m, s)))
+}
+
 pub(super) fn icon(module: Module, s: &State) -> Icon {
     match module {
         Launcher => Icon::Launcher,
@@ -53,6 +69,9 @@ impl Shell {
             ..Default::default()
         };
         caps.tray_items = self.state().tray.items.len();
+        for module in Module::PERCENTAGES {
+            caps.percentages[module as usize] = percentage(module, self.state());
+        }
         for module in [Clipboard, Tray, Night, Notifications, Lock, Nearby, Battery] {
             if !self.available(module) {
                 caps.unavailable.insert(module);
@@ -152,13 +171,7 @@ impl Shell {
                 }
                 continue;
             }
-            let value = match m {
-                Network => s.network().map(|n| n.signal),
-                Battery if s.ready(Battery) => s.battery.percent,
-                Audio => s.level(Slider::Volume),
-                Brightness => s.level(Slider::Brightness),
-                _ => None,
-            };
+            let value = percentage(m, s);
             let status = Provider::of(m).map(|kind| s.health(kind));
             let hint = match m {
                 Power | Lock => m.label().to_owned(),

@@ -144,6 +144,7 @@ height = 26
 left = ["launcher", "workspaces", "window-title"]
 center = ["clock"]
 right = ["bluetooth", "network", "audio", "brightness", "battery", "control-center", "power"]
+iconOnly = []
 
 [controlCenter]
 autoCollect = true
@@ -153,7 +154,10 @@ exclude = ["clipboard"]
 ```
 
 - `theme` 颜色为 `#RRGGBB`。直角半径只能为 0。正文与背景、正文与悬停背景、强调色和反色文字要求至少 4.5:1，强调色、次要文字、危险色与背景要求至少 3:1。变更字体声明时重建字体和字形缓存。
-- `bar.height` 允许 20–64 个逻辑像素。`left` 和 `center` 允许的 ID 见上方示例。`right` 可放控制中心和任意可收纳项。空数组隐藏该区域的入口。`[outputs."输出名"]` 可分别覆盖 `enable`、`height`、`left`、`center`、`right`。名称与合成器报告的值精确匹配。
+- `bar.height` 允许 20–64 个逻辑像素。`left` 和 `center` 允许的 ID 见上方示例。`right` 可放控制中心和任意可收纳项。空数组隐藏该区域的入口。`[outputs."输出名"]` 可分别覆盖 `enable`、`height`、`left`、`center`、`right`、`iconOnly`。名称与合成器报告的值精确匹配。
+- Wi-Fi、音量、亮度和电池按百分比位数自动调整宽度。一位、两位、三位数分别占 50、58、66 个逻辑像素。0% 正常显示。没有读数时，入口与蓝牙等纯图标按钮一样宽，均为 35 个逻辑像素。空间紧张时，先收紧托盘间距并按需折叠图标，再从左到右隐藏百分比，最后才收纳整个入口。
+- `bar.iconOnly` 可列出 `network`、`audio`、`brightness`、`battery` 中任意几项，只隐藏对应的百分比，保留提示、面板和原有鼠标操作。例如在 `[bar]` 下写 `iconOnly = ["network", "battery"]`，再在 `[outputs."DP-1"]` 下写 `iconOnly = []`，即可在 DP-1 上恢复显示所有可用读数。
+- 顶栏示例可对照[只显示图标](screenshots/wayland/sway-icon-only.png)、[Wi-Fi 关闭](screenshots/panels/network-off.png)和[音量、亮度、电量均为 100%](screenshots/wayland/sway-max.png)。托盘图标与状态按钮的分组见[系统托盘](phase3/TRAY.md)。
 - `[modules]` 按稳定 ID 设置布尔值。原生通知接收、托盘、剪贴板、壁纸、OSD 和电源模式分别通过 `notifications`、`tray`、`clipboard`、`wallpaper`、`osd`、`power-profiles` 显式启用。信息中心的播放器与月历分别为 `media` 和 `calendar`。附近分享还需 `extensions.nearby.enable = true`。夜间色温仅有模拟开关。
 - 可收纳项依次为 `bluetooth`、`network`、`audio`、`brightness`、`battery`、`power`、`nearby`、`microphone`、`night-light`、`display`、`keyboard`、`lock`、`tray`、`clipboard`。`order` 中的 ID 优先，其余按此顺序。排除项不自动收纳。固定项可与 Bar 同时出现，在控制中心只保留一次。若要固定剪贴板，从显式的 `exclude` 数组移除它。关闭自动收纳后只保留固定项。无条目则省去控制中心按钮。
 - 例如，从 `bar.right` 删去 `bluetooth`，仍能从控制中心和 `ses open bluetooth` 访问。写入 `[modules]` 下的 `bluetooth = false` 后，任何固定和自动收纳都不能重新启用该模块。关闭蓝牙适配器时仍保留开启入口。

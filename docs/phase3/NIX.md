@@ -53,11 +53,13 @@ modules = [ ./configuration.nix ses.nixosModules.default ];
         left = [ "launcher" "workspaces" "window-title" ];
         center = [ "clock" ];
         right = [ "network" "audio" "battery" "control-center" "power" ];
+        iconOnly = [ "network" "audio" ];
       };
       modules = { bluetooth = false; notifications = false; };
       outputs."DP-1" = {
         height = 30;
         right = [ "audio" "control-center" "power" ];
+        iconOnly = [ ];
       };
       outputs."HDMI-A-1".enable = false;
       launcher.terminal = [ (lib.getExe pkgs.foot) "--" ];
@@ -65,6 +67,8 @@ modules = [ ./configuration.nix ses.nixosModules.default ];
   };
 }
 ```
+
+这里的 `bar.iconOnly` 让网络和音量只显示图标。DP-1 用空列表覆盖全局值，有音量读数时显示百分比。列表也支持 `brightness` 和 `battery`。
 
 Home Manager 只管理一份 `xdg.configFile."ses/config.toml"`。即使 `settings = { };` 也会创建该文件，以便使用程序内置默认值。如果手写文件已存在，先把需要的内容移入声明式配置，避免同一路径有多个来源。也可直接用 `settings = builtins.fromTOML (builtins.readFile ./ses.toml);` 复用已有 TOML。
 

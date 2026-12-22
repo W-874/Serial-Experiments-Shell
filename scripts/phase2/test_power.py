@@ -87,17 +87,21 @@ class Logind(Fixture):
         return Message.new_method_return(msg)
 
 
-def bar_color(s, expected):
-    """Observe the icon and digits before any panel selection overrides them."""
+def bar_color(s, expected, percent):
+    """Observe centering and color before a panel selection overrides them."""
     shot = s.root / "battery.png"
+    width = 50 if percent < 10 else 58 if percent < 100 else 66
 
     def visible():
         s.run("grim", "-o", "HEADLESS-1", "-t", "png", shot)
         with Image.open(shot) as image:
-            area = image.crop((image.width - 66, 0, image.width, 26)).convert("RGB")
+            area = image.crop((image.width - width, 0, image.width, 26)).convert("RGB")
+            ink = area.getbbox()
+            if not ink or abs(ink[0] - (width - ink[2])) > 2:
+                return False
             # Thin glyphs can be antialiased on every pixel. Check the
-            # strongest ink in each half against the expected color on black.
-            for box in [(0, 0, 28, 26), (30, 0, 66, 26)]:
+            # strongest ink of the icon and the label separately on black.
+            for box in [(0, 0, 23, 26), (26, 0, width, 26)]:
                 actual = max((rgb for _, rgb in area.crop(box).getcolors(4096)), key=sum)
                 opacity = max(actual) / max(expected)
                 if not 0.65 <= opacity <= 1 or any(
@@ -106,7 +110,7 @@ def bar_color(s, expected):
                     return False
             return True
 
-    until(visible, message=f"battery ink {expected}")
+    until(visible, message=f"battery ink {expected} at {percent}% in {width}px")
 
 
 async def test_battery(s, service, login, shots):
@@ -117,23 +121,23 @@ async def test_battery(s, service, login, shots):
     assert st["services"]["subscriptions"] == 2
     assert st["services"]["connections"] == 1
     accent, normal, danger = (125, 207, 255), (229, 229, 229), (247, 118, 142)
-    await asyncio.to_thread(bar_color, s, accent)
+    await asyncio.to_thread(bar_color, s, accent, 66)
     service.change(DISPLAY, DEVICE, State=V("u", 4), Percentage=V("d", 100.))
     await expect(s, "battery", ac=True, charging=False, percent=100)
-    await asyncio.to_thread(bar_color, s, accent)
+    await asyncio.to_thread(bar_color, s, accent, 100)
     service.change(LINE, DEVICE, Online=V("b", False))
     await expect(s, "battery", ac=False, percent=100)
-    await asyncio.to_thread(bar_color, s, normal)
-    for n, expected in ((21, normal), (20, danger)):
+    await asyncio.to_thread(bar_color, s, normal, 100)
+    for n, expected in ((99, normal), (21, normal), (20, danger), (9, danger), (0, danger)):
         service.change(DISPLAY, DEVICE, State=V("u", 2), Percentage=V("d", float(n)))
         await expect(s, "battery", percent=n, ac=False)
-        await asyncio.to_thread(bar_color, s, expected)
+        await asyncio.to_thread(bar_color, s, expected, n)
     service.change(DISPLAY, DEVICE, Percentage=V("d", 26.), WarningLevel=V("u", 3))
     await expect(s, "battery", ac=False, percent=26)
-    await asyncio.to_thread(bar_color, s, danger)
+    await asyncio.to_thread(bar_color, s, danger, 26)
     service.change(LINE, DEVICE, Online=V("b", True))
     await expect(s, "battery", ac=True)
-    await asyncio.to_thread(bar_color, s, accent)
+    await asyncio.to_thread(bar_color, s, accent, 26)
     service.change(DISPLAY, DEVICE, WarningLevel=V("u", 1))
     await open_panel(s, "battery")
     await asyncio.to_thread(s.key, "Home", "Return")

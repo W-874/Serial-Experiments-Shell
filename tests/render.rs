@@ -150,7 +150,15 @@ fn bar_percentages_center_the_ink_at_all_widths_and_scales() {
     let theme = Theme::default();
     for icons in [true, false] {
         let mut renderer = Renderer::new(&theme, icons).unwrap();
-        for n in [1, 9, 10, 55, 99, 100] {
+        for (n, width) in [
+            (0, 50),
+            (1, 50),
+            (9, 50),
+            (10, 58),
+            (55, 58),
+            (99, 58),
+            (100, 66),
+        ] {
             let mut device = Mock::default();
             device.0.battery.percent = Some(n);
             device.0.backlight.current = n.into();
@@ -167,7 +175,9 @@ fn bar_percentages_center_the_ink_at_all_widths_and_scales() {
                     Module::Brightness,
                     Module::Battery,
                 ] {
-                    let rect = scale_rect(layout.slot(module).unwrap(), scale);
+                    let slot = layout.slot(module).unwrap();
+                    assert_eq!(slot.w, width, "{module:?} {n}%");
+                    let rect = scale_rect(slot, scale);
                     let ink = ink_bounds(&image, rect, 16);
                     let left = ink.x - rect.x;
                     let right = rect.w - left - ink.w;
@@ -181,6 +191,68 @@ fn bar_percentages_center_the_ink_at_all_widths_and_scales() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn icon_only_status_targets_match_bluetooth_and_keep_their_actions() {
+    use Module::*;
+    let cfg = Config::parse(
+        "[bar]\niconOnly=['network','audio','brightness','battery']\n\
+         [outputs.DP-1]\niconOnly=[]\n[outputs.DP-2]\niconOnly=['battery']",
+    )
+    .unwrap();
+    let desktop = MockDesktop::default().desktop("test");
+    let mut missing = Mock::default();
+    missing.0.wifi.connected = None;
+    missing.0.audio.output = None;
+    missing.0.backlight.maximum = 0;
+    missing.0.battery.percent = None;
+    for (device, output, expected) in [
+        (Mock::default(), "test", [35, 35, 35, 35]),
+        (Mock::default(), "DP-1", [58, 58, 58, 66]),
+        (Mock::default(), "DP-2", [58, 58, 58, 35]),
+        (missing, "DP-1", [35, 35, 35, 35]),
+    ] {
+        let shell = Shell::new(cfg.clone(), device, preview::time());
+        let layout = shell.layout(output, 1366, &desktop);
+        let frame = shell.bar(output, 1366, &desktop, &layout, None);
+        let bluetooth = layout.slot(Bluetooth).unwrap();
+        assert_eq!(bluetooth.w, 35);
+        let mut x = bluetooth.x + bluetooth.w;
+        for (module, width) in [Network, Audio, Brightness, Battery]
+            .into_iter()
+            .zip(expected)
+        {
+            let action = Action::Entry(module);
+            let target = frame.find(&action).unwrap();
+            assert_eq!(target.rect, Rect::new(x, 0, width, bluetooth.h));
+            assert!(!target.name.is_empty());
+            assert_eq!(frame.hit(x as f64, 0.).unwrap().action, action);
+            x += width;
+            assert_eq!(frame.hit(x as f64 - 0.01, 25.).unwrap().action, action);
+            assert_ne!(frame.hit(x as f64, 12.).unwrap().action, action);
+        }
+        assert_eq!(x, 1366 - 70);
+    }
+}
+
+#[test]
+fn moving_status_entries_repaint_both_old_and_new_bounds() {
+    let desk = MockDesktop::default().desktop("test");
+    let mut r = renderer();
+    let mut previous = None;
+    for n in [Some(9), Some(10), Some(99), Some(100), None, Some(0)] {
+        let mut mock = Mock::default();
+        mock.0.battery.percent = n;
+        let mut shell = Shell::new(Config::default(), mock, preview::time());
+        shell.open("test", Module::Battery, false);
+        let layout = shell.layout("test", 1366, &desk);
+        let scene = shell.bar("test", 1366, &desk, &layout, None).scene;
+        if let Some(old) = previous {
+            compare_update(&mut r, &old, &scene);
+        }
+        previous = Some(scene);
     }
 }
 
@@ -286,7 +358,7 @@ fn color_changes_reuse_masks_and_missing_icon_font_preserves_targets() {
 }
 
 #[test]
-fn full_percentages_fit_the_original_bar_slots() {
+fn full_percentages_fit_all_four_status_entries() {
     if !locked_fonts() {
         return;
     }
@@ -323,9 +395,14 @@ fn full_percentages_fit_the_original_bar_slots() {
             let bounds = ink_bounds(&full, scale_rect(Rect::new(0, 0, 80, 32), scale), 0);
             let expected = crop(&full, bounds);
             let image = r.draw(&bar, scale).unwrap();
-            for module in [Module::Audio, Module::Brightness, Module::Network] {
+            for module in [
+                Module::Audio,
+                Module::Brightness,
+                Module::Network,
+                Module::Battery,
+            ] {
                 let slot = layout.slot(module).unwrap();
-                assert_eq!(slot.w, 58);
+                assert_eq!(slot.w, 66);
                 let rect = scale_rect(slot, scale);
                 let ink = ink_bounds(&image, rect, 0);
                 let start = ink.x + ink.w - bounds.w;

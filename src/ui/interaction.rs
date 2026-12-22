@@ -121,6 +121,7 @@ impl Shell {
     pub(crate) fn receive(&mut self) -> Option<Invalidated> {
         let sys = self.state();
         let before = sys.health;
+        let widths = super::bar::status_widths(sys);
         let items = sys.tray.items_revision;
         let token = self.approval().map(|v| v.token);
         if !self.devices.drain() {
@@ -128,6 +129,7 @@ impl Shell {
         }
         let sys = self.state();
         let after = sys.health;
+        let resized = widths != super::bar::status_widths(sys);
         let same_items = items == sys.tray.items_revision;
         let changed_form = token != self.approval().map(|v| v.token);
         let replaced =
@@ -197,7 +199,7 @@ impl Shell {
                 .into_iter()
                 .any(|p| p != Provider::Tray && replaced(p));
         Some(Invalidated {
-            bar: !same_items || (invalidated && !menu_only),
+            bar: resized || !same_items || (invalidated && !menu_only),
             panel: invalidated,
         })
     }

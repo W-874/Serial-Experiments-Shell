@@ -2,7 +2,7 @@
 //! for the entire process. Colors are deliberately absent from all cache keys.
 use super::{Align, Icon};
 use crate::config::{Color, Theme};
-use crate::layout::Rect;
+use crate::layout::{INDICATOR_GAP, INDICATOR_ICON, Rect};
 use cosmic_text::{
     Attrs, Buffer, CacheKeyFlags, Family, FontSystem, Metrics, PhysicalGlyph, Shaping, SwashCache,
     SwashContent, Wrap, fontdb,
@@ -308,9 +308,9 @@ impl Fonts {
     }
 
     fn indicator(&mut self, icon: Icon, value: u8, scale: f32, limit: i32) -> Line {
-        let mut line = self.icon_line(icon, 15. * scale);
+        let mut line = self.icon_line(icon, INDICATOR_ICON as f32 * scale);
         self.center_ink(&mut line);
-        let offset = line.width + (5. * scale).round() as i32;
+        let offset = line.width + (INDICATOR_GAP as f32 * scale).round() as i32;
         let mut text = self.fit(&format!("{value}%"), 12. * scale, limit - offset);
         self.center_ink(&mut text);
         for g in &mut text.glyphs {

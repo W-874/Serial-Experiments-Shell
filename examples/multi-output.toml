@@ -6,6 +6,8 @@ right = ["network", "audio", "battery", "control-center", "power"]
 height = 30
 left = ["workspaces", "window-title"]
 right = ["audio", "control-center", "power"]
+# Keep the volume button and its tooltip on this output, without the label.
+iconOnly = ["audio"]
 
 [outputs.HDMI-A-1]
 enable = false

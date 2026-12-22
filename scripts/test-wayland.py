@@ -165,6 +165,34 @@ def config(s):
     print("Reload, rollback, hidden vs disabled, Bar off, Nearby Share keyboard focus OK")
 
 
+def adaptive_bar(s):
+    # Exercise both edges of the five adjacent icons after a live reload.
+    modules = ["bluetooth", "network", "audio", "brightness", "battery"]
+    base = f"[bar]\niconOnly={json.dumps(modules[1:])}"
+    s.swaymsg("seat seat0 cursor set 400 500")
+    s.change(base)
+    grab(s, "sway-icon-only")
+    end = 1366 - 2 * 35  # control center and power
+    for i, root in enumerate(modules):
+        x = end - (len(modules) - i) * 35
+        s.click(x + 1, 12)
+        panel(s, root)
+        s.click(x + 33, 12)
+        panel(s, None)
+
+    # The per-output override restores the measured 58/58/58/66px cells.
+    s.change(base + "\n[outputs.HEADLESS-1]\niconOnly=[]")
+    x = end
+    for root, width in zip(reversed(modules), [66, 58, 58, 58, 35]):
+        x -= width
+        s.click(x + 1, 12)
+        panel(s, root)
+    s.key("Escape")
+    panel(s, None)
+    s.change(HUB_FIXTURE)
+    print("Icon-only, per-output percentage restoration and adjacent targets OK")
+
+
 def socket_tests(s):
     err = s.run(s.binary, "daemon", "--mock", success=False)
     assert "already running" in err, err
@@ -597,7 +625,8 @@ def reconnect(s):
 def nested(s):
     s.seat()
     s.nest_niri()
-    s.start("--fixed-time")
+    # The title golden must not depend on the current sysfs brightness.
+    s.start("--fixed-time", config="[bar]\niconOnly=['brightness']")
     s.wait(lambda st: st["niri"], "niri EventStream")
     focus(s)
     grab(s, "niri-title")
@@ -609,7 +638,9 @@ def nested(s):
     assert next(w["id"] for w in s.niri_msg("workspaces") if w["is_focused"]) == second
     # The niri feed is live but hosts no system services. Exercise the
     # same switching sequence with service-unavailable panels as well.
-    for x, root in [(683,"clock"),(1085,"network"),(1038,"bluetooth")]:
+    # Keep the two icon-only targets independent of any backlight in /sys.
+    s.change("[bar]\nright=['bluetooth','network']")
+    for x, root in [(683, "clock"), (1348, "network"), (1313, "bluetooth")]:
         s.click(x, 12)
         panel(s, root)
     s.key("Escape")
@@ -681,6 +712,7 @@ if __name__ == "__main__":
             until(lambda: s.query("get_workspaces")[0]["rect"]["y"] == 26, message="exclusive zone")
             socket_tests(s)
             navigate(s, "sway")
+            adaptive_bar(s)
             radios_and_levels(s)
             config(s)
             hotplug(s)

@@ -155,6 +155,7 @@ impl Module {
     pub const RIGHT: &'static [Self] = &[
         Bluetooth, Network, Audio, Brightness, Battery, Controls, Power,
     ];
+    pub(crate) const PERCENTAGES: [Self; 4] = [Network, Audio, Brightness, Battery];
     pub const COLLECT: &'static [Self] = &[
         Bluetooth, Network, Audio, Brightness, Battery, Power, Nearby, Mic, Night, Display,
         Keyboard, Lock, Tray, Clipboard,
@@ -197,6 +198,9 @@ pub struct Bar {
     pub left: Vec<Module>,
     pub center: Vec<Module>,
     pub right: Vec<Module>,
+    /// Hide only the percentage. Keep the entry and its full tooltip.
+    #[serde(rename = "iconOnly")]
+    pub icon_only: Vec<Module>,
 }
 impl Default for Bar {
     fn default() -> Self {
@@ -206,6 +210,7 @@ impl Default for Bar {
             left: vec![Launcher, Workspaces, Title],
             center: vec![Clock],
             right: Module::RIGHT.to_vec(),
+            icon_only: Vec::new(),
         }
     }
 }
@@ -220,6 +225,8 @@ pub struct Output {
     pub left: Option<Vec<Module>>,
     pub right: Option<Vec<Module>>,
     pub center: Option<Vec<Module>>,
+    #[serde(rename = "iconOnly")]
+    pub icon_only: Option<Vec<Module>>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -438,6 +445,9 @@ impl Config {
             if let Some(right) = &over.right {
                 bar.right.clone_from(right);
             }
+            if let Some(icon_only) = &over.icon_only {
+                bar.icon_only.clone_from(icon_only);
+            }
         }
         bar
     }
@@ -498,6 +508,15 @@ impl Bar {
             return Err(format!("{key}.height must be 20..64"));
         }
         let mut seen = BTreeSet::new();
+        for &m in &self.icon_only {
+            if !Module::PERCENTAGES.contains(&m) {
+                return Err(format!("{} has no percentage in {key}.iconOnly", m.id()));
+            }
+            if !seen.insert(m) {
+                return Err(format!("duplicate {key}.iconOnly entry: {}", m.id()));
+            }
+        }
+        seen.clear();
         for (group, items) in [
             ("left", &self.left),
             ("center", &self.center),
@@ -557,6 +576,9 @@ mod tests {
             ),
             ("[bar]\nright=['network','network']", "right"),
             ("[bar]\ncenter=['battery']", "center"),
+            ("[bar]\niconOnly=['audio','audio']", "iconOnly"),
+            ("[bar]\niconOnly=['bluetooth']", "iconOnly"),
+            ("[outputs.DP-1]\niconOnly=['tray']", "DP-1.iconOnly"),
             ("[theme]\naccent='#010101'", "accent"),
             ("[theme]\naccent='#zzzzzz'", "accent"),
             ("[theme]\niconFont=''", "iconFont"),
