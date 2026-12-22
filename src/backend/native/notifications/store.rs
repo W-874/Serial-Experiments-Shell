@@ -1,7 +1,8 @@
 //! The server owns both live requests and inert history. Only the copied
 //! display fields enter the UI. Sender identities and action keys stay here.
 use super::{
-    Command, Feedback, Notice, NotificationConfig, NotificationsSnapshot, Request, Result, revision,
+    Command, Feedback, Notice, NoticeUrgency, NotificationConfig, NotificationsSnapshot, Request,
+    Result, revision,
 };
 use std::{
     collections::VecDeque,
@@ -19,7 +20,7 @@ pub(super) struct Submission {
     pub default_action: bool,
     pub transient: bool,
     pub resident: bool,
-    pub critical: bool,
+    pub urgency: NoticeUrgency,
     pub timeout: i32,
 }
 
@@ -143,7 +144,7 @@ impl Store {
         let default = Duration::from_millis(u64::from(self.config.timeout_ms));
         let lifetime = match input.timeout {
             0 => None,
-            -1 if input.critical || input.resident => None,
+            -1 if input.urgency == NoticeUrgency::Critical || input.resident => None,
             -1 => Some(default),
             millis => Some(Duration::from_millis(millis as u64)),
         };
@@ -151,6 +152,7 @@ impl Store {
         self.entries.push_front(Entry {
             view: Notice {
                 id,
+                urgency: input.urgency,
                 app: input.app,
                 summary: input.summary,
                 body: input.body,

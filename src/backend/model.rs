@@ -400,8 +400,17 @@ impl SessionSnapshot {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NoticeUrgency {
+    Low,
+    #[default]
+    Normal,
+    Critical,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Notice {
+    pub urgency: NoticeUrgency,
     pub id: u32,
     pub app: String,
     pub summary: String,

@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
 
+from PIL import Image
 from dbus_next import Message, MessageType, Variant
 from dbus_next.aio import MessageBus
 from dbus_next.constants import MessageFlag, NameFlag, RequestNameReply
@@ -192,6 +193,57 @@ async def protocol(s, client, other, shots):
     await status(s, count=0, active=0)
 
 
+async def urgency_colors(s, client, shots):
+    # Identical messages on a private seat. Only the urgency byte differs.
+    palette = [(162, 162, 162), (125, 207, 255), (247, 118, 142)]
+    ids = []
+
+    async def capture(name, surface):
+        state = await asyncio.to_thread(s.wait, lambda st: st["outputs"][0][surface],
+                                        "mapped private " + surface)
+        rect = state["outputs"][0][surface]
+        path = (shots or s.root) / f"private-urgency-{name}.png"
+        path.parent.mkdir(exist_ok=True, parents=True)
+        await asyncio.to_thread(s.shot, path)
+        x, y = rect["x"], rect["y"]
+        with Image.open(path) as im:
+            return im.crop((x, y, x + rect["width"], y + rect["height"])).convert("RGB")
+
+    def check_color(image, rect, expected):
+        # Allow for antialiasing at glyph edges.
+        colors = image.crop(rect).getcolors(maxcolors=65536)
+        assert colors and any(max(abs(a - b) for a, b in zip(rgb, expected)) < 12
+                              for _, rgb in colors), (rect, expected)
+
+    for level, name in enumerate(("low", "normal", "critical")):
+        ids.append(await client.notify(hints={"urgency": Variant("y", level)}))
+        await status(s, count=len(ids), active=len(ids), popup=True)
+        popup = await capture(name, "popup")
+        assert popup.size == (360, 96)
+        check_color(popup, (10, 8, 41, 35), palette[level])
+        check_color(popup, (12, 38, 305, 62), palette[level])
+        if not level:
+            original = popup
+        else:
+            for region in [(45, 0, 360, 36), (0, 63, 360, 96)]:
+                assert popup.crop(region).tobytes() == original.crop(region).tobytes()
+
+    await open_hub(s)
+    history = await capture("history", "panel")
+    for row, color in enumerate(reversed(palette)):
+        y = 67 + row * 60
+        check_color(history, (10, y - 14, 43, y + 12), color)
+    await keys(s, "Home", "Tab", "Tab", "Return")
+    detail = await capture("detail", "panel")
+    check_color(detail, (12, 50, 300, 74), palette[2])
+    s.ses("close")
+    for notice in ids:
+        await rpc(client.bus, "CloseNotification", "u", [notice])
+        await client.event("NotificationClosed", notice, 3)
+    await status(s, count=0, active=0, popup=False)
+    print("Low, normal and critical colors in popup, history and detail OK")
+
+
 async def popup_action(s, client):
     original = await owners(client.bus)
     await asyncio.to_thread(s.add_monitor)
@@ -297,6 +349,7 @@ async def exercise(s, shots):
     try:
         await arbitration(s, client, other)
         await protocol(s, client, other, shots)
+        await urgency_colors(s, client, shots)
         await popup_action(s, client)
         await interactions(s, client, shots)
         await lifecycle(s, client, other, shots)

@@ -2,11 +2,34 @@
 //! existing history view; callbacks are valid only for the current snapshot.
 use super::{Action, Frame, Shell, View};
 use crate::{
-    backend::{Command, Notice},
+    backend::{Command, Notice, NoticeUrgency},
+    config::{Color, Theme},
     layout::Rect,
     render::{Align, Icon},
 };
 use unicode_segmentation::UnicodeSegmentation;
+
+impl NoticeUrgency {
+    // The history list has distinct normal colors for its icon and text.
+    // The urgency hint never changes the content, icons or hit targets.
+    pub(super) fn tint(self, theme: &Theme, normal: Color) -> Color {
+        match self {
+            Self::Low => theme.secondary,
+            Self::Normal => normal,
+            Self::Critical => theme.danger,
+        }
+    }
+}
+
+fn message_colors(notice: &Notice, theme: &Theme) -> (Color, Color) {
+    let title = notice.urgency.tint(theme, theme.accent);
+    let body = if notice.summary.is_empty() {
+        title
+    } else {
+        theme.secondary
+    };
+    (title, body)
+}
 
 impl Shell {
     pub(crate) fn popup(&self, width: i32, hover: Option<&Action>) -> Option<Frame> {
@@ -32,6 +55,7 @@ impl Shell {
             .find(|(_, n)| n.id == id && n.active)?;
         let w = width.min(360);
         let t = &self.cfg.theme;
+        let (title_color, body_color) = message_colors(notice, t);
         let buttons = notice.actions.len().min(2);
         let body = if notice.body.is_empty() { 72 } else { 96 };
         let mut view = View::new(t, w, body + buttons as i32 * 40, None, hover);
@@ -45,7 +69,7 @@ impl Shell {
             Action::Device(Command::Dismiss(i)),
             "移除",
         );
-        view.frame.scene.icon(26, 22, Icon::Bell, 14, t.accent);
+        view.frame.scene.icon(26, 22, Icon::Bell, 14, title_color);
         view.frame.scene.text(
             Rect::new(47, 10, w - 92, 24),
             &notice.app,
@@ -60,7 +84,7 @@ impl Shell {
             Rect::new(18, 38, w - 66, 24),
             &notice.summary,
             14,
-            t.foreground,
+            title_color,
             Align::Left,
         );
         if !notice.body.is_empty() {
@@ -68,7 +92,7 @@ impl Shell {
                 Rect::new(18, 62, w - 66, 24),
                 &notice.body,
                 13,
-                t.secondary,
+                body_color,
                 Align::Left,
             );
         }
@@ -90,10 +114,8 @@ impl View<'_> {
         let w = self.w();
         let mut y = 50;
         // Keep the detail page readable even for long tokens without spaces.
-        for (paragraph, size, color) in [
-            (&n.summary, 14, self.theme.foreground),
-            (&n.body, 13, self.theme.secondary),
-        ] {
+        let (title_color, body_color) = message_colors(n, self.theme);
+        for (paragraph, size, color) in [(&n.summary, 14, title_color), (&n.body, 13, body_color)] {
             if paragraph.is_empty() {
                 continue;
             }

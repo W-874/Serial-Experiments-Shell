@@ -1,7 +1,7 @@
 //! Freedesktop Notifications 1.3. Decode borrowed wire values in the bus
 //! callback. No image buffers, descriptors or original messages enter a queue.
 use super::{
-    NAME, PATH,
+    NAME, NoticeUrgency, PATH,
     store::{Event, Store, Submission},
 };
 use crate::backend::label;
@@ -90,7 +90,13 @@ impl Submission {
             match key {
                 "transient" => input.transient = value.get().unwrap_or(false),
                 "resident" => input.resident = value.get().unwrap_or(false),
-                "urgency" => input.critical = value.get::<u8>() == Some(2),
+                "urgency" => {
+                    input.urgency = match value.get::<u8>() {
+                        Some(0) => NoticeUrgency::Low,
+                        Some(2) => NoticeUrgency::Critical,
+                        _ => NoticeUrgency::Normal,
+                    }
+                }
                 _ => {}
             }
         }
@@ -265,10 +271,33 @@ mod tests {
         assert_eq!(data.app, "测试");
         assert_eq!(data.summary, "标题 下一行");
         assert_eq!(data.body.chars().count(), 512);
-        assert!(data.critical && data.resident && data.transient);
+        assert_eq!(data.urgency, NoticeUrgency::Critical);
+        assert!(data.resident && data.transient);
         assert!(data.default_action);
         assert_eq!(data.actions.len(), MAX_ACTIONS);
         assert_eq!(data.actions[0], ("0".into(), "查看".into()));
+    }
+
+    #[test]
+    fn urgency_accepts_only_standard_bytes_and_defaults_to_normal() {
+        for (hint, expected) in [
+            (None, NoticeUrgency::Normal),
+            (Some(Box::new(0u8) as Box<dyn RefArg>), NoticeUrgency::Low),
+            (Some(Box::new(1u8)), NoticeUrgency::Normal),
+            (Some(Box::new(2u8)), NoticeUrgency::Critical),
+            (Some(Box::new(255u8)), NoticeUrgency::Normal),
+            (Some(Box::new(2u32)), NoticeUrgency::Normal),
+        ] {
+            let mut hints = PropMap::new();
+            if let Some(value) = hint {
+                hints.insert("urgency".into(), Variant(value));
+            }
+            let call = notify(Vec::<String>::new(), hints, -1);
+            let Method::Notify(data) = Method::parse(&call).unwrap() else {
+                panic!()
+            };
+            assert_eq!(data.urgency, expected);
+        }
     }
 
     #[test]

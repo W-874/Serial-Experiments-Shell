@@ -11,7 +11,7 @@ use super::{
     revision,
 };
 use crate::{
-    backend::{Command, Feedback, Notice, NotificationsSnapshot, Status},
+    backend::{Command, Feedback, Notice, NoticeUrgency, NotificationsSnapshot, Status},
     config::NotificationConfig,
 };
 use dbus::{

@@ -264,8 +264,8 @@ impl View<'_> {
                 Action::Page(Page::Notice(index)),
                 format!("{} · {}", n.app, n.headline()),
             );
-            let accent = self.color(focus, t.accent);
-            let fg = self.color(focus, t.foreground);
+            let accent = self.color(focus, n.urgency.tint(t, t.accent));
+            let fg = self.color(focus, n.urgency.tint(t, t.foreground));
             let dim = self.color(focus, t.secondary);
             let icon = match n.app.as_str() {
                 "Bluetooth" => Icon::Bluetooth,
@@ -297,7 +297,7 @@ impl View<'_> {
                 Rect::new(48, y + 12, w - 68, 24),
                 n.headline(),
                 13,
-                dim,
+                self.color(focus, n.urgency.tint(t, t.secondary)),
                 Align::Left,
             );
         }

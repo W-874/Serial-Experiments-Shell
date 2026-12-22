@@ -1,5 +1,5 @@
 use super::{
-    Command, Feedback, NotificationConfig, Request,
+    Command, Feedback, NoticeUrgency, NotificationConfig, Request,
     store::{Event, Reason, Store, Submission},
 };
 use std::time::{Duration, Instant};
@@ -63,6 +63,35 @@ fn replacement_is_atomic_and_retires_the_previous_action() {
         store.events,
         [(A.into(), id, Event::Closed(Reason::Withdrawn))]
     );
+}
+
+#[test]
+fn replacement_changes_urgency_and_expiry_preserves_the_last_tint() {
+    let now = Instant::now();
+    let mut store = Store::new(config());
+    let id = store
+        .notify(
+            A.into(),
+            Submission {
+                urgency: NoticeUrgency::Critical,
+                ..example()
+            },
+            now,
+        )
+        .unwrap();
+    assert_eq!(store.snapshot().items[0].urgency, NoticeUrgency::Critical);
+    let revised = Submission {
+        replace: id,
+        urgency: NoticeUrgency::Low,
+        ..example()
+    };
+    assert_eq!(store.notify(A.into(), revised, now), Some(id));
+    store.expire(now + Duration::from_secs(2));
+    let view = store.snapshot();
+    assert_eq!(view.items.len(), 1);
+    assert_eq!(view.items[0].urgency, NoticeUrgency::Low);
+    assert!(!view.items[0].active);
+    assert_eq!(view.popup, None);
 }
 
 #[test]
@@ -153,7 +182,7 @@ fn limits_quiet_and_resume_never_resurrect_a_popup() {
     let now = Instant::now();
     let mut store = Store::new(config());
     let critical = || Submission {
-        critical: true,
+        urgency: NoticeUrgency::Critical,
         ..example()
     };
     let oldest = store.notify(A.into(), critical(), now).unwrap();
