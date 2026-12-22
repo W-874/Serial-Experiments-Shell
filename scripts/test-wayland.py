@@ -378,6 +378,47 @@ def standalone(s):
     print("Standalone launch has no Bar, reserved area or running timer")
 
 
+def asynchronous_fonts(s):
+    """A blocked resolver must not prevent unrelated IPC or Wayland input."""
+    import sys
+    font = os.environ.get("SES_FONT")
+    assert font and Path(font).is_file(), "run via scripts/with-test-fonts.sh"
+    s.seat()
+    # Install only for this subprocess in its disposable XDG_RUNTIME_DIR.
+    resolver = s.root / "fc-match"
+    resolver.write_text(f"""#!{sys.executable}
+import os, time
+from pathlib import Path
+root = Path(os.environ['XDG_RUNTIME_DIR'])
+(root/'entered').touch()
+end = time.monotonic()+5
+while not (root/'continue').exists() and time.monotonic() < end:
+    time.sleep(0.02)
+print(os.environ['SES_FONT'], end='')
+""")
+    resolver.chmod(0o700)
+    s.env["PATH"] = str(s.root) + os.pathsep + s.env["PATH"]
+    before = s.start("--mock", "--fixed-time")
+    assert not (s.root / "entered").exists()
+    s.config.write_text('[theme]\nfont = "Slow Resolver"\n')
+    until(lambda: (s.root / "entered").exists(), message="private resolver reached")
+    try:
+        assert s.ses("stats")["reloading"]
+        s.ses("open", "network")
+        assert panel(s, "network", 224)["reloads"] == before["reloads"]
+        s.key("Escape")
+        panel(s, None)
+        # Only the latest generation may become visible.
+        s.config.write_text('[theme]\nfont = "Slow Resolver"\n[bar]\nheight=33\n')
+    finally:
+        (s.root / "continue").touch()
+    st = s.wait(lambda v: not v["reloading"] and v["outputs"][0]["bar"]["height"] == 33,
+                "latest font generation")
+    assert st["fontReloads"] == 1 and st["coverChanges"] == 0
+    assert st["reloads"] == before["reloads"] + 1
+    print("Blocked fc-match leaves keyboard, panel and IPC responsive, obsolete reload skipped")
+
+
 def external_files(s):
     """A bad file or font change must leave a running panel usable."""
     from PIL import Image
@@ -417,6 +458,17 @@ mediaCover = "user.png"
     Image.new("RGB", (8, 4), second).save(cover)
     s.ses("reload")
     assert panel(s, "clock")["reloads"] > old["reloads"]
+    assert color_at_center() == second
+    after = s.ses("stats")
+    assert after["fontReloads"] == old["fontReloads"] == 0
+    assert after["coverChanges"] == old["coverChanges"] + 1
+    s.ses("reload")
+    unchanged = panel(s, "clock", 300)
+    assert unchanged["fontReloads"] == 0 and unchanged["coverChanges"] == 1
+    # A palette-only edit retains the panel and its exact position.
+    changed = s.change(base + 'accent = "#88d0ff"\n')
+    assert changed["fontReloads"] == 0 and changed["coverChanges"] == 1
+    assert panel(s, "clock", 300)["outputs"][0]["panel"] == old["outputs"][0]["panel"]
     assert color_at_center() == second
 
     old = s.ses("stats")
@@ -600,6 +652,8 @@ if __name__ == "__main__":
             standalone(s)
         with Session(args.binary) as s:
             external_files(s)
+        with Session(args.binary) as s:
+            asynchronous_fonts(s)
         with Session(args.binary) as s:
             labels_and_reconfiguration(s)
         with Session(args.binary) as s:

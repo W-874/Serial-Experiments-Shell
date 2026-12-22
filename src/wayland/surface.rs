@@ -321,6 +321,15 @@ impl Surface {
             }
         }
     }
+    pub(super) fn invalidate_assets(&mut self, fonts: bool) {
+        if let Some(buffers) = &mut self.buffers {
+            for slot in &mut buffers.slots {
+                if fonts || slot.contents.as_ref().is_some_and(Scene::uses_fallback) {
+                    slot.contents = None;
+                }
+            }
+        }
+    }
     pub fn reset_buffers(&mut self) {
         self.buffers = None;
     }

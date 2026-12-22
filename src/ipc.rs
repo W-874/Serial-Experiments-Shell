@@ -108,12 +108,31 @@ fn directory() -> io::Result<PathBuf> {
     Ok(path)
 }
 
+/// A deferred reply keeps the original request id and address, without
+/// duplicating the socket or moving a client into a background worker.
+pub(crate) struct Reply {
+    id: u64,
+    addr: SocketAddr,
+    socket: std::rc::Rc<UnixDatagram>,
+}
+impl Reply {
+    pub fn send(self, result: Result<Value, String>) {
+        let response = match result {
+            Ok(v) => json!({"v":1,"requestId":self.id,"ok":true,"result":v}),
+            Err(error) => json!({"v":1,"requestId":self.id,"ok":false,"error":error}),
+        };
+        let _ = self
+            .socket
+            .send_to_addr(response.to_string().as_bytes(), &self.addr);
+    }
+}
+
 pub(crate) struct Server {
     _lock: File,
     path: PathBuf,
     events: PathBuf,
     pub listener: UnixListener,
-    pub socket: UnixDatagram,
+    pub socket: std::rc::Rc<UnixDatagram>,
 }
 
 impl Server {
@@ -141,13 +160,10 @@ impl Server {
             events,
             listener,
             path,
-            socket,
+            socket: std::rc::Rc::new(socket),
         })
     }
-    pub fn drain(
-        &self,
-        mut handle: impl FnMut(Request) -> Result<Value, String>,
-    ) -> io::Result<()> {
+    pub fn drain(&self, mut handle: impl FnMut(Request, Reply)) -> io::Result<()> {
         let mut bytes = [0u8; 2049];
         for _ in 0..32 {
             let (len, addr) = match self.socket.recv_from(&mut bytes) {
@@ -159,18 +175,18 @@ impl Server {
             }
             let parsed = serde_json::from_slice::<Request>(&bytes[..len]);
             let id = parsed.as_ref().map_or(0, |r| r.request_id);
-            let result = match parsed {
-                Ok(req) if len <= 2048 => req.validate().and_then(|_| handle(req)),
-                _ => Err(String::from("invalid-frame")),
+            let reply = Reply {
+                id,
+                addr,
+                socket: self.socket.clone(),
             };
-            let response = match result {
-                Ok(v) => json!({"v":1,"requestId":id,"ok":true,"result":v}),
-                Err(error) => json!({"v":1,"requestId":id,"ok":false,"error":error}),
-            };
-            // A vanished or slow client cannot block the UI.
-            let _ = self
-                .socket
-                .send_to_addr(response.to_string().as_bytes(), &addr);
+            match parsed {
+                Ok(req) if len <= 2048 => match req.validate() {
+                    Ok(()) => handle(req, reply),
+                    Err(error) => reply.send(Err(error)),
+                },
+                _ => reply.send(Err("invalid-frame".into())),
+            }
         }
         Ok(())
     }
@@ -188,7 +204,11 @@ pub fn send(req: Request) -> Result<Value, String> {
         let path = directory()?.join("v1.sock");
         let name = format!("ses-{}-{}", std::process::id(), req.request_id);
         let client = UnixDatagram::bind_addr(&SocketAddr::from_abstract_name(name)?)?;
-        client.set_read_timeout(Some(Duration::from_secs(2)))?;
+        client.set_read_timeout(Some(Duration::from_secs(if req.op == Op::Reload {
+            10
+        } else {
+            2
+        })))?;
         client.set_write_timeout(Some(Duration::from_secs(2)))?;
         client.connect(path)?;
         client.send(&serde_json::to_vec(req)?)?;

@@ -5,6 +5,7 @@ mod ime;
 mod input;
 mod observe;
 mod osd;
+mod reload;
 mod surface;
 mod wallpaper;
 mod watch;
@@ -123,6 +124,8 @@ struct Counters {
     auxiliary: u64,
     reloads: u64,
     rejected: u64,
+    font_reloads: u64,
+    cover_changes: u64,
     first_frame: Option<u128>,
 }
 
@@ -153,6 +156,7 @@ struct App {
     drag: Option<Target>,
     shell: Shell,
     renderer: Renderer,
+    reload: reload::Reload,
     mock: Option<MockDesktop>,
     niri: Option<Niri>,
     niri_token: Option<RegistrationToken>,
@@ -469,35 +473,6 @@ impl App {
         );
         Some((Rect::new(x, y, width, 26), scene))
     }
-    fn reload(&mut self) -> Result<()> {
-        let cfg = Config::load(&self.config, false)?;
-        if self.shell.cfg.theme.font != cfg.theme.font
-            || self.shell.cfg.theme.cjk_font != cfg.theme.cjk_font
-            || self.shell.cfg.theme.icon_font != cfg.theme.icon_font
-            || self.shell.cfg.theme.media_cover != cfg.theme.media_cover
-            || cfg.theme.media_cover.is_some()
-        {
-            self.renderer = Renderer::new(&cfg.theme, self.icons)?;
-            self.dirty = true;
-            for screen in &mut self.screens {
-                for surface in screen.layers_mut() {
-                    surface.reset_buffers();
-                }
-            }
-        }
-        if cfg.enabled(Module::Wallpaper) || self.shell.cfg.enabled(Module::Wallpaper) {
-            self.wallpapers.reload();
-            self.dirty = true;
-        }
-        if self.shell.cfg != cfg {
-            self.osd = None;
-            self.shell.reload(cfg);
-            self.clear_input();
-            self.dirty = true;
-        }
-        self.stats.reloads += 1;
-        Ok(())
-    }
     fn clear_input(&mut self) {
         self.hover = None;
         self.drag = None;
@@ -547,13 +522,14 @@ impl App {
                 self.clear_input();
                 self.dirty = true;
             }
-            Op::Reload => {
-                self.reload().inspect_err(|_| self.stats.rejected += 1)?;
-            }
+            Op::Reload => unreachable!("deferred by the IPC handler"),
             Op::Stats => return Ok(self.diagnostics()),
             Op::Quit => self.quitting = true,
         }
-        Ok(json!({"panel":self.shell.panel.as_ref().map(|p|p.root.id())}))
+        Ok(self.panel_status())
+    }
+    fn panel_status(&self) -> Value {
+        json!({"panel":self.shell.panel.as_ref().map(|p|p.root.id())})
     }
     fn diagnostics(&self) -> Value {
         let area = |slot: &Option<Surface>| {
@@ -611,6 +587,7 @@ impl App {
             "damagePixels": self.stats.damage_pixels, "auxiliary": self.stats.auxiliary,
             "firstFrameUs": self.stats.first_frame, "glyphs": self.renderer.glyphs(),
             "reloads": self.stats.reloads, "rejected": self.stats.rejected,
+            "reloading":self.reload.busy(), "fontReloads":self.stats.font_reloads, "coverChanges":self.stats.cover_changes,
         })
     }
 }
@@ -843,7 +820,10 @@ pub fn run(options: Options) -> Result<()> {
         smithay_client_toolkit::reexports::calloop::ping::make_ping().map_err(|e| e.to_string())?;
     event_loop
         .handle()
-        .insert_source(source, |_, _, app| app.dirty = true)
+        .insert_source(source, |_, _, app| {
+            app.finish_reload();
+            app.dirty = true;
+        })
         .map_err(|e| e.to_string())?;
     let mut app = App {
         registry: RegistryState::new(&globals),
@@ -853,6 +833,7 @@ pub fn run(options: Options) -> Result<()> {
         screens: Vec::new(),
         readers: observe::Readers::default(),
         osd: None,
+        reload: reload::Reload::new(wallpaper_ping.clone()),
         wallpapers: wallpaper::Wallpapers::new(wallpaper_ping),
         last_output: None,
         pointer: None,
@@ -896,7 +877,13 @@ pub fn run(options: Options) -> Result<()> {
         .insert_source(
             Generic::new(ipc, Interest::READ, Mode::Level),
             move |_, _, app| {
-                server.drain(|req| app.control(req))?;
+                server.drain(|req, reply| {
+                    if req.op == Op::Reload {
+                        app.request_reload(Some(reply));
+                    } else {
+                        reply.send(app.control(req));
+                    }
+                })?;
                 Ok(PostAction::Continue)
             },
         )
@@ -909,12 +896,7 @@ pub fn run(options: Options) -> Result<()> {
                     Generic::new(fd, Interest::READ, Mode::Level),
                     move |_, fd, app| {
                         match watcher.changed(fd, &app.config) {
-                            Ok(true) => {
-                                if let Err(e) = app.reload() {
-                                    app.stats.rejected += 1;
-                                    eprintln!("ses: keeping current configuration: {e}");
-                                }
-                            }
+                            Ok(true) => app.request_reload(None),
                             Ok(false) => {}
                             Err(e) => {
                                 eprintln!("ses: config watch disabled: {e}");

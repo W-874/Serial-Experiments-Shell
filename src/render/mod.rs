@@ -8,6 +8,7 @@ use crate::{
     config::{Color, Theme, WallpaperMode},
 };
 pub use icon::Icon;
+use std::sync::Arc;
 use tiny_skia::{FilterQuality, Paint, Pixmap, PixmapPaint, Transform};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -142,6 +143,11 @@ impl Scene {
             color,
             shape: Shape::Icon(icon, size),
         });
+    }
+    pub(crate) fn uses_fallback(&self) -> bool {
+        self.ops
+            .iter()
+            .any(|op| matches!(op.shape, Shape::Cover(None, _)))
     }
     pub fn bounds(&self) -> Rect {
         Rect::new(0, 0, self.w, self.h)
@@ -303,15 +309,62 @@ pub fn load_cover(theme: &Theme) -> Result<Option<Pixmap>, String> {
 
 pub struct Renderer {
     text: text::Fonts,
-    cover: Option<Pixmap>,
+    cover: Option<Arc<Pixmap>>,
+}
+
+/// Everything expensive is built and validated before publication. An
+/// unchanged font selection retains the original shaper and glyph caches.
+pub(crate) struct Refresh {
+    fonts: Option<text::Fonts>,
+    cover: Option<Arc<Pixmap>>,
+    pub fonts_changed: bool,
+    pub cover_changed: bool,
+}
+
+impl Refresh {
+    pub(crate) fn prepare(
+        old: &Theme,
+        theme: &Theme,
+        icons: bool,
+        previous: Option<Arc<Pixmap>>,
+    ) -> Result<Self, String> {
+        let fonts_changed = old.font != theme.font
+            || old.cjk_font != theme.cjk_font
+            || old.icon_font != theme.icon_font;
+        let fonts = fonts_changed
+            .then(|| text::Fonts::new(theme, icons))
+            .transpose()?;
+        let pixels = load_cover(theme)?;
+        let cover_changed = previous.as_deref() != pixels.as_ref();
+        let cover = if cover_changed {
+            pixels.map(Arc::new)
+        } else {
+            previous
+        };
+        Ok(Self {
+            fonts,
+            cover,
+            fonts_changed,
+            cover_changed,
+        })
+    }
 }
 
 impl Renderer {
     pub fn new(theme: &Theme, icons: bool) -> Result<Self, String> {
         Ok(Self {
             text: text::Fonts::new(theme, icons)?,
-            cover: load_cover(theme)?,
+            cover: load_cover(theme)?.map(Arc::new),
         })
+    }
+    pub(crate) fn fallback(&self) -> Option<Arc<Pixmap>> {
+        self.cover.clone()
+    }
+    pub(crate) fn apply(&mut self, refresh: Refresh) {
+        if let Some(fonts) = refresh.fonts {
+            self.text = fonts;
+        }
+        self.cover = refresh.cover;
     }
     pub fn glyphs(&self) -> usize {
         self.text.glyphs()
@@ -357,7 +410,8 @@ impl Renderer {
                     draw_wallpaper(&mut image, r, &art.0, *mode);
                 }
                 Shape::Cover(art, symbolic) => {
-                    if let Some(cover) = art.as_ref().map(Artwork::pixels).or(self.cover.as_ref()) {
+                    if let Some(cover) = art.as_ref().map(Artwork::pixels).or(self.cover.as_deref())
+                    {
                         // Symbolic exports are alpha masks. Color only the
                         // bounded thumbnail; never modify shared pixels.
                         let tinted;
