@@ -37,7 +37,7 @@ let
         "DP-1" = (monitors.outputs."DP-1" or { }) // {
           wallpaper = {
             mode = "fit";
-            image = ../docs/screenshots/panels/hub.png;
+            image = ../tests/fixtures/screenshots/panels/hub.png;
           };
           osd = {
             position = "top-left";
@@ -141,23 +141,65 @@ let
     settings = builtins.fromTOML (builtins.readFile ../examples/daily.toml);
   };
   dailyFile = daily.xdg.configFile."ses/config.toml".source;
-  profile = path: (home (import path { inherit pkgs; })).xdg.configFile."ses/config.toml".source;
+  # Both module front ends must produce the same checked file and respect
+  # the profile's opt-in service setting. Do not start a user session.
+  profile =
+    path:
+    let
+      opts = import path { inherit pkgs; };
+      hm = home opts;
+      systemConfig = os opts;
+      source = hm.xdg.configFile."ses/config.toml".source;
+      autoStart = opts.systemd.enable or false;
+    in
+    assert toString source == toString systemConfig.environment.etc."xdg/ses/config.toml".source;
+    assert (hm.systemd.user.services ? ses) == autoStart;
+    assert (systemConfig.systemd.user.services ? ses) == autoStart;
+    source;
+  bar = profile ../examples/nix/bar.nix;
   minimum = profile ../examples/nix/minimal.nix;
   panels = profile ../examples/nix/panels.nix;
   themed = profile ../examples/nix/daily.nix;
-  exportTheme = args: self.lib.exportTheme ({
-    inherit pkgs;
-    configFile = themed;
-  } // args);
+  exportTheme =
+    args:
+    self.lib.exportTheme (
+      {
+        inherit pkgs;
+        configFile = themed;
+      }
+      // args
+    );
   palette = exportTheme { };
   css = exportTheme { format = "css"; };
   foot = exportTheme { template = ../examples/themes/foot.ini.tmpl; };
+  # Exercise both decisions without emulators or a second toolchain.
+  cannotExecute = pkgs // {
+    stdenv = pkgs.stdenv // {
+      buildPlatform.canExecute = _: false;
+    };
+  };
+  cross = import ./common.nix {
+    inherit self lib;
+    pkgs = cannotExecute;
+    cfg = enabled // {
+      package = throw "attempt to use target SES during cross validation";
+    };
+  };
+  crossExport = builtins.tryEval (
+    self.lib.exportTheme {
+      pkgs = cannotExecute;
+      configFile = cross.configFile;
+    }
+  );
   user = home enabled;
   machine = os enabled;
   file = user.xdg.configFile."ses/config.toml".source;
+  runner = "SES_SYSTEMD_RUN=${lib.getExe' pkgs.systemd "systemd-run"}";
   userUnit = user.systemd.user.services.ses;
   machineUnit = machine.systemd.user.services.ses;
 in
+assert cross.configFile.drvPath == ((pkgs.formats.toml { }).generate "ses.toml" settings).drvPath;
+assert !crossExport.success;
 assert !(lib.elem sesPackage disabled.home.packages);
 assert !(disabled.xdg.configFile ? "ses/config.toml");
 assert !(disabled.systemd.user.services ? ses);
@@ -180,6 +222,10 @@ assert machineUnit.serviceConfig.ExecStart == "${exe} daemon --config /etc/xdg/s
 assert machineUnit.unitConfig.ConditionPathExists == "!%E/ses/config.toml";
 assert userUnit.Install.WantedBy == [ enabled.systemd.target ];
 assert machineUnit.partOf == userUnit.Install.WantedBy;
+assert userUnit.Service.KillMode == "control-group";
+assert machineUnit.serviceConfig.KillMode == userUnit.Service.KillMode;
+assert lib.elem runner (lib.toList userUnit.Service.Environment);
+assert lib.elem runner (lib.toList machineUnit.serviceConfig.Environment);
 assert userUnit.Service.ExecReload == "${exe} reload";
 assert machineUnit.serviceConfig.ExecReload == userUnit.Service.ExecReload;
 pkgs.runCommand "ses-nix-modules"
@@ -190,7 +236,7 @@ pkgs.runCommand "ses-nix-modules"
   ''
     ${exe} check-config --config ${file}
     ${exe} check-config --config ${dailyFile}
-    for profile in ${minimum} ${panels} ${themed}; do
+    for profile in ${bar} ${minimum} ${panels} ${themed}; do
       ${exe} check-config --config "$profile"
     done
     ${exe} theme export --config ${themed} > actual.json
@@ -209,8 +255,9 @@ pkgs.runCommand "ses-nix-modules"
     mkdir "$out"
     cp ${file} "$out/config.toml"
     cp ${dailyFile} "$out/daily.toml"
-    # Preserve the three generated examples for isolated runtime checks.
+    # Preserve the generated examples for isolated runtime checks.
     mkdir "$out/profiles"
+    cp ${bar} "$out/profiles/bar.toml"
     cp ${minimum} "$out/profiles/minimal.toml"
     cp ${panels} "$out/profiles/panels.toml"
     cp ${themed} "$out/profiles/daily.toml"

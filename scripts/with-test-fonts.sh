@@ -26,6 +26,10 @@ choose_font() {
     return 1
 }
 
+# Prefer the three files supplied by the flake before consulting host fonts.
+: "${SES_FONT:=${SES_TEST_TEXT:-}}"
+: "${SES_ICON_FONT:=${SES_TEST_SYMBOLS:-}}"
+: "${SES_CJK_FONT:=${SES_TEST_CJK:-}}"
 choose_font SES_FONT JetBrainsMono-Regular.ttf 'JetBrains Mono' \
     c5d0ee74c4e0d7705e4c5790b477e2d336e39d390dc379588f5a2b929bc56c66
 choose_font SES_ICON_FONT JetBrainsMonoNerdFont-Regular.ttf 'JetBrainsMono Nerd Font' \

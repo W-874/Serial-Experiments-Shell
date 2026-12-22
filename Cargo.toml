@@ -15,7 +15,7 @@ serde_json = "1"
 
 [package]
 name = "ses"
-description = "Serial Experiments Shell · native Wayland desktop prototype"
+description = "Serial Experiments Shell · modular Wayland bar and desktop panels"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

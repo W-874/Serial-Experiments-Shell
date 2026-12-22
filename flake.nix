@@ -39,8 +39,11 @@
           test = (shell (with pkgs; [
             (python3.withPackages (p: [ p.pillow p.dbus-next ]))
             sway-unwrapped swaybg wtype foot grim niri wayland-utils wl-clipboard bubblewrap
-            dbus pulseaudio time mpv
+            dbus pulseaudio time mpv fontconfig
           ])).overrideAttrs (_: {
+            SES_TEST_TEXT = "${pkgs.jetbrains-mono}/share/fonts/truetype/JetBrainsMono-Regular.ttf";
+            SES_TEST_SYMBOLS = "${pkgs.nerd-fonts.jetbrains-mono}/share/fonts/truetype/NerdFonts/JetBrainsMono/JetBrainsMonoNerdFont-Regular.ttf";
+            SES_TEST_CJK = "${pkgs.noto-fonts-cjk-sans}/share/fonts/opentype/noto-cjk/NotoSansCJK-VF.otf.ttc";
             SES_TEST_MPRIS_PLUGIN = "${pkgs.mpvScripts.mpris}/share/mpv/scripts/mpris.so";
           });
         });
@@ -69,7 +72,7 @@
             # Neither the pure build nor the installed package selects fonts.
             cargoTestFlags = [
               "--workspace" "--lib" "--test" "interaction" "--test" "modules" "--test" "public_components" "--test" "resources" "--test" "services"
-              "--test" "themes" "--test" "theme_cli"
+              "--test" "config_reference" "--test" "themes" "--test" "theme_cli"
             ];
           };
         });
