@@ -16,7 +16,7 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "scripts" / name) for name in ("phase3", "phase2", ".")]
+sys.path[:0] = [str(ROOT / "scripts" / name) for name in ("desktop", "devices", ".")]
 try:
     import test_daily as daily
     import test_radios as radios

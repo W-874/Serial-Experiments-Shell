@@ -1,4 +1,4 @@
-//! Public, transport-independent contract for the two list components in Phase 1.
+//! Public, transport-independent contract for the two list components in SES.
 //! A session belongs to one extension, not one output. The host owns all styling.
 #![forbid(unsafe_code)]
 

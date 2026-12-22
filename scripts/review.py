@@ -1,6 +1,6 @@
 """Measure geometry in the exported 04 pages, independent of SES internals.
 
-Only reads the reference and program PNGs. Excludes wallpaper and icon
+Reads reference measurements or optional original PNGs. Excludes wallpaper and icon
 silhouettes; compares the opaque panel and active Bar slot edges instead.
 """
 from pathlib import Path
@@ -125,11 +125,11 @@ def compare_goldens(reference, panels, rendered, native):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--reference", type=Path, default=Path("assets"))
+    parser.add_argument("--reference", type=Path, help="optional original design directory")
     parser.add_argument("--goldens", type=Path, help="also check all offline and Wayland baselines")
-    parser.add_argument("--rendered", type=Path, default=Path("docs/screenshots/review"))
+    parser.add_argument("--rendered", type=Path, default=Path("tests/fixtures/screenshots/review"))
     parser.add_argument("--native", type=Path, help="also check the Sway and niri capture directory")
-    parser.add_argument("--panels", type=Path, default=Path("docs/screenshots/panels"))
+    parser.add_argument("--panels", type=Path, default=Path("tests/fixtures/screenshots/panels"))
     args = parser.parse_args()
     if args.goldens:
         compare_goldens(args.goldens, args.panels, args.rendered, args.native)
@@ -138,14 +138,19 @@ def main():
     fields = ["x", "y", "width", "height", "slotX", "slotWidth"]
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow(["page", "component", *("ref_" + f for f in fields), *("ses_" + f for f in fields)])
+    baseline = Path("tests/fixtures/screenshots/geometry.csv")
+    with baseline.open() as stream:
+        saved = {(int(r["page"]),r["component"]): tuple(int(r["ref_" + f]) for f in fields)
+                 for r in csv.DictReader(stream)}
     for n, samples in enumerate(PAGES, 1):
         name = f"04-{n:02}.png"
-        ref = Image.open(args.reference / name)
+        ref = Image.open(args.reference / name) if args.reference else None
         actual = Image.open(args.rendered / ("ses-" + name))
-        if ref.size != actual.size:
+        if ref and ref.size != actual.size:
             raise ValueError(f"{name} page dimensions differ")
         for top, component in samples:
-            a, b = measure(ref, top), measure(actual, top)
+            a = measure(ref, top) if ref else saved[n, component]
+            b = measure(actual, top)
             writer.writerow([n, component, *a, *b])
             if max(abs(x - y) for x, y in zip(a, b)) > 1:
                 raise ValueError(f"{name} {component}: geometry differs by more than one export pixel")

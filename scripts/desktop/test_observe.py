@@ -11,8 +11,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from headless import Session, until
-from phase2 import test_audio as pulse
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "phase2"))
+from devices import test_audio as pulse
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devices"))
 from private_bus import private_system_bus
 from test_power import Battery, CELL, cell
 

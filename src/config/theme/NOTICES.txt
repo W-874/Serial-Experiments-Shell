@@ -2,7 +2,7 @@ Serial Experiments Shell • static palette data
 
 SES maps the following upstream RGB values to its own UI roles. The palette
 mappings differ from the original applications. No upstream runtime,
-templates or fonts are included. See docs/next/THEMES.md in the source tree.
+templates or fonts are included. See docs/integration/themes.md in the source tree.
 
 Catppuccin 1.8.0, palette.json (MIT)
 https://github.com/catppuccin/palette/tree/07d02aa110ef9eb7e7427afca5c73ba9cf7f8ebd

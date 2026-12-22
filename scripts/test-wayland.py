@@ -308,7 +308,7 @@ def no_compositor_feed(s):
         s.ses("close")
         panel(s, None)
     s.stop()
-    # Phase 1 used simulated devices even without --mock. Endpoint clicks
+    # Use --mock for simulated devices. Endpoint clicks
     # must remain deterministic and unable to reach physical hardware.
     s.start("--fixed-time", "--mock", config="[bar]\nleft=['launcher']")
     for module in ("audio", "brightness"):

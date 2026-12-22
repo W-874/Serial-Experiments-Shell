@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "phase2"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devices"))
 from test_media import private_session_bus
 from headless import Session, until
 from test_ime import CONF

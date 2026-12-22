@@ -169,7 +169,7 @@ fn explicit_system_files_need_no_fontconfig_program_or_bundled_artwork() {
         );
         tiny_skia::Pixmap::load_png(&output).unwrap()
     };
-    let baseline = tiny_skia::Pixmap::load_png("docs/screenshots/panels/hub.png").unwrap();
+    let baseline = tiny_skia::Pixmap::load_png("tests/fixtures/screenshots/panels/hub.png").unwrap();
     assert!(render(&theme) == baseline);
     let mut cover = tiny_skia::Pixmap::new(10, 5).unwrap();
     cover.fill(tiny_skia::Color::from_rgba8(65, 128, 214, 255));

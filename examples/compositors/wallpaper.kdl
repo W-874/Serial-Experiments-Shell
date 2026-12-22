@@ -1,0 +1,10 @@
+// Keep the SES wallpaper stationary between niri workspaces and in Overview.
+// Omit this layout block if the workspace background is already transparent.
+layout {
+    background-color "transparent"
+}
+
+layer-rule {
+    match namespace="^ses-wallpaper$"
+    place-within-backdrop true
+}

@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "phase2"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devices"))
 from private_bus import private_system_bus
 from headless import Session, until
 import test_audio as audio

@@ -1,6 +1,6 @@
 //! Role mappings from upstream color tables. These are SES mappings, not
 //! copies of upstream theme implementations. Source versions, role names,
-//! contrast choices and license notices are in docs/next/THEMES.md.
+//! contrast choices and license notices are in docs/integration/themes.md.
 use super::{Color, Palette};
 
 pub(super) const PRESETS: &[(&str, Palette)] = &[

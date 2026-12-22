@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 // Only the public JSON fields used in the Bar are decoded. Other fields
 // (including geometry, window layout and backend additions) are skipped by
-// serde. See docs/SOURCES.md for the tested protocol and licensing decision.
+// serde. See docs/development/provenance.md for the tested protocol and licensing decision.
 #[derive(Deserialize)]
 struct WorkspaceState {
     id: u64,

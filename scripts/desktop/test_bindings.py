@@ -67,7 +67,7 @@ def exercise(s, stack):
     bindir.mkdir()
     (bindir / "ses").symlink_to(s.binary)
     s.env.update(PATH=str(bindir) + os.pathsep + s.env["PATH"], XDG_DATA_DIRS=str(s.root / "empty"))
-    bindings = (ROOT / "docs/phase3/bindings.kdl").read_text()
+    bindings = (ROOT / "examples/compositors/bindings.kdl").read_text()
     # Only allow the documented form of a single non-shell SES command.
     block, *body, end = bindings.strip().splitlines()
     if (block != "binds {" or end != "}" or not body or

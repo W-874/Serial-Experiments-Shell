@@ -15,7 +15,7 @@ from dbus_next.aio import MessageBus
 from dbus_next.constants import MessageFlag, NameFlag, RequestNameReply
 from PIL import Image
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "phase2"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devices"))
 from private_bus import MARKER, PROPS, calls, expect, open_panel
 from test_media import private_session_bus
 from headless import Session, until

@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 from dbus_next import Message, Variant
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "phase2"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devices"))
 from private_bus import address, calls, expect, open_panel, private_system_bus
 from test_agents import LOGIN, SESSION, LOGIND, FOREGROUND, Login, PrivateSession
 

@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "scripts" / "phase2"))
+sys.path.insert(0, str(ROOT / "scripts" / "devices"))
 from private_bus import expect, private_system_bus
 from test_agents import PrivateSession
 import test_audio as pulse

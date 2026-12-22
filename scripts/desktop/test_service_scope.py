@@ -10,7 +10,7 @@ from pathlib import Path
 
 from dbus_next import Variant
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "phase2"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devices"))
 from private_bus import expect, private_system_bus
 from test_power import Battery, CELL, DEVICE, DISPLAY, LOGIN, MANAGER, Logind, cell
 from test_radios import BlueZ, NetworkManager

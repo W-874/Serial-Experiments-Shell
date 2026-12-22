@@ -16,7 +16,7 @@ import time
 
 from PIL import Image, ImageChops
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "phase2"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "devices"))
 import test_audio as audio
 from headless import Session, until
 from private_bus import private_system_bus

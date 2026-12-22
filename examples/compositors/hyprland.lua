@@ -1,0 +1,12 @@
+-- Hyprland Lua configuration. Omit the startup hook for a user service.
+hl.on("hyprland.start", function()
+    hl.exec_cmd("ses daemon")
+end)
+hl.bind("SUPER + D", hl.dsp.exec_cmd("ses toggle launcher"))
+hl.bind("SUPER + C", hl.dsp.exec_cmd("ses toggle control-center"))
+hl.bind("SUPER + N", hl.dsp.exec_cmd("ses toggle notifications"))
+hl.bind("SUPER + V", hl.dsp.exec_cmd("ses toggle clipboard"))
+hl.bind("SUPER + M", hl.dsp.exec_cmd("ses toggle media"))
+hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("ses key volume-up"))
+hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("ses key volume-down"))
+hl.bind("XF86AudioMute", hl.dsp.exec_cmd("ses key mute"))

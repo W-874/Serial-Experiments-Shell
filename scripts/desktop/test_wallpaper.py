@@ -243,7 +243,7 @@ def backdrop(s, shots):
     s.start("--mock", "--fixed-time", config=scene("solid"))
     s.wait(lambda st: st["outputs"][0]["wallpaper"], "nested background")
     wrapper = s.root / "with-background.kdl"
-    rule = Path(__file__).resolve().parents[2] / "docs/phase3/niri.kdl"
+    rule = Path(__file__).resolve().parents[2] / "examples/compositors/style.kdl"
     wrapper.write_text(f'include "niri.kdl"\ninclude "{rule}"\n')
     s.run("niri", "validate", "-c", wrapper)
     image = s.root / "overview.png"

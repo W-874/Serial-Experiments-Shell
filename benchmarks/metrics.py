@@ -6,7 +6,6 @@ are recorded. Use the kernel process CPU clock, including departed threads.
 import csv
 import ctypes
 import datetime
-import json
 import os
 from pathlib import Path
 import statistics
@@ -115,15 +114,13 @@ def collect(counter, seconds, path, tick=None):
     return rows
 
 
-def summarize(rows, duration, *, phase1=False):
+def summarize(rows, duration):
     elapsed = rows[-1]["monotonicNs"] - rows[0]["monotonicNs"]
     if len(rows) != duration + 1 or elapsed < duration * NS:
         raise ValueError("incomplete measurement")
-    # Only the original f44dc07 single-thread sampler lacks CLOCK_BOOTTIME.
-    if not phase1:
-        span = rows[-1]["bootNs"] - rows[0]["bootNs"]
-        if abs(span - elapsed) > NS:
-            raise ValueError("suspended measurement")
+    span = rows[-1]["bootNs"] - rows[0]["bootNs"]
+    if abs(span - elapsed) > NS:
+        raise ValueError("suspended measurement")
     result = dict(elapsedNs=elapsed)
     peak = 0
     for a, b in zip(rows, rows[1:]):
@@ -141,9 +138,3 @@ def summarize(rows, duration, *, phase1=False):
     result["cpuPct"] = round(100 * result["cpuNs"] / elapsed, 6)
     result["peakCpuPct"] = round(peak, 6)
     return result
-
-
-def record(folder, data):
-    temp = folder / "run.partial"
-    temp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
-    temp.replace(folder / "run.json")
