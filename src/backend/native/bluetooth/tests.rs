@@ -13,6 +13,18 @@ fn speaker_icon_and_loudspeaker_class_both_support_audio_routing() {
     }
 }
 
+fn capture(cache: &Objects, previous: &Targets, panel: bool) -> (Targets, BluetoothSnapshot) {
+    snapshot(
+        cache,
+        previous,
+        Settings {
+            panel,
+            ..Default::default()
+        },
+        &HashSet::new(),
+    )
+}
+
 fn cache(connected: bool, percent: u8) -> Objects {
     objects(
         keep,
@@ -28,6 +40,7 @@ fn cache(connected: bool, percent: u8) -> Objects {
                 PropMap::from([
                     ("Adapter".into(), value(Path::from(RADIO))),
                     ("Connected".into(), value(connected)),
+                    ("ServicesResolved".into(), value(connected)),
                     ("Paired".into(), value(true)),
                     ("Alias".into(), value("00-00-00-00-00-00".to_string())),
                     ("Name".into(), value("耳机\nFixture".to_string())),
@@ -56,31 +69,31 @@ fn cache(connected: bool, percent: u8) -> Objects {
 #[test]
 fn only_visible_lists_include_unpaired_peers() {
     let cache = cache(true, 101);
-    let (ids, data) = snapshot(&cache, &Targets::default(), false);
+    let (ids, data) = capture(&cache, &Targets::default(), false);
     assert_eq!(data.devices.len(), 1);
     assert_eq!(data.devices[0].name, "耳机Fixture");
     assert_eq!(data.devices[0].battery, None);
     assert_eq!(data.devices[0].kind, DeviceKind::Headphones);
-    let (_, panel) = snapshot(&cache, &ids, true);
+    let (_, panel) = capture(&cache, &ids, true);
     assert_eq!(panel.devices[1].kind, DeviceKind::Keyboard);
     assert_eq!(panel.devices[1].name, "未命名设备");
 }
 
 #[test]
-fn battery_change_preserves_actions_but_connection_change_rejects_a_stale_toggle() {
+fn battery_change_preserves_actions_but_connection_change_rejects_a_stale_request() {
     let mut view = View::new();
-    let (ids, data) = snapshot(&cache(false, 53), &view.targets, true);
+    let (ids, data) = capture(&cache(false, 53), &view.targets, true);
     assert!(view.update(ids, data, Status::Ready, Feedback::Idle));
     let request = Request {
         ticket: 0,
-        command: Command::ToggleDevice(0),
+        command: Command::SetDeviceConnected(0, true),
         revision: view.revision,
     };
     let settings = Settings {
         panel: true,
         ..Default::default()
     };
-    let (ids, data) = snapshot(&cache(false, 50), &view.targets, true);
+    let (ids, data) = capture(&cache(false, 50), &view.targets, true);
     assert!(view.update(ids, data, Status::Ready, Feedback::Idle));
     assert_eq!(request.revision, view.revision);
     let mut connect = Operation::new(&view, settings, request).unwrap();
@@ -92,7 +105,7 @@ fn battery_change_preserves_actions_but_connection_change_rejects_a_stale_toggle
         connect.observed(&connected, false, true),
         Some(Feedback::Success)
     );
-    let (ids, data) = snapshot(&connected, &view.targets, true);
+    let (ids, data) = capture(&connected, &view.targets, true);
     assert!(view.update(ids, data, Status::Ready, Feedback::Idle));
     assert!(matches!(
         Operation::new(&view, settings, request),
@@ -103,7 +116,7 @@ fn battery_change_preserves_actions_but_connection_change_rejects_a_stale_toggle
 #[test]
 fn pairing_requires_an_opt_in_and_read_only_blocks_every_write() {
     let mut view = View::new();
-    let (ids, data) = snapshot(&cache(false, 53), &view.targets, true);
+    let (ids, data) = capture(&cache(false, 53), &view.targets, true);
     view.update(ids, data, Status::Ready, Feedback::Idle);
     let settings = Settings {
         panel: true,
@@ -147,9 +160,10 @@ fn pairing_requires_an_opt_in_and_read_only_blocks_every_write() {
     for cmd in [
         Command::Bluetooth,
         Command::Pair(1),
+        Command::PairAndConnect(1),
         Command::Remove(0),
         Command::Trust(0),
-        Command::ToggleDevice(0),
+        Command::SetDeviceConnected(0, true),
         Command::Scan(Module::Bluetooth),
     ] {
         assert!(matches!(
@@ -184,9 +198,104 @@ fn bond_cache(edit: impl FnOnce(&mut PropMap, &mut PropMap)) -> Objects {
     )
 }
 
-fn removal_view(cache: &Objects) -> View<BluetoothSnapshot, Targets> {
+#[test]
+fn transport_alone_never_confirms_a_connection_or_allows_removal() {
+    for (paired, resolved, unconfirmed, ready) in [
+        (false, Some(value(true)), false, false),
+        (true, None, false, false),
+        (true, Some(value(1u32)), false, false),
+        (true, Some(value(false)), false, false),
+        (true, Some(value(true)), true, false),
+        (true, Some(value(true)), false, true),
+    ] {
+        let cache = bond_cache(|_, peer| {
+            peer.insert("Paired".into(), value(paired));
+            peer.insert("Connected".into(), value(true));
+            if let Some(flag) = resolved {
+                peer.insert("ServicesResolved".into(), flag);
+            }
+        });
+        let blocked = if unconfirmed {
+            HashSet::from([Path::from(DEVICE_PATH)])
+        } else {
+            HashSet::new()
+        };
+        let (_, data) = snapshot(
+            &cache,
+            &Targets::default(),
+            Settings {
+                panel: true,
+                ..Default::default()
+            },
+            &blocked,
+        );
+        assert_eq!(data.devices[0].connected, ready);
+        assert_eq!(data.details.link_only.contains(&0), !ready);
+        assert_eq!(data.details.can_pair_and_connect.contains(&0), !paired);
+        assert!(data.details.can_remove.is_empty());
+    }
+}
+
+#[test]
+fn a_combined_request_needs_a_known_peer_and_an_enabled_agent() {
+    let unpaired = |address: bool| {
+        bond_cache(|_, peer| {
+            peer.insert("Paired".into(), value(false));
+            if !address {
+                peer.remove("Address");
+            }
+        })
+    };
+    let attempt = |cache: &Objects, settings| {
+        let view = device_view(cache);
+        Operation::new(
+            &view,
+            settings,
+            Request {
+                ticket: 0,
+                command: Command::PairAndConnect(0),
+                revision: view.revision,
+            },
+        )
+    };
+    let mut settings = Settings {
+        panel: true,
+        ..Default::default()
+    };
+    assert!(matches!(
+        attempt(&unpaired(true), settings),
+        Err(Feedback::AgentRequired)
+    ));
+    settings.native_agent = true;
+    assert!(matches!(
+        attempt(&unpaired(false), settings),
+        Err(Feedback::Stale)
+    ));
+    let mut pair = attempt(&unpaired(true), settings).unwrap();
+    let paired = bond_cache(|_, peer| {
+        peer.insert("Connected".into(), value(true));
+    });
+    assert!(matches!(pair.next_goal(), Some(Goal::VerifyPair(_))));
+    assert_eq!(pair.observed(&paired, true, true), None);
+    assert_eq!(pair.observed(&paired, false, true), Some(Feedback::Success));
+    pair.goal = pair.next_goal().unwrap();
+    assert_eq!(
+        pair.observed(&unpaired(true), false, true),
+        Some(Feedback::Stale)
+    );
+    pair.goal = pair.next_goal().unwrap();
+    assert_eq!(pair.observed(&paired, false, true), None);
+    let changed = bond_cache(|_, peer| {
+        peer.insert("Connected".into(), value(true));
+        peer.insert("ServicesResolved".into(), value(true));
+        peer.insert("Address".into(), value("02:00:00:00:00:03".to_string()));
+    });
+    assert_eq!(pair.observed(&changed, false, true), Some(Feedback::Stale));
+}
+
+fn device_view(cache: &Objects) -> View<BluetoothSnapshot, Targets> {
     let mut view = View::new();
-    let (ids, data) = snapshot(cache, &view.targets, true);
+    let (ids, data) = capture(cache, &view.targets, true);
     view.update(ids, data, Status::Ready, Feedback::Idle);
     view
 }
@@ -209,7 +318,7 @@ fn remove(view: &View<BluetoothSnapshot, Targets>, panel: bool) -> Result<Operat
 #[test]
 fn removal_needs_an_unambiguous_disconnected_bond_and_visible_panel() {
     let valid = bond_cache(|_, _| {});
-    let view = removal_view(&valid);
+    let view = device_view(&valid);
     assert!(remove(&view, true).is_ok());
     assert!(matches!(remove(&view, false), Err(Feedback::Stale)));
     for invalid in [
@@ -242,7 +351,7 @@ fn removal_needs_an_unambiguous_disconnected_bond_and_visible_panel() {
         }),
     ] {
         assert!(matches!(
-            remove(&removal_view(&invalid), true),
+            remove(&device_view(&invalid), true),
             Err(Feedback::Stale)
         ));
         let mut op = remove(&view, true).unwrap();
@@ -264,10 +373,10 @@ fn reusing_a_path_with_a_different_address_retires_the_confirmation() {
             d.insert("AddressType".into(), value("random".to_owned()));
         }),
     ] {
-        let mut view = removal_view(&original);
+        let mut view = device_view(&original);
         let mut op = remove(&view, true).unwrap();
         assert_eq!(op.observed(&replacement, true, true), Some(Feedback::Stale));
-        let (ids, data) = snapshot(&replacement, &view.targets, true);
+        let (ids, data) = capture(&replacement, &view.targets, true);
         assert_eq!(data, view.data);
         view.update(ids, data, Status::Ready, Feedback::Idle);
         assert_ne!(view.revision, op.revision);
@@ -281,7 +390,7 @@ fn removal_needs_a_sent_write_a_matching_disappearance_and_a_successful_reply() 
         d.insert("Paired".into(), value(false));
     });
     let gone = bond_cache(|_, d| d.clear());
-    let view = removal_view(&initial);
+    let view = device_view(&initial);
     let mut op = remove(&view, true).unwrap();
     let observe = |op: &mut Operation, cache| op.observed(cache, true, true);
     assert_eq!(observe(&mut op, &gone), Some(Feedback::Stale));
@@ -322,7 +431,7 @@ fn trust_requires_known_current_pair_and_a_fresh_visible_confirmation() {
     };
     let old = fixture(false);
     let updated = fixture(true);
-    let mut view = removal_view(&old);
+    let mut view = device_view(&old);
     assert_eq!(view.data.details.can_set_trust, [0]);
     assert!(view.data.details.can_remove.is_empty());
     assert!(matches!(trust(&view, false), Err(Feedback::Stale)));
@@ -340,7 +449,7 @@ fn trust_requires_known_current_pair_and_a_fresh_visible_confirmation() {
             d.remove("AddressType");
         }),
     ] {
-        let invalid = removal_view(&bad);
+        let invalid = device_view(&bad);
         assert!(invalid.data.details.can_set_trust.is_empty());
         assert!(matches!(trust(&invalid, true), Err(Feedback::Stale)));
     }
@@ -360,7 +469,7 @@ fn trust_requires_known_current_pair_and_a_fresh_visible_confirmation() {
         d.insert("Address".into(), value("02:00:00:00:00:08".to_owned()));
     });
     assert_eq!(op.observed(&other, false, true), Some(Feedback::Stale));
-    let (targets, data) = snapshot(&updated, &view.targets, true);
+    let (targets, data) = capture(&updated, &view.targets, true);
     view.update(targets, data, Status::Ready, Feedback::Idle);
     assert_ne!(view.revision, op.revision);
 }

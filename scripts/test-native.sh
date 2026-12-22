@@ -39,7 +39,7 @@ run_suite() {
         failures+=("$stage/$name")
     fi
 }
-for name in power profiles audio media radios agents network_details disconnect bluetooth_details lifecycle; do
+for name in power profiles audio media radios agents network_details disconnect bluetooth_details bluetooth_pairing lifecycle; do
     run_suite phase2 "$name"
 done
 for name in desktop service_scope tray_scope observe panels keys session notifications tray launcher ime clipboard wallpaper osd daily daily-niri bindings; do

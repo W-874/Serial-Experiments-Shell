@@ -207,7 +207,11 @@ impl Mock {
         }
         let bt = &mut s.bluetooth;
         bt.details = BluetoothDetails::default();
-        for (i, device) in bt.devices.iter().enumerate().filter(|(_, d)| d.paired) {
+        for (i, device) in bt.devices.iter().enumerate() {
+            if !device.paired {
+                bt.details.can_pair_and_connect.push(i);
+                continue;
+            }
             bt.details.can_set_trust.push(i);
             if !device.connected {
                 bt.details.can_remove.push(i);
@@ -335,15 +339,17 @@ impl Backend for Mock {
                     }
                 }
             }
-            Pair(i) | Trust(i) | ToggleDevice(i) | Remove(i) if s.bluetooth.bluetooth_on => {
+            Pair(i) | PairAndConnect(i) | Trust(i) | SetDeviceConnected(i, _) | Remove(i)
+                if s.bluetooth.bluetooth_on =>
+            {
                 let d = s.bluetooth.devices.get_mut(i).ok_or("设备不可用")?;
                 match command {
-                    Pair(_) => {
+                    Pair(_) | PairAndConnect(_) if !d.paired => {
                         d.paired = true;
-                        d.connected = true;
+                        d.connected = matches!(command, PairAndConnect(_));
                     }
                     Trust(_) if d.paired => d.trusted = !d.trusted,
-                    ToggleDevice(_) if d.paired => d.connected = !d.connected,
+                    SetDeviceConnected(_, on) if d.paired => d.connected = on,
                     Remove(_) => {
                         d.paired = false;
                         d.trusted = false;
@@ -498,7 +504,7 @@ mod tests {
         m.send(Command::Bluetooth).unwrap();
         assert_eq!(m.state().audio.output, Some(0));
         assert_eq!(m.state().audio.outputs, ["内置扬声器"]);
-        assert!(m.send(Command::ToggleDevice(0)).is_err());
+        assert!(m.send(Command::SetDeviceConnected(0, true)).is_err());
         assert!(m.send(Command::SelectOutput(1)).is_err());
         m.send(Command::Wifi).unwrap();
         assert!(m.send(Command::Connect(0)).is_err());

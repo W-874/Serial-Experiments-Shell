@@ -264,8 +264,10 @@ fn configuration_changes_retire_only_affected_subscriptions() {
     demand.services.bluetooth_agent = true;
     demand.services.network_agent = true;
     check(&demand, &[], &[]);
+    demand.approval = Some(Bluetooth);
+    check(&demand, &[Bluetooth], &[]);
     demand.approval = Some(Network);
-    check(&demand, &[Network], &[Network]);
+    check(&demand, &[Network, Bluetooth], &[Network]);
     demand.notifications.quiet = true;
     demand.tray_limit = 3;
     check(&demand, &[Notifications, Tray], &[]);

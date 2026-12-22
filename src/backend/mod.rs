@@ -107,8 +107,9 @@ pub enum Command {
     Forget(usize),
     Bluetooth,
     Pair(usize),
+    PairAndConnect(usize),
     Trust(usize),
-    ToggleDevice(usize),
+    SetDeviceConnected(usize, bool),
     Remove(usize),
     Set(Slider, u8),
     Mute,
@@ -166,7 +167,8 @@ pub(crate) fn provider(command: Command) -> Option<Provider> {
         | Cancel(Module::Network) => Some(Provider::Network),
         Bluetooth
         | Pair(_)
-        | ToggleDevice(_)
+        | PairAndConnect(_)
+        | SetDeviceConnected(..)
         | Trust(_)
         | Remove(_)
         | Scan(Module::Bluetooth)

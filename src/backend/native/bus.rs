@@ -246,7 +246,7 @@ pub(super) fn method_call(
 }
 
 impl Bus {
-    async fn request<R: ReadAll>(
+    pub(super) async fn request<R: ReadAll>(
         &self,
         message: Message,
         duration: Duration,

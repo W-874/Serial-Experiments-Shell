@@ -403,7 +403,8 @@ impl Shell {
                 | Command::Forget(_)
                 | Command::AutoConnect(_)
                 | Command::Pair(_)
-                | Command::ToggleDevice(_)
+                | Command::PairAndConnect(_)
+                | Command::SetDeviceConnected(..)
                 | Command::Trust(_)
                 | Command::Remove(_)
                 | Command::Profile(_)
@@ -440,7 +441,9 @@ impl Shell {
         if !self.state().is_mock() {
             self.external = match cmd {
                 Command::Session(_) => Some(Provider::Session),
-                Command::Pair(_) if self.state().agent != Some(Provider::Bluetooth) => {
+                Command::Pair(_) | Command::PairAndConnect(_)
+                    if self.state().agent != Some(Provider::Bluetooth) =>
+                {
                     Some(Provider::Bluetooth)
                 }
                 Command::ConnectNew(_) if self.state().agent != Some(Provider::Network) => {
@@ -478,7 +481,8 @@ impl Shell {
                 | Command::Wifi
                 | Command::Bluetooth
                 | Command::Pair(_)
-                | Command::ToggleDevice(_)
+                | Command::PairAndConnect(_)
+                | Command::SetDeviceConnected(..)
                 | Command::Connect(_)
                 | Command::ConnectNew(_) => {
                     p.pop();
@@ -521,6 +525,16 @@ impl Shell {
                     self.back();
                     self.push(Page::Main(Audio));
                 }
+            }
+            Action::Page(page @ Page::Device(_)) => {
+                // Only stop our own discovery session. Opening details is
+                // never permission to start pairing or to toggle a link.
+                if self.state().health(Provider::Bluetooth).feedback
+                    == crate::backend::Feedback::Scanning
+                {
+                    self.command(Command::Cancel(Bluetooth));
+                }
+                self.push(page);
             }
             Action::Page(page) => self.push(page),
             Action::Back => self.back(),

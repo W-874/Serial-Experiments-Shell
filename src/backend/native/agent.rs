@@ -71,6 +71,13 @@ impl<'a, T> Action<'a, T> {
         }
     }
 
+    /// Keep the target-bound lease for an explicitly authorized follow-up.
+    /// The guard is already active and must not be armed twice.
+    pub(super) fn follow_up(&mut self, rpc: Call<'a, T>) {
+        debug_assert!(self.started && self.rpc.is_none());
+        self.rpc = Some(rpc);
+    }
+
     pub(super) fn pending(&self) -> bool {
         self.rpc.is_some()
     }
@@ -132,7 +139,11 @@ impl<'a, T> Action<'a, T> {
                 call.await
             } => {
                 self.rpc = None;
-                result.map(Some)
+                let value = result?;
+                if let Some(guard) = &self.guard && guard.lease.provider == Provider::Bluetooth {
+                    guard.bluetooth_completed()?;
+                }
+                Ok(Some(value))
             }
         }
     }
@@ -166,6 +177,7 @@ enum Phase {
 
 struct State {
     phase: Phase,
+    services_only: bool,
     listener: Option<Token>,
     profile: Option<Path>,
     pending: Option<Pending>,
@@ -222,13 +234,26 @@ impl Guard {
         .await
     }
 
-    /// Only for an explicitly opted-in Pair. BlueZ may choose its first
+    fn bluetooth_completed(&self) -> Result<()> {
+        let mut state = self.lease.lock();
+        // A daemon reply cannot stand in for an outstanding user decision.
+        // Display-only passkeys, however, expire as soon as Pair completes.
+        if state.pending.as_ref().is_some_and(|p| p.response.is_some()) {
+            return Err(Feedback::Cancelled);
+        }
+        self.lease.cancel(&mut state, false);
+        state.services_only = true;
+        Ok(())
+    }
+
+    /// Only for an opted-in Pair or Connect. BlueZ may choose its first
     /// registered agent as the default even without RequestDefaultAgent.
     pub(super) async fn bluetooth(
         bus: &Bus,
         owner: &str,
         path: String,
         label: String,
+        services_only: bool,
     ) -> Result<Self> {
         if !path.starts_with("/org/bluez/") || path.contains('\0') {
             return Err(Feedback::Stale);
@@ -239,7 +264,9 @@ impl Guard {
             revision()
         ))
         .map_err(|_| Feedback::Failed)?;
-        Self::start(bus, owner, label, Target::Bluez { device, endpoint }).await
+        let guard = Self::start(bus, owner, label, Target::Bluez { device, endpoint }).await?;
+        guard.lease.lock().services_only = services_only;
+        Ok(guard)
     }
 
     async fn start(bus: &Bus, owner: &str, label: String, target: Target) -> Result<Self> {
@@ -288,6 +315,7 @@ impl Guard {
             closed: watch::channel(None).0,
             state: Mutex::new(State {
                 phase: Phase::Registering,
+                services_only: false,
                 listener: None,
                 profile: None,
                 pending: None,
@@ -440,7 +468,10 @@ impl Lease {
                 target.parse(&msg)
             }
             Target::Bluez { device, .. }
-                if ready || matches!(msg.member().as_deref(), Some("Cancel" | "Release")) =>
+                if (ready
+                    && (!state.services_only
+                        || msg.member().as_deref() == Some("AuthorizeService")))
+                    || matches!(msg.member().as_deref(), Some("Cancel" | "Release")) =>
             {
                 bluez::parse(&msg, device)
             }

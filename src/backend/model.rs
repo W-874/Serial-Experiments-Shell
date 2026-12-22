@@ -37,6 +37,7 @@ pub enum Feedback {
     #[default]
     Idle,
     Scanning,
+    Pairing,
     Connecting,
     Disconnecting,
     Applying,
@@ -45,6 +46,9 @@ pub enum Feedback {
     Timeout,
     Denied,
     Failed,
+    PairingFailed,
+    PairingRejected,
+    ServiceConnectionFailed,
     Stale,
     AgentRequired,
 }
@@ -54,6 +58,7 @@ impl Feedback {
         match self {
             Self::Idle => "",
             Self::Scanning => "正在刷新…",
+            Self::Pairing => "正在配对…",
             Self::Connecting => "正在连接…",
             Self::Disconnecting => "正在断开…",
             Self::Applying => "正在应用…",
@@ -62,6 +67,9 @@ impl Feedback {
             Self::Timeout => "操作超时",
             Self::Denied => "权限不足",
             Self::Failed => "操作失败",
+            Self::PairingFailed => "配对失败，请检查配对模式",
+            Self::PairingRejected => "配对被拒绝",
+            Self::ServiceConnectionFailed => "已配对 · 服务连接失败",
             Self::Stale => "设备已变化，请重新选择",
             Self::AgentRequired => "请使用系统认证代理",
         }
@@ -69,13 +77,24 @@ impl Feedback {
     pub fn busy(self) -> bool {
         matches!(
             self,
-            Self::Scanning | Self::Connecting | Self::Disconnecting | Self::Applying
+            Self::Scanning
+                | Self::Pairing
+                | Self::Connecting
+                | Self::Disconnecting
+                | Self::Applying
         )
     }
     pub fn failed(self) -> bool {
         matches!(
             self,
-            Self::Timeout | Self::Denied | Self::Failed | Self::Stale | Self::AgentRequired
+            Self::Timeout
+                | Self::Denied
+                | Self::Failed
+                | Self::PairingFailed
+                | Self::PairingRejected
+                | Self::ServiceConnectionFailed
+                | Self::Stale
+                | Self::AgentRequired
         )
     }
 }
@@ -249,6 +268,10 @@ pub struct NetworkSnapshot {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BluetoothDetails {
+    /// A transport exists without a confirmed, paired service connection.
+    /// These rows must not be shown as ready or offered for bond removal.
+    pub link_only: Vec<usize>,
+    pub can_pair_and_connect: Vec<usize>,
     pub can_set_trust: Vec<usize>,
     pub can_remove: Vec<usize>,
 }

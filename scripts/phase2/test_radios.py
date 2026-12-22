@@ -136,7 +136,8 @@ class BlueZ(Fixture):
             HEADSET: {
                 DEVICE: {"Adapter": V("o", RADIO), "Alias": V("s", "耳机 " + MARKER),
                          "Icon": V("s", "audio-headset"), "Connected": V("b", False),
-                         "Paired": V("b", True), "Trusted": V("b", True)},
+                         "Paired": V("b", True), "Trusted": V("b", True),
+                         "ServicesResolved": V("b", True)},
                 BATTERY: {"Percentage": V("y", 79)},
             },
             PHONE: {DEVICE: {"Adapter": V("o", RADIO), "Alias": V("s", "携帯電話📱" + "長名称" * 12),
@@ -334,7 +335,7 @@ async def configuration(s, nm, bt):
     await expect(s, "bluetooth", status="ready", count=2)
     await activate(s, 3, confirm=True)
     await calls(bt, "Pair", 1)
-    await expect(s, "bluetooth", feedback="connecting")
+    await expect(s, "bluetooth", feedback="pairing")
     bt.change(PHONE, DEVICE, Paired=V("b", True))
     await expect(s, "bluetooth", feedback="success")
     assert not bt.calls["RegisterAgent"] and not nm.calls["GetSecrets"]

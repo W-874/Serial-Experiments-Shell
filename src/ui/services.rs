@@ -531,7 +531,11 @@ impl View<'_> {
                 let row = Row::new(device_icon(d.kind), &d.name, Action::Page(Page::Device(i)))
                     .detail(note)
                     .checked(d.connected);
-                self.row(67 + i as i32 * ROW, if busy { row.disabled() } else { row });
+                let blocked = busy && feedback != Feedback::Scanning;
+                self.row(
+                    67 + i as i32 * ROW,
+                    if blocked { row.disabled() } else { row },
+                );
             }
             s.bluetooth.devices.len()
         };
@@ -689,8 +693,13 @@ impl View<'_> {
             return 52;
         };
         self.back_heading(&d.name);
+        let link_only = s.bluetooth.details.link_only.contains(&i);
         let state = if d.connected {
             "已连接"
+        } else if link_only && !d.paired {
+            "未配对 · 临时链路"
+        } else if link_only {
+            "已配对 · 服务连接未确认"
         } else if d.paired {
             "已配对"
         } else {
@@ -720,14 +729,10 @@ impl View<'_> {
             );
             y += ROW;
         }
-        if s.read_only || d.connected && !d.paired {
+        if s.read_only || !s.bluetooth.bluetooth_on {
             return y - 14;
         }
-        if d.paired
-            && !d.connected
-            && s.bluetooth.bluetooth_on
-            && s.bluetooth.details.can_remove.contains(&i)
-        {
+        if d.paired && !d.connected && s.bluetooth.details.can_remove.contains(&i) {
             self.row(
                 y,
                 Row::new(
@@ -739,7 +744,7 @@ impl View<'_> {
             );
             y += ROW;
         }
-        if d.paired && s.bluetooth.bluetooth_on && s.bluetooth.details.can_set_trust.contains(&i) {
+        if d.paired && s.bluetooth.details.can_set_trust.contains(&i) {
             self.row(
                 y,
                 Row::new(
@@ -751,26 +756,62 @@ impl View<'_> {
             );
             y += ROW;
         }
-        let (cmd, label) = if d.paired {
-            (
-                Cmd::ToggleDevice(i),
-                if d.connected {
-                    "确认断开"
-                } else {
-                    "确认连接"
-                },
-            )
-        } else if s.is_mock() {
-            (Cmd::Pair(i), "确认模拟配对")
+        if d.paired {
+            if d.connected || link_only {
+                self.choice(
+                    y,
+                    Action::ConfirmDevice(Cmd::SetDeviceConnected(i, false), revision),
+                    if link_only {
+                        "断开临时链路"
+                    } else {
+                        "确认断开"
+                    },
+                    true,
+                );
+                y += ROW;
+            }
+            if !d.connected {
+                self.choice(
+                    y,
+                    Action::ConfirmDevice(Cmd::SetDeviceConnected(i, true), revision),
+                    if link_only {
+                        "连接服务"
+                    } else {
+                        "确认连接"
+                    },
+                    false,
+                );
+                y += ROW;
+            }
+            return y - ROW + 30;
+        }
+        let agent = if s.is_mock() {
+            "模拟认证"
         } else if s.agent == Some(Provider::Bluetooth) {
-            (Cmd::Pair(i), "确认配对 · 由 SES 处理认证")
+            "SES 认证"
         } else if s.external_agents {
-            (Cmd::Pair(i), "确认配对 · 使用系统代理")
+            "系统代理"
         } else {
             self.message(101, "配对需要启用认证代理");
             return 132;
         };
-        self.choice(y, Action::ConfirmDevice(cmd, revision), label, d.connected);
+        let both = s.bluetooth.details.can_pair_and_connect.contains(&i);
+        let pair = if both { "仅配对" } else { "确认配对" };
+        self.choice(
+            y,
+            Action::ConfirmDevice(Cmd::Pair(i), revision),
+            &format!("{pair} · {agent}"),
+            false,
+        );
+        if both {
+            y += ROW;
+            self.choice(
+                y,
+                Action::ConfirmDevice(Cmd::PairAndConnect(i), revision),
+                "配对并连接",
+                false,
+            );
+        }
         y + 30
     }
 }
@@ -859,15 +900,25 @@ impl Shell {
                         .is_some_and(|network| network.saved == matches!(cmd, Cmd::Connect(_)))
                     && !s.wifi.network_details.unavailable.contains(&j)
             }
-            (Page::Device(i), Cmd::Pair(j) | Cmd::ToggleDevice(j)) => {
+            (
+                Page::Device(i),
+                Cmd::Pair(j) | Cmd::PairAndConnect(j) | Cmd::SetDeviceConnected(j, _),
+            ) => {
                 *i == j
                     && s.bluetooth.bluetooth_on
                     && s.bluetooth.devices.get(j).is_some_and(|d| {
                         if d.paired {
-                            matches!(cmd, Cmd::ToggleDevice(_))
+                            match cmd {
+                                Cmd::SetDeviceConnected(_, true) => !d.connected,
+                                Cmd::SetDeviceConnected(_, false) => {
+                                    d.connected || s.bluetooth.details.link_only.contains(&j)
+                                }
+                                _ => false,
+                            }
                         } else {
-                            !d.connected
-                                && matches!(cmd, Cmd::Pair(_))
+                            (matches!(cmd, Cmd::Pair(_))
+                                || (matches!(cmd, Cmd::PairAndConnect(_))
+                                    && s.bluetooth.details.can_pair_and_connect.contains(&j)))
                                 && (s.is_mock() || s.external_agents || s.agent == Some(kind))
                         }
                     })

@@ -1,9 +1,9 @@
 //! BlueZ only receives user-initiated writes. The optional local agent is
-//! scoped to one explicit pairing. Trust always requires a distinct confirmation.
+//! scoped to one explicit pairing or connection. Trust needs separate confirmation.
 use super::{
     Bus, Publisher, Request, Result, Service, Settings, Signals,
     agent::{Action, Guard},
-    bus::PROPS,
+    bus::{PROPS, failure, method_call},
     radio::{Call, Objects, Path, View, deadline},
 };
 use crate::{
@@ -12,7 +12,7 @@ use crate::{
 };
 use bond::{Bond, Change, Edit};
 use dbus::arg::{PropMap, Variant, prop_cast};
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
 use tokio::time::{Instant, sleep};
 
 mod bond;
@@ -39,10 +39,17 @@ fn keep(interface: &str, key: &str) -> bool {
                 | "Paired"
                 | "Trusted"
                 | "Connected"
+                | "ServicesResolved"
         ),
         BATTERY => key == "Percentage",
         _ => false,
     }
+}
+
+// Connected can be a temporary ACL link opened by Pair, before the
+// user has approved anything. Missing or invalid service state is not success.
+fn services_ready(props: &PropMap) -> bool {
+    prop_cast(props, "ServicesResolved") == Some(&true)
 }
 
 fn device_kind(props: &PropMap) -> DeviceKind {
@@ -88,6 +95,7 @@ fn device_name(props: &PropMap) -> String {
 struct Targets {
     adapter: Option<Path>,
     powered: bool,
+    native_agent: bool,
     devices: Vec<Target>,
 }
 
@@ -95,13 +103,18 @@ struct Targets {
 struct Target {
     path: Path,
     paired: bool,
-    connected: bool,
+    linked: bool,
     // A change of bond identity invalidates even an identically named row.
-    bond: Option<Bond>,
+    identity: Option<Bond>,
     trusted: Option<bool>,
 }
 
-fn snapshot(cache: &Objects, previous: &Targets, panel: bool) -> (Targets, BluetoothSnapshot) {
+fn snapshot(
+    cache: &Objects,
+    previous: &Targets,
+    settings: Settings,
+    unconfirmed: &HashSet<Path>,
+) -> (Targets, BluetoothSnapshot) {
     // The UI has one adapter switch. Prefer a powered controller on initial
     // discovery, then keep controlling that same adapter until unplugged.
     let selected = previous
@@ -123,8 +136,8 @@ fn snapshot(cache: &Objects, previous: &Targets, panel: bool) -> (Targets, Bluet
             continue;
         }
         let paired = prop_cast(props, "Paired") == Some(&true);
-        let connected = powered && prop_cast(props, "Connected") == Some(&true);
-        if !paired && !connected && !panel {
+        let linked = powered && prop_cast(props, "Connected") == Some(&true);
+        if !paired && !linked && !settings.panel {
             continue;
         }
         let battery = cache
@@ -135,8 +148,8 @@ fn snapshot(cache: &Objects, previous: &Targets, panel: bool) -> (Targets, Bluet
             Target {
                 path: path.clone(),
                 paired,
-                connected,
-                bond: Bond::paired(adapter, controller, path, props),
+                linked,
+                identity: Bond::identity(adapter, controller, path, props),
                 trusted: prop_cast(props, "Trusted").copied(),
             },
             Device {
@@ -145,20 +158,30 @@ fn snapshot(cache: &Objects, previous: &Targets, panel: bool) -> (Targets, Bluet
                 battery,
                 paired,
                 trusted: prop_cast(props, "Trusted") == Some(&true),
-                connected,
+                connected: linked && paired && services_ready(props) && !unconfirmed.contains(path),
             },
         ));
     }
     devices.sort_by(|(_, a), (_, b)| {
         (!a.connected, !a.paired, &a.name).cmp(&(!b.connected, !b.paired, &b.name))
     });
-    let (ids, devices): (Vec<_>, _) = devices.into_iter().take(128).unzip();
+    let (ids, devices): (Vec<_>, Vec<_>) = devices.into_iter().take(128).unzip();
     let mut details = crate::backend::BluetoothDetails::default();
-    for (i, target) in ids.iter().enumerate().filter(|(_, d)| d.bond.is_some()) {
+    for (i, target) in ids.iter().enumerate() {
+        if target.linked && !devices[i].connected {
+            details.link_only.push(i);
+        }
+        if target.identity.is_none() {
+            continue;
+        }
+        if !target.paired {
+            details.can_pair_and_connect.push(i);
+            continue;
+        }
         if target.trusted.is_some() {
             details.can_set_trust.push(i);
         }
-        if !target.connected {
+        if !target.linked {
             details.can_remove.push(i);
         }
     }
@@ -166,6 +189,7 @@ fn snapshot(cache: &Objects, previous: &Targets, panel: bool) -> (Targets, Bluet
         Targets {
             adapter: Some(adapter.clone()),
             powered,
+            native_agent: settings.native_agent,
             devices: ids,
         },
         BluetoothSnapshot {
@@ -222,6 +246,7 @@ enum Goal {
     Power(bool),
     Connection(bool),
     Pair,
+    VerifyPair(Bond),
     Edit(Edit),
 }
 
@@ -230,7 +255,8 @@ impl Goal {
         match self {
             Self::Discovery => Feedback::Scanning,
             Self::Power(_) | Self::Edit(_) => Feedback::Applying,
-            Self::Connection(true) | Self::Pair => Feedback::Connecting,
+            Self::Connection(true) | Self::VerifyPair(_) => Feedback::Connecting,
+            Self::Pair => Feedback::Pairing,
             Self::Connection(false) => Feedback::Disconnecting,
         }
     }
@@ -238,7 +264,7 @@ impl Goal {
     fn timeout(self) -> Duration {
         Duration::from_secs(match self {
             Self::Pair => 90,
-            Self::Power(_) => 8,
+            Self::Power(_) | Self::VerifyPair(_) => 8,
             Self::Edit(_) => 12,
             Self::Discovery | Self::Connection(_) => 25,
         })
@@ -268,10 +294,43 @@ impl Goal {
             Self::Connection(true) => "Connect",
             Self::Connection(false) => "Disconnect",
             Self::Pair => "Pair",
+            Self::VerifyPair(peer) => return peer.verify_paired(bus, owner, adapter, path).await,
             Self::Edit(edit) => return edit.execute(bus, owner, adapter, path, tx).await,
         };
-        bus.call_timeout(owner, &path, DEVICE, method, (), self.timeout())
-            .await
+        let message = method_call(owner, &path, DEVICE, method, ()).map_err(|e| failure(&e))?;
+        match bus.request(message, self.timeout()).await {
+            // Pair may already have established the profiles. This reply
+            // alone is insufficient: observed() still checks the properties.
+            Err(e)
+                if self == Self::Connection(true)
+                    && e.name() == Some("org.bluez.Error.AlreadyConnected") =>
+            {
+                Ok(())
+            }
+            Err(e) => Err(match (self, e.name()) {
+                (Self::Pair, Some("org.bluez.Error.AuthenticationRejected")) => {
+                    Feedback::PairingRejected
+                }
+                (
+                    Self::Pair,
+                    Some(
+                        "org.bluez.Error.AuthenticationFailed"
+                        | "org.bluez.Error.ConnectionAttemptFailed"
+                        | "org.bluez.Error.Failed",
+                    ),
+                ) => Feedback::PairingFailed,
+                (
+                    Self::Connection(true),
+                    Some(
+                        "org.bluez.Error.Failed"
+                        | "org.bluez.Error.NotAvailable"
+                        | "org.bluez.Error.ConnectionAttemptFailed",
+                    ),
+                ) => Feedback::ServiceConnectionFailed,
+                _ => failure(&e),
+            }),
+            Ok(()) => Ok(()),
+        }
     }
 }
 
@@ -281,6 +340,10 @@ struct Operation {
     adapter: Path,
     due: Instant,
     revision: u64,
+    // Keep the selected identity through both phases. Never resolve a
+    // second request from a possibly reordered list index.
+    identity: Option<Bond>,
+    connect_after_pair: bool,
 }
 
 impl Operation {
@@ -298,11 +361,14 @@ impl Operation {
         let ids = &view.targets;
         let adapter = ids.adapter.clone().ok_or(Feedback::Stale)?;
         let mut path = adapter.clone();
+        let mut identity = None;
+        let connect_after_pair = matches!(request.command, Command::PairAndConnect(_));
         let goal = match request.command {
             Command::Bluetooth => Goal::Power(!ids.powered),
             Command::Scan(Module::Bluetooth) if settings.panel && ids.powered => Goal::Discovery,
-            Command::ToggleDevice(i)
+            Command::SetDeviceConnected(i, _)
             | Command::Pair(i)
+            | Command::PairAndConnect(i)
             | Command::Trust(i)
             | Command::Remove(i)
                 if ids.powered =>
@@ -310,30 +376,44 @@ impl Operation {
                 let target = ids.devices.get(i).ok_or(Feedback::Stale)?;
                 path = target.path.clone();
                 match request.command {
-                    Command::ToggleDevice(_) if target.paired => {
-                        Goal::Connection(!target.connected)
+                    Command::SetDeviceConnected(_, true)
+                        if settings.panel && target.paired && !view.data.devices[i].connected =>
+                    {
+                        identity = target.identity;
+                        Goal::Connection(true)
                     }
-                    Command::Remove(_) if settings.panel && target.paired && !target.connected => {
+                    Command::SetDeviceConnected(_, false)
+                        if settings.panel && target.paired && target.linked =>
+                    {
+                        Goal::Connection(false)
+                    }
+                    Command::Remove(_) if settings.panel && target.paired && !target.linked => {
                         Goal::Edit(Edit::new(
-                            target.bond.ok_or(Feedback::Stale)?,
+                            target.identity.ok_or(Feedback::Stale)?,
                             Change::Remove,
                         ))
                     }
                     Command::Trust(_) if settings.panel && target.paired => {
                         let desired = !target.trusted.ok_or(Feedback::Stale)?;
                         Goal::Edit(Edit::new(
-                            target.bond.ok_or(Feedback::Stale)?,
+                            target.identity.ok_or(Feedback::Stale)?,
                             Change::SetTrust(desired),
                         ))
                     }
-                    Command::Pair(_)
+                    Command::Pair(_) | Command::PairAndConnect(_)
                         if !target.paired
                             && settings.panel
                             && (settings.native_agent || settings.external_agents) =>
                     {
+                        identity = target.identity;
+                        if connect_after_pair && identity.is_none() {
+                            return Err(Feedback::Stale);
+                        }
                         Goal::Pair
                     }
-                    Command::Pair(_) if !settings.native_agent && !settings.external_agents => {
+                    Command::Pair(_) | Command::PairAndConnect(_)
+                        if !settings.native_agent && !settings.external_agents =>
+                    {
                         return Err(Feedback::AgentRequired);
                     }
                     _ => return Err(Feedback::Stale),
@@ -347,7 +427,30 @@ impl Operation {
             adapter,
             due: Instant::now() + goal.timeout(),
             revision: request.revision,
+            identity,
+            connect_after_pair,
         })
+    }
+
+    fn cancelled(&self, settings: Settings, action: &Action<'_, ()>) -> bool {
+        if self.goal == Goal::Discovery {
+            return !settings.panel;
+        }
+        if self.goal == Goal::Pair || self.connect_after_pair || action.native() {
+            return !settings.panel
+                || settings.read_only
+                || action.native() != settings.native_agent
+                || action.expired();
+        }
+        false
+    }
+
+    fn next_goal(&self) -> Option<Goal> {
+        match self.goal {
+            Goal::Pair if self.connect_after_pair => self.identity.map(Goal::VerifyPair),
+            Goal::VerifyPair(_) => Some(Goal::Connection(true)),
+            _ => None,
+        }
     }
 
     // Method completion acknowledges a request. Only a property change
@@ -361,11 +464,34 @@ impl Operation {
                 return Some(Feedback::Stale);
             }
         }
+        if let Some(expected) = self.identity {
+            let current = cache.get(&self.adapter, ADAPTER).and_then(|controller| {
+                Bond::identity(
+                    &self.adapter,
+                    controller,
+                    &self.path,
+                    cache.get(&self.path, DEVICE)?,
+                )
+            });
+            if !current.is_some_and(|peer| expected.same_peer(peer)) {
+                return Some(Feedback::Stale);
+            }
+        }
+        if matches!(self.goal, Goal::Connection(true) | Goal::VerifyPair(_))
+            && cache.property(&self.path, DEVICE, "Paired") != Some(&true)
+        {
+            return Some(Feedback::Stale);
+        }
+        if self.goal == Goal::Connection(true)
+            && !cache.get(&self.path, DEVICE).is_some_and(services_ready)
+        {
+            return None;
+        }
         let (interface, key, expected) = match self.goal {
             Goal::Discovery => (ADAPTER, "Powered", true),
             Goal::Power(on) => (ADAPTER, "Powered", on),
             Goal::Connection(on) => (DEVICE, "Connected", on),
-            Goal::Pair => (DEVICE, "Paired", true),
+            Goal::Pair | Goal::VerifyPair(_) => (DEVICE, "Paired", true),
             Goal::Edit(ref mut edit) => {
                 return edit.observed(cache, &self.adapter, &self.path, pending, started);
             }
@@ -388,18 +514,22 @@ impl Operation {
         settings: Settings,
         tx: &'a Publisher<BluetoothSnapshot>,
     ) -> Result<Action<'a, ()>> {
-        let register: Option<Call<'a, Guard>> = if self.goal == Goal::Pair && settings.native_agent
-        {
+        let mut register: Option<Call<'a, Guard>> = None;
+        if settings.native_agent && matches!(self.goal, Goal::Pair | Goal::Connection(true)) {
             let peer = cache.get(&self.path, DEVICE).ok_or(Feedback::Stale)?;
-            Some(Box::pin(Guard::bluetooth(
-                bus,
-                owner,
-                self.path.to_string(),
-                device_name(peer),
-            )))
-        } else {
-            None
-        };
+            let services_only = self.goal == Goal::Connection(true);
+            // A trusted reconnect needs no agent. For an untrusted bond,
+            // BlueZ can still request explicit per-service authorization.
+            if !services_only || prop_cast(peer, "Trusted") == Some(&false) {
+                register = Some(Box::pin(Guard::bluetooth(
+                    bus,
+                    owner,
+                    self.path.to_string(),
+                    device_name(peer),
+                    services_only,
+                )));
+            }
+        }
         Ok(Action::new(
             bus,
             Box::pin(
@@ -432,10 +562,28 @@ pub(super) async fn run(
     let mut feedback = Feedback::Idle;
     let mut op: Option<Operation> = None;
     let mut action = Action::default();
+    // Pair creates a transport even if authentication or Connect later
+    // fails. Until the transport goes away, only an acknowledged Connect
+    // can promote that link to a completed user-requested connection.
+    let mut unconfirmed = HashSet::<Path>::new();
     let mut dirty = true;
     loop {
+        if dirty {
+            unconfirmed.retain(|path| cache.property(path, DEVICE, "Connected") == Some(&true));
+            if let Some(p) = &op
+                && matches!(
+                    p.goal,
+                    Goal::Pair | Goal::VerifyPair(_) | Goal::Connection(true)
+                )
+                && cache.property(&p.path, DEVICE, "Connected") == Some(&true)
+            {
+                unconfirmed.insert(p.path.clone());
+            }
+        }
         if let Some(done) = op.as_mut().and_then(|p| {
-            if !action.started()
+            if p.cancelled(settings, &action) {
+                Some(Feedback::Cancelled)
+            } else if !action.started()
                 && p.goal == Goal::Pair
                 && cache.property(&p.path, DEVICE, "Paired") != Some(&false)
             {
@@ -444,11 +592,36 @@ pub(super) async fn run(
                 p.observed(&cache, action.pending(), action.started())
             }
         }) {
-            feedback = done;
-            abort(&mut op, &mut action);
+            if done == Feedback::Success
+                && let Some(p) = &mut op
+                && let Some(next) = p.next_goal()
+            {
+                // Return to the biased select after Pair and again after
+                // the fresh identity check. A pending cancellation, device
+                // change or closed panel can still prevent Connect.
+                p.goal = next;
+                feedback = p.goal.feedback();
+                p.due = Instant::now() + p.goal.timeout();
+                action.follow_up(Box::pin(p.goal.execute(
+                    bus,
+                    owner,
+                    p.path.clone(),
+                    p.adapter.clone(),
+                    &service.tx,
+                )));
+            } else {
+                if done == Feedback::Success
+                    && let Some(p) = &op
+                    && p.goal == Goal::Connection(true)
+                {
+                    unconfirmed.remove(&p.path);
+                }
+                feedback = done;
+                abort(&mut op, &mut action);
+            }
         }
         if dirty {
-            let (targets, data) = snapshot(&cache, &view.targets, settings.panel);
+            let (targets, data) = snapshot(&cache, &view.targets, settings, &unconfirmed);
             let status = if targets.adapter.is_some() {
                 Status::Ready
             } else {
@@ -492,14 +665,11 @@ pub(super) async fn run(
                     abort(&mut op, &mut action);
                     feedback = Feedback::Idle;
                     view = View::new();
+                    unconfirmed.clear();
                     cache = Objects::load(bus, owner, "/", keep).await?;
                 }
                 settings = next;
-                if action.expired() || (action.native() && (!settings.native_agent || !settings.panel || settings.read_only))
-                    || (!settings.panel && op.as_ref().is_some_and(|p| p.goal == Goal::Discovery)) {
-                    abort(&mut op, &mut action);
-                    feedback = Feedback::Cancelled;
-                } else if !settings.panel && op.is_none() {
+                if !settings.panel && op.is_none() {
                     feedback = Feedback::Idle;
                 }
             }

@@ -53,7 +53,48 @@ impl Bond {
         Self::identity(adapter, controller, path, peer)
     }
 
-    fn identity(adapter: &Path, controller: &PropMap, path: &Path, peer: &PropMap) -> Option<Self> {
+    // A transient connection during Pair does not change the identity.
+    pub(super) fn same_peer(self, other: Self) -> bool {
+        self.adapter == other.adapter && self.device == other.device && self.random == other.random
+    }
+
+    // A second write after Pair must be bound to the same controller and
+    // now-paired peer even if a replacement signal has not arrived yet.
+    pub(super) async fn verify_paired(
+        self,
+        bus: &Bus,
+        owner: &str,
+        adapter: Path,
+        path: Path,
+    ) -> Result<()> {
+        let (controller, peer) = self.read(bus, owner, &adapter, &path).await?;
+        let current = Self::paired(&adapter, &controller, &path, &peer).ok_or(Feedback::Stale)?;
+        self.same_peer(current).then_some(()).ok_or(Feedback::Stale)
+    }
+
+    async fn read(
+        self,
+        bus: &Bus,
+        owner: &str,
+        adapter: &Path,
+        path: &Path,
+    ) -> Result<(PropMap, PropMap)> {
+        let (controller,): (PropMap,) = bus
+            .call(owner, adapter, PROPS, "GetAll", (ADAPTER,))
+            .await?;
+        if powered(&controller) != Some(self.adapter) {
+            return Err(Feedback::Stale);
+        }
+        let (peer,): (PropMap,) = bus.call(owner, path, PROPS, "GetAll", (DEVICE,)).await?;
+        Ok((controller, peer))
+    }
+
+    pub(super) fn identity(
+        adapter: &Path,
+        controller: &PropMap,
+        path: &Path,
+        peer: &PropMap,
+    ) -> Option<Self> {
         // Missing or mistyped properties must not imply a safe disconnect.
         if !adapter.starts_with("/org/bluez/")
             || path.rsplit_once('/')?.0 != &**adapter
@@ -177,13 +218,7 @@ impl Edit {
         tx: &Publisher<BluetoothSnapshot>,
     ) -> Result<()> {
         if self.phase == Phase::Check {
-            let (controller,): (PropMap,) = bus
-                .call(owner, &adapter, PROPS, "GetAll", (ADAPTER,))
-                .await?;
-            if powered(&controller) != Some(self.bond.adapter) {
-                return Err(Feedback::Stale);
-            }
-            let (peer,): (PropMap,) = bus.call(owner, &path, PROPS, "GetAll", (DEVICE,)).await?;
+            let (controller, peer) = self.bond.read(bus, owner, &adapter, &path).await?;
             if !self.matches(&adapter, &controller, &path, &peer) {
                 return Err(Feedback::Stale);
             }

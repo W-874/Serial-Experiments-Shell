@@ -236,6 +236,26 @@ fn focus_is_not_a_connection_and_credentials_do_not_survive_a_panel() {
 }
 
 #[test]
+fn scanning_allows_selection_and_pair_only_does_not_connect_or_trust() {
+    let mut s = open("bluetooth");
+    let now = Instant::now();
+    s.command(Command::Scan(Bluetooth));
+    click(&mut s, 130., 110., now);
+    assert_eq!(page(&s), &Page::Device(1));
+    s.command(Command::PairAndConnect(1));
+    assert!(!s.state().bluetooth.devices[1].paired);
+    click(&mut s, 130., 112., now);
+    let d = &s.state().bluetooth.devices[1];
+    assert!(d.paired && !d.connected && !d.trusted);
+    s.command(Command::SetDeviceConnected(1, true));
+    assert!(!s.state().bluetooth.devices[1].connected);
+    click(&mut s, 130., 110., now);
+    keys(&mut s, &[Key::End, Key::Enter], now);
+    let d = &s.state().bluetooth.devices[1];
+    assert!(d.paired && d.connected && !d.trusted);
+}
+
+#[test]
 fn paired_devices_and_audio_share_only_confirmed_mock_state() {
     let mut s = open("bluetooth");
     let now = Instant::now();

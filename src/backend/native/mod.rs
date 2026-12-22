@@ -121,6 +121,14 @@ impl Settings {
         matches!(kind, Provider::Notifications | Provider::Tray)
             || Self {
                 panel: next.panel,
+                // BlueZ tracks unconfirmed transports across panel changes.
+                // Its actor revokes the old agent and retires row actions in
+                // place. Closing the popup must not forget a failed Connect.
+                native_agent: if kind == Provider::Bluetooth {
+                    next.native_agent
+                } else {
+                    self.native_agent
+                },
                 ..self
             } == next
     }
@@ -580,8 +588,10 @@ impl Backend for Native {
         {
             return Err("当前会话无法执行此操作");
         }
-        if matches!(command, Command::Pair(_) | Command::ConnectNew(_))
-            && !self.state.external_agents
+        if matches!(
+            command,
+            Command::Pair(_) | Command::PairAndConnect(_) | Command::ConnectNew(_)
+        ) && !self.state.external_agents
             && self.state.agent != Some(kind)
         {
             return Err("未启用认证代理");
@@ -633,7 +643,10 @@ impl Backend for Native {
         )?;
         if matches!(
             command,
-            Command::Pair(_) | Command::ConnectNew(_) | Command::Session(_)
+            Command::Pair(_)
+                | Command::PairAndConnect(_)
+                | Command::ConnectNew(_)
+                | Command::Session(_)
         ) {
             self.state.health[kind as usize].feedback = Feedback::Applying;
         }
