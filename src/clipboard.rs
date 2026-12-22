@@ -20,6 +20,17 @@ use zeroize::{Zeroize, Zeroizing};
 const MIB: usize = 1024 * 1024;
 type Result<T> = std::result::Result<T, &'static str>;
 
+/// Only the heuristic for bare short numbers. Explicit sensitivity markers
+/// and the separate text rules do not depend on this choice.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum ShortNumberFilter {
+    #[default]
+    Strict,
+    Otp,
+    Off,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct Settings {
@@ -27,6 +38,7 @@ pub struct Settings {
     pub history_limit: usize,
     pub max_bytes: usize,
     pub filter_sensitive: bool,
+    pub short_number_filter: ShortNumberFilter,
 }
 
 impl Default for Settings {
@@ -36,6 +48,7 @@ impl Default for Settings {
             history_limit: 50,
             max_bytes: 16 * MIB,
             filter_sensitive: true,
+            short_number_filter: ShortNumberFilter::default(),
         }
     }
 }

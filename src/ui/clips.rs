@@ -259,7 +259,13 @@ impl View<'_> {
             } else if !client.listening {
                 Some(client.status.label())
             } else if client.items.is_empty() {
-                Some("暂无剪贴板记录")
+                // Display the policy independently of whether a sender
+                // offered marked content. Do not signal individual skips.
+                Some(if shell.cfg.clipboard.filter_sensitive {
+                    "暂无记录 · 敏感内容过滤已开启"
+                } else {
+                    "暂无剪贴板记录"
+                })
             } else if shell.clips.filtered.is_empty() {
                 Some("没有匹配的记录")
             } else {

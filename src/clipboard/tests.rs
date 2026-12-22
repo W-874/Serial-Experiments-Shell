@@ -87,8 +87,15 @@ fn disconnected_workers_drop_old_rows_back_off_and_stop_retrying_when_paused() {
 fn never_request_marked_or_own_data_regardless_of_offer_order() {
     for marker in [
         "x-kde-passwordManagerHint",
+        "application/x-KeePassXC",
+        "application/x-bitwarden",
+        "application/x-credential",
+        "application/x-kwallet",
+        "application/x-passphrase",
+        "org.nspasteboard.ConcealedType",
         "application/x-sensitive",
         MARKER,
+        "application/x-ses-clipboard-source;version=1",
     ] {
         for offers in [[marker, "text/plain"], ["image/png", marker]] {
             let mut formats = Formats::default();
@@ -116,6 +123,46 @@ fn never_request_marked_or_own_data_regardless_of_offer_order() {
         formats.add("text/plain".into());
     }
     assert_eq!(formats.take(), None);
+}
+
+#[test]
+fn short_number_policy_leaves_labels_and_long_numbers_protected() {
+    for (mode, port, code) in [
+        ("strict", false, false),
+        ("otp", true, false),
+        ("off", true, true),
+    ] {
+        let settings: Settings =
+            toml::from_str(&format!("shortNumberFilter = \"{mode}\"")).unwrap();
+        if mode == "strict" {
+            assert_eq!(settings, Settings::default());
+        }
+        let mut history = History::new(settings);
+        for (text, keep) in [
+            ("2026-12-22", true),
+            ("2024-02-29", true),
+            ("2026-02-29", code),
+            ("2026", port),
+            ("8080", port),
+            ("12345", port),
+            ("003 713", code),
+            ("1234-5678", code),
+            ("123456", code),
+            ("20261222", code),
+            ("OTP 2026", false),
+            ("Your verification code is 694231", false),
+            ("动态码 9139", false),
+            ("password=fixture", false),
+            ("1234 5678 9012 3456", false),
+        ] {
+            assert_eq!(
+                history.insert(Format::Text, data(text)),
+                keep,
+                "{mode}: {text}"
+            );
+        }
+    }
+    assert!(toml::from_str::<Settings>("shortNumberFilter = \"typo\"").is_err());
 }
 
 #[test]

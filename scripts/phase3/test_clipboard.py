@@ -270,6 +270,30 @@ def exercise_policy(s):
     expect(s, count=1)
     s.change(CONFIG)
     expect(s, listening=True, count=0)
+    copy(s, b"2026-12-22")
+    expect(s, count=1)
+    s.change(CONFIG + 'shortNumberFilter="otp"\n')
+    expect(s, listening=True, count=0)
+    copy(s, b"8080")
+    expect(s, count=1)
+    copy(s, b"071-235")
+    copy(s, b"2026")
+    expect(s, count=2)
+    s.change(CONFIG + 'shortNumberFilter="off"\n')
+    expect(s, listening=True, count=0)
+    copy(s, b"071235")
+    expect(s, count=1)
+    copy(s, b"OTP: 818202")
+    copy(s, b"marked unconditionally", TEXT, "--sensitive")
+    copy(s, b"ordinary note")
+    old = expect(s, count=2)
+    s.config.write_text(CONFIG + 'shortNumberFilter="typo"\n')
+    s.wait(lambda st: st["rejected"] > old["rejected"], "reject invalid short number policy")
+    expect(s, listening=True, count=2)
+    copy(s, b"654321")
+    expect(s, count=3)
+    s.change(CONFIG)
+    expect(s, listening=True, count=0)
 
 
 def exercise(s, shots):
@@ -351,7 +375,9 @@ def registry_relay(worker, server, hidden, events):
                             size = word >> 16
                             assert size >= 8 and size % 4 == 0
                     obj, opcode = int.from_bytes(message[:4], sys.byteorder), word & 0xffff
-                    if src is server and opcode == 0:  # wl_registry.global
+                    if src is server and opcode == 0:
+                        if message[12:].startswith(b"x-kde-passwordManagerHint\0"):
+                            events["sensitive"] = True
                         if message[16:24] == b"wl_seat\0":
                             # wl_registry.global_remove for the first seat.
                             events.setdefault("seat", struct.pack("=II", obj, (12 << 16) | 1)
@@ -361,6 +387,9 @@ def registry_relay(worker, server, hidden, events):
                                 message[16:16 + len(name)] = b"_" * len(name)
                                 masked.add(name)
                     elif src is worker:
+                        # The capture connection sends one descriptor per
+                        # data_offer.receive and no descriptors at setup.
+                        events["requests"] = events.get("requests", 0) + len(fds)
                         if opcode == 0 and message[16:].startswith((
                             b"ext_data_control_manager_v1\0", b"zwlr_data_control_manager_v1\0"
                         )):
@@ -468,7 +497,7 @@ def exercise_protocols(s):
     ext, wlr = b"ext_data_control_manager_v1", b"zwlr_data_control_manager_v1"
     for hidden in [(ext,), (ext, wlr)]:
         inactive(s)
-        with relay(s, display, hidden):
+        with relay(s, display, hidden) as (_, events):
             if wlr in hidden:
                 state = expect(s, status="unsupported", listening=False, count=0)
                 assert not state["timers"]["clipboard"]
@@ -477,8 +506,12 @@ def exercise_protocols(s):
                 expect(s, status="ready", listening=True, count=0)
                 copy(s, FIRST)
                 expect(s, count=1)
+                assert events["requests"] == 1
+                copy(s, b"do not request", TEXT, "--sensitive")
+                until(lambda: events.get("sensitive"), message="marker reached private data offer")
                 copy(s, picture(), "image/png")
                 expect(s, count=2, images=1)
+                assert events["requests"] == 2, "marked offer must not trigger a transfer"
                 open_panel(s)
                 s.key("Down", "Return")
                 s.wait(lambda st: st["panel"] is None, "fallback selection")

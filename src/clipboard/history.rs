@@ -1,4 +1,4 @@
-use super::{Artwork, Item, MIB, Settings, Snapshot, Status};
+use super::{Artwork, Item, MIB, Settings, ShortNumberFilter, Snapshot, Status};
 use crate::{backend::label, image};
 use std::{
     collections::VecDeque,
@@ -52,10 +52,22 @@ impl Formats {
         }
         self.count += 1;
         let lower = name.to_ascii_lowercase().replace([' ', '\t'], "");
-        if lower == MARKER
-            || ["password", "sensitive", "secret", "keepass", "bitwarden"]
-                .iter()
-                .any(|tag| lower.contains(tag))
+        if lower.split(';').next() == Some(MARKER)
+            || [
+                "password",
+                "sensitive",
+                "secret",
+                "keepass",
+                "bitwarden",
+                "credential",
+                "passphrase",
+                "kwallet",
+                "concealed",
+                "lastpass",
+                "protonpass",
+            ]
+            .iter()
+            .any(|tag| lower.contains(tag))
         {
             self.blocked = true;
             return;
@@ -81,10 +93,39 @@ impl Formats {
     }
 }
 
+fn sensitive_number(text: &str, numbers: ShortNumberFilter) -> bool {
+    let digits = text.bytes().filter(u8::is_ascii_digit).count();
+    if (13..=19).contains(&digits) {
+        return true;
+    }
+    // A complete, valid YYYY-MM-DD date is distinguishable from
+    // an 8-digit code. Leave compact 8-digit forms protected.
+    if digits == 8
+        && text.len() == 10
+        && text.as_bytes()[4] == b'-'
+        && text.as_bytes()[7] == b'-'
+        && chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").is_ok()
+    {
+        return false;
+    }
+    match numbers {
+        ShortNumberFilter::Strict => (4..=8).contains(&digits),
+        ShortNumberFilter::Otp => matches!(digits, 6 | 8),
+        ShortNumberFilter::Off => false,
+    }
+}
+
 // Deliberately conservative, local heuristics. No entropy estimate or list
 // of patterns can certify arbitrary unmarked text as safe.
-fn sensitive(value: &str) -> bool {
+fn sensitive(value: &str, numbers: ShortNumberFilter) -> bool {
     let text = value.trim();
+    if text.len() <= 32
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b' ' | b'-'))
+    {
+        return sensitive_number(text, numbers);
+    }
     let lower = Zeroizing::new(text.to_ascii_lowercase());
     if [
         "private key-----",
@@ -103,6 +144,21 @@ fn sensitive(value: &str) -> bool {
     ]
     .iter()
     .any(|needle| lower.contains(needle))
+    {
+        return true;
+    }
+    if lower.bytes().any(|c| c.is_ascii_digit())
+        && [
+            "otp ",
+            "otp:",
+            "otp=",
+            "verification code",
+            "one-time code",
+            "动态码",
+            "一次性密码",
+        ]
+        .iter()
+        .any(|hint| lower.contains(hint))
     {
         return true;
     }
@@ -146,13 +202,6 @@ fn sensitive(value: &str) -> bool {
     }) {
         return true;
     }
-    if text.len() <= 32
-        && text
-            .bytes()
-            .all(|b| b.is_ascii_digit() || matches!(b, b' ' | b'-'))
-    {
-        return matches!(text.bytes().filter(u8::is_ascii_digit).count(), 4..=8 | 13..=19);
-    }
     if (12..=256).contains(&text.len())
         && text.is_ascii()
         && !text.contains(char::is_whitespace)
@@ -167,10 +216,13 @@ fn sensitive(value: &str) -> bool {
     false
 }
 
-fn preview(format: Format, bytes: &[u8], filter_sensitive: bool) -> Option<Item> {
+fn preview(format: Format, bytes: &[u8], settings: &Settings) -> Option<Item> {
     let (title, search, thumbnail) = if format == Format::Text {
         let text = std::str::from_utf8(bytes).ok()?;
-        if text.contains('\0') || text.trim().is_empty() || filter_sensitive && sensitive(text) {
+        if text.contains('\0')
+            || text.trim().is_empty()
+            || settings.filter_sensitive && sensitive(text, settings.short_number_filter)
+        {
             return None;
         }
         let title = Zeroizing::new(
@@ -272,7 +324,7 @@ impl History {
         {
             return self.promote(record.item.id);
         }
-        let Some(item) = preview(format, &bytes, self.settings.filter_sensitive) else {
+        let Some(item) = preview(format, &bytes, &self.settings) else {
             return false;
         };
         // As on transfer growth, erase the old allocation when trimming.
