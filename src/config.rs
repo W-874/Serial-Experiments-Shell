@@ -145,80 +145,8 @@ impl Module {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-#[serde(try_from = "String")]
-pub struct Color(pub u32);
-
-impl TryFrom<String> for Color {
-    type Error = &'static str;
-    fn try_from(s: String) -> Result<Self, Self::Error> {
-        if s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|c| c.is_ascii_hexdigit()) {
-            Ok(Self(u32::from_str_radix(&s[1..], 16).unwrap()))
-        } else {
-            Err("expected #RRGGBB")
-        }
-    }
-}
-
-impl Color {
-    pub fn rgb(self) -> [u8; 3] {
-        [(self.0 >> 16) as u8, (self.0 >> 8) as u8, self.0 as u8]
-    }
-    fn luminance(self) -> f32 {
-        let [r, g, b] = self.rgb().map(|component| {
-            let c = component as f32 / 255.;
-            if c <= 0.04045 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
-        });
-        0.2126 * r + 0.7152 * g + 0.0722 * b
-    }
-    fn contrast(self, rhs: Self) -> f32 {
-        let (a, b) = (self.luminance(), rhs.luminance());
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
-pub struct Theme {
-    pub background: Color,
-    pub foreground: Color,
-    pub secondary: Color,
-    pub accent: Color,
-    pub on_accent: Color,
-    pub track: Color,
-    pub hover: Color,
-    pub disabled: Color,
-    pub danger: Color,
-    pub font: String,
-    pub cjk_font: String,
-    pub icon_font: String,
-    pub media_cover: Option<PathBuf>,
-    pub radius: u16,
-}
-impl Default for Theme {
-    fn default() -> Self {
-        Self {
-            background: Color(0),
-            foreground: Color(0xe5e5e5),
-            secondary: Color(0xa2a2a2),
-            accent: Color(0x7dcfff),
-            on_accent: Color(0),
-            track: Color(0x323232),
-            hover: Color(0x161616),
-            disabled: Color(0x555555),
-            danger: Color(0xf7768e),
-            font: "JetBrains Mono".into(),
-            cjk_font: "Noto Sans CJK SC".into(),
-            icon_font: "JetBrainsMono Nerd Font".into(),
-            media_cover: None,
-            radius: 0,
-        }
-    }
-}
+mod theme;
+pub use theme::{Color, Theme};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
@@ -488,38 +416,6 @@ impl Config {
             return Err(
                 "notifications.historyLimit must be 1..200 and timeoutMs 500..60000".into(),
             );
-        }
-        let t = &self.theme;
-        if t.radius != 0 {
-            return Err("theme.radius must be 0 in SES-04".into());
-        }
-        for (key, value) in [
-            ("font", &t.font),
-            ("iconFont", &t.icon_font),
-            ("cjkFont", &t.cjk_font),
-        ] {
-            let is_path = Path::new(value).is_absolute();
-            if value.trim().is_empty()
-                || value.len() > (if is_path { 4096 } else { 128 })
-                || (!is_path && value.contains('/'))
-                || value.chars().any(char::is_control)
-            {
-                return Err(format!(
-                    "theme.{key} must be a font family name or absolute path"
-                ));
-            }
-        }
-        for (key, a, b, min) in [
-            ("accent/onAccent", t.accent, t.on_accent, 4.5),
-            ("accent/background", t.accent, t.background, 3.0),
-            ("foreground/background", t.foreground, t.background, 4.5),
-            ("secondary/background", t.secondary, t.background, 3.0),
-            ("danger/background", t.danger, t.background, 3.0),
-            ("foreground/hover", t.foreground, t.hover, 4.5),
-        ] {
-            if a.contrast(b) < min {
-                return Err(format!("theme.{key} contrast must be at least {min}:1"));
-            }
         }
         self.bar.validate("bar")?;
         for key in self.outputs.keys() {
