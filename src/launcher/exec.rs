@@ -200,7 +200,7 @@ impl Target {
         })
     }
 
-    pub(super) fn start(&self, settings: &Settings) -> Result<(), &'static str> {
+    pub(super) fn start(&self, settings: &Settings, id: &str) -> Result<(), &'static str> {
         match self {
             Self::Bus {
                 destination,
@@ -225,7 +225,7 @@ impl Target {
                 if let Some(dir) = cwd {
                     cmd.current_dir(dir);
                 }
-                super::spawn(cmd.args(args)).map_err(|_| "应用启动失败，请检查程序和工作目录")
+                super::service::start(cmd.args(args), id)
             }
         }
     }

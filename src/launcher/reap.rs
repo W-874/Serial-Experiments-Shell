@@ -26,7 +26,7 @@ fn queue() -> MutexGuard<'static, Option<Queue>> {
     QUEUE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub(crate) fn spawn(program: &mut Command) -> io::Result<()> {
+pub(super) fn spawn(program: &mut Command) -> io::Result<()> {
     {
         let mut state = queue();
         if state.is_none() {
@@ -53,6 +53,9 @@ pub(crate) fn spawn(program: &mut Command) -> io::Result<()> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
+        .env_remove("INVOCATION_ID")
+        .env_remove("WATCHDOG_PID")
+        .env_remove("WATCHDOG_USEC")
         .env_remove("NOTIFY_SOCKET")
         .env_remove("LISTEN_FDS")
         .env_remove("LISTEN_PID")

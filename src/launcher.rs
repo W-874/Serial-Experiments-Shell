@@ -5,8 +5,8 @@ mod exec;
 mod history;
 mod reap;
 mod search;
+mod service;
 
-pub(crate) use reap::spawn;
 use serde::Deserialize;
 use std::{
     env,
@@ -145,7 +145,7 @@ impl Index {
             .name("ses-launch".into())
             .spawn(move || {
                 let result = if source.unchanged() {
-                    target.start(&settings)
+                    target.start(&settings, &id)
                 } else {
                     Err("应用文件已变化，请重新打开启动器")
                 };

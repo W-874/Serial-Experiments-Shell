@@ -94,6 +94,10 @@ in
     Type = "exec";
     ExecStart = "${exe} daemon --config ${path}";
     ExecReload = "${exe} reload";
+    # Keep helpers in this unit. The launcher starts desktop apps as
+    # independent transient user services, including terminal entries.
+    KillMode = "control-group";
+    Environment = "SES_SYSTEMD_RUN=${lib.getExe' pkgs.systemd "systemd-run"}";
     Restart = "on-failure";
     RestartSec = "3s";
   };
