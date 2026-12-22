@@ -119,12 +119,9 @@ impl App {
             self.dirty = true;
         }
         self.renderer.apply(refresh);
-        // Reloading an unchanged config explicitly also refreshes external
-        // files in place. A palette change must not restart wallpaper loading.
-        if !self.reload.replies.is_empty()
-            && self.shell.cfg == cfg
-            && cfg.enabled(Module::Wallpaper)
-        {
+        // An explicit reload also refreshes same-path assets, even when
+        // settings changed. Automatic palette reloads keep decoded pixels.
+        if !self.reload.replies.is_empty() && cfg.enabled(Module::Wallpaper) {
             self.wallpapers.reload();
             self.dirty = true;
         }
