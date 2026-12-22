@@ -27,21 +27,15 @@ pub(super) struct Search {
 }
 
 impl Search {
-    fn visible(&self, limit: i32) -> (String, Option<i32>, Option<(i32, i32)>) {
+    fn visible(&self, shell: &Shell, limit: i32) -> (String, Option<i32>, Option<(i32, i32)>) {
         let text = Zeroizing::new(format!("{}{}", self.query.as_str(), self.preedit.as_str()));
-        let advance = |t: &str| {
-            t.graphemes(true)
-                .map(|g| if g.is_ascii() { 9 } else { 15 })
-                .sum::<i32>()
-        };
-        let mut width = 0;
+        let advance = |t: &str| shell.measure(t, 15);
         let mut start = 0;
-        for (at, g) in text.grapheme_indices(true).rev() {
-            width += advance(g);
-            if width > limit - 45 {
-                start = at + g.len();
-                break;
-            }
+        if advance(&text) > limit - 45 {
+            let mut stops: Vec<_> = text.grapheme_indices(true).map(|(i, _)| i).collect();
+            stops.push(text.len());
+            let i = stops.partition_point(|&i| advance(&text[i..]) > limit - 45);
+            start = stops[i.min(stops.len() - 1)];
         }
         let visible = &text[start..];
         let begin = self.query.len().saturating_sub(start);
@@ -327,10 +321,10 @@ impl Shell {
         true
     }
     pub(crate) fn preedit_caret(&mut self, caret: Option<usize>) {
-        self.search.caret = caret;
+        self.search.caret = caret.filter(|&i| self.search.preedit.is_char_boundary(i));
     }
     pub(crate) fn search_cursor(&self, width: i32) -> i32 {
-        let (text, cursor, _) = self.search.visible(width);
+        let (text, cursor, _) = self.search.visible(self, width);
         drop(Zeroizing::new(text));
         cursor.unwrap_or(18)
     }
@@ -432,11 +426,12 @@ impl Shell {
 }
 
 impl View<'_> {
-    pub(super) fn search_heading(&mut self, search: &Search, placeholder: &str, limit: i32) {
+    pub(super) fn search_heading(&mut self, shell: &Shell, placeholder: &str, limit: i32) {
         let t = self.theme;
+        let search = &shell.search;
         let plain = search.query.is_empty() && search.preedit.is_empty();
         self.frame.scene.private |= !plain;
-        let (mut text, cursor, marked) = search.visible(limit);
+        let (mut text, cursor, marked) = search.visible(shell, limit);
         if plain {
             text = placeholder.to_string();
         }
@@ -475,7 +470,7 @@ impl View<'_> {
                 Align::Left,
             );
         } else {
-            self.search_heading(&shell.search, "搜索应用", w);
+            self.search_heading(shell, "搜索应用", w);
         }
         let mut y = 52;
         if let Some(note) = p.error.or_else(|| {
@@ -582,5 +577,35 @@ impl View<'_> {
             y += 50;
         }
         y + 6
+    }
+}
+
+#[cfg(test)]
+mod measurement_tests {
+    use super::*;
+    #[test]
+    fn caret_and_ime_share_shaped_private_text() {
+        if std::env::var_os("SES_FONT").is_none() {
+            assert!(std::env::var_os("SES_VERIFY_GOLDENS").is_none());
+            return;
+        }
+        let mut shell = Shell::new(
+            Default::default(),
+            crate::backend::Mock::new(false),
+            Default::default(),
+        );
+        shell.search.change("中e\u{301}", "文👩‍💻", 0);
+        shell.preedit_caret(Some("文".len()));
+        let (_, cursor, underline) = shell.search.visible(&shell, 360);
+        assert_eq!(cursor, Some(shell.search_cursor(360)));
+        assert_eq!(cursor, Some(20 + shell.measure("中e\u{301}文", 15)));
+        assert_eq!(underline.unwrap().0, 20 + shell.measure("中e\u{301}", 15));
+        shell.preedit_caret(Some(1));
+        assert_eq!(shell.search.caret, None);
+        assert_eq!(shell.search.previous_len(), "e\u{301}".len());
+        shell.search.change(&"中文".repeat(40), "", 0);
+        let (text, cursor, _) = shell.search.visible(&shell, 144);
+        assert!(shell.search.query.ends_with(&text));
+        assert!(cursor.unwrap() <= 144 - 25);
     }
 }

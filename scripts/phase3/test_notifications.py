@@ -215,6 +215,20 @@ async def urgency_colors(s, client, shots):
         assert colors and any(max(abs(a - b) for a, b in zip(rgb, expected)) < 12
                               for _, rgb in colors), (rect, expected)
 
+    # A body-only replacement stays in the same history slot and moves
+    # its text to the first content row, with no empty title gutter.
+    notice = await client.notify()
+    await client.notify(replace=notice, summary="", body="正文 Body")
+    await status(s, count=1, active=1, popup=True)
+    await asyncio.to_thread(s.wait, lambda st: (st["outputs"][0]["popup"] or {}).get("height") == 72,
+                            "body-only replacement")
+    compact = await capture("body-only", "popup")
+    assert compact.size == (360, 72)
+    check_color(compact, (12, 38, 305, 62), palette[1])
+    await rpc(client.bus, "CloseNotification", "u", [notice])
+    await client.event("NotificationClosed", notice, 3)
+    await status(s, count=0, active=0, popup=False)
+
     for level, name in enumerate(("low", "normal", "critical")):
         ids.append(await client.notify(hints={"urgency": Variant("y", level)}))
         await status(s, count=len(ids), active=len(ids), popup=True)

@@ -121,6 +121,9 @@ impl Screen {
 struct Counters {
     wakeups: u64,
     frames: u64,
+    motions: u64,
+    pointer_start: Option<Instant>,
+    pointer_commit_us: Option<u128>,
     damage_pixels: u64,
     auxiliary: u64,
     reloads: u64,
@@ -201,6 +204,9 @@ impl App {
         let surface = self.screens[index].layer(&self.wl, role, rect)?;
         if let Some(d) = surface.show(&self.wl, &mut self.renderer, rect, scene)? {
             self.stats.frames += 1;
+            if let Some(start) = self.stats.pointer_start.take() {
+                self.stats.pointer_commit_us = Some(start.elapsed().as_micros());
+            }
             self.stats.damage_pixels += (d.w * d.h) as u64;
             self.stats
                 .first_frame
@@ -430,12 +436,12 @@ impl App {
                 let focus = self.shell.panel.as_ref()?.focused()?;
                 let target = frame.find(focus)?;
                 // Keyboard users also need tooltips on unlabelled icons and clipped text.
-                if target.rect.w > 90 && !overflows(target) {
+                if target.rect.w > 90 && !self.overflows(target) {
                     return None;
                 }
                 (target, target.rect.translate(panel.x, panel.y))
             };
-        let size = name_width(&target.name) + 20;
+        let size = self.shell.measure(&target.name, 13) + 20;
         if target.action == Action::Hint && size < r.w {
             return None;
         }
@@ -568,6 +574,10 @@ impl App {
                 "reconnect": self.feed.deadline().is_some(),
                 "tooltip": self.hover.as_ref().is_some_and(|h| h.deadline.is_some()),
             },
+            "frameBuilds":crate::ui::FRAMES.get(), "sceneBuilds":crate::render::SCENES.get(),
+            "draws":crate::render::DRAWS.get(), "pointerMotions":self.stats.motions,
+            "pointerCommitUs": self.stats.pointer_commit_us,
+            "cacheBytes":self.renderer.cache_bytes(),
             "frames": self.stats.frames, "wakeups": self.stats.wakeups,
             "damagePixels": self.stats.damage_pixels, "auxiliary": self.stats.auxiliary,
             "firstFrameUs": self.stats.first_frame, "glyphs": self.renderer.glyphs(),
@@ -577,11 +587,10 @@ impl App {
     }
 }
 
-fn name_width(s: &str) -> i32 {
-    s.chars().map(|c| if c.is_ascii() { 8 } else { 13 }).sum()
-}
-fn overflows(target: &Target) -> bool {
-    name_width(&target.name) > target.rect.w - 100
+impl App {
+    fn overflows(&self, target: &Target) -> bool {
+        self.shell.measure(&target.name, 13) > target.rect.w - 100
+    }
 }
 
 impl App {
@@ -735,6 +744,8 @@ pub fn run(options: Options) -> Result<()> {
             app.dirty = true;
         })
         .map_err(|e| e.to_string())?;
+    let renderer = Renderer::new(&cfg.theme, options.icons)?;
+    shell.metrics.get_or_init(|| Some(renderer.text.clone()));
     let mut app = App {
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),
@@ -753,7 +764,7 @@ pub fn run(options: Options) -> Result<()> {
         ime: None,
         hover: None,
         drag: None,
-        renderer: Renderer::new(&cfg.theme, options.icons)?,
+        renderer,
         shell,
         feed: desktop::Feed::new(options.mock, cfg.compositor.adapter),
         config,
@@ -832,6 +843,9 @@ pub fn run(options: Options) -> Result<()> {
             app.sync_devices();
         }
         app.paint()?;
+        // Measure dispatch to the first damaged submission in this pass.
+        // Never attribute a later clock tick or frame callback to an idle motion.
+        app.stats.pointer_start = None;
         app.sync_ime();
         let timeout = app.timeout();
         event_loop

@@ -108,6 +108,9 @@ impl Target {
     }
 }
 
+thread_local! {
+    pub(crate) static FRAMES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
 pub struct Frame {
     pub scene: Scene,
     pub targets: Vec<Target>,
@@ -222,6 +225,7 @@ impl<'a> View<'a> {
         focus: Option<&'a Action>,
         hover: Option<&'a Action>,
     ) -> Self {
+        FRAMES.set(FRAMES.get() + 1);
         Self {
             theme,
             focus,

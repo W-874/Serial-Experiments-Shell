@@ -1,4 +1,4 @@
-use super::{App, Hover, Role, overflows};
+use super::{App, Hover, Role};
 use crate::{
     backend::{Command, Slider, compositor::Compositor},
     config::Module,
@@ -371,7 +371,7 @@ impl App {
             }) {
                 return;
             }
-            let tip = role == Role::Bar || target.rect.w <= 90 || overflows(target);
+            let tip = role == Role::Bar || target.rect.w <= 90 || self.overflows(target);
             self.hover = Some(Hover {
                 output: output.into(),
                 role,
@@ -400,6 +400,11 @@ impl PointerHandler for App {
     ) {
         use PointerEventKind::*;
         for ev in events {
+            if matches!(ev.kind, Motion { .. }) {
+                self.stats.motions += 1;
+                self.stats.pointer_start.get_or_insert_with(Instant::now);
+                self.stats.pointer_commit_us = None;
+            }
             if matches!(ev.kind, Release { .. }) {
                 self.drag = None;
                 continue;

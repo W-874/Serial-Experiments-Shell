@@ -208,7 +208,7 @@ impl View<'_> {
         };
         self.frame.scene.private = client.listening;
         if client.listening {
-            self.search_heading(&shell.search, "搜索剪贴板", w - 92);
+            self.search_heading(shell, "搜索剪贴板", w - 92);
         } else {
             self.frame.scene.text(
                 Rect::new(18, 11, w - 116, 26),

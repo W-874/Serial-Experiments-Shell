@@ -36,6 +36,7 @@ fn extension(cfg: &Config) -> Option<Session> {
 
 pub struct Shell {
     pub cfg: Config,
+    pub(crate) metrics: std::cell::OnceCell<Option<crate::render::TextMetrics>>,
     pub now: NaiveDateTime,
     pub panel: Option<Panel>,
     pub nearby: Option<Session>,
@@ -74,7 +75,18 @@ impl Shell {
             search: Default::default(),
             clips: Default::default(),
             editor_epoch: 0,
+            metrics: Default::default(),
         }
+    }
+    pub(crate) fn measure(&self, text: &str, size: u8) -> i32 {
+        if text.is_empty() {
+            return 0;
+        }
+        // Headless layout tests may construct a Shell without a renderer.
+        self.metrics
+            .get_or_init(|| crate::render::TextMetrics::new(&self.cfg.theme, false).ok())
+            .as_ref()
+            .map_or(0, |m| m.width(text, size))
     }
     pub fn state(&self) -> &State {
         self.devices.state()

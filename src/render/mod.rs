@@ -1,6 +1,11 @@
 //! A small display list shared by offline rendering and Wayland. All dimensions
 //! are logical pixels until rasterization. No dimensions depend on icon advance.
 mod icon;
+
+thread_local! {
+    pub(crate) static SCENES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    pub(crate) static DRAWS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
 mod text;
 use crate::layout::Rect;
 use crate::{
@@ -71,6 +76,7 @@ impl Drop for Scene {
 
 impl Scene {
     pub fn new(w: i32, h: i32, background: Color) -> Self {
+        SCENES.set(SCENES.get() + 1);
         Self {
             w,
             h,
@@ -307,8 +313,26 @@ pub fn load_cover(theme: &Theme) -> Result<Option<Pixmap>, String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// Layout and rasterization share one font database on the event thread.
+/// Measurements are in logical pixels and never insert private string keys.
+#[derive(Clone)]
+pub(crate) struct TextMetrics(std::rc::Rc<std::cell::RefCell<text::Fonts>>);
+impl TextMetrics {
+    pub fn new(theme: &Theme, icons: bool) -> Result<Self, String> {
+        Ok(Self(std::rc::Rc::new(std::cell::RefCell::new(
+            text::Fonts::new(theme, icons)?,
+        ))))
+    }
+    pub fn width(&self, text: &str, size: u8) -> i32 {
+        if text.is_empty() {
+            return 0;
+        }
+        self.0.borrow_mut().measure(text, size)
+    }
+}
+
 pub struct Renderer {
-    text: text::Fonts,
+    pub(crate) text: TextMetrics,
     cover: Option<Arc<Pixmap>>,
 }
 
@@ -353,7 +377,7 @@ impl Refresh {
 impl Renderer {
     pub fn new(theme: &Theme, icons: bool) -> Result<Self, String> {
         Ok(Self {
-            text: text::Fonts::new(theme, icons)?,
+            text: TextMetrics::new(theme, icons)?,
             cover: load_cover(theme)?.map(Arc::new),
         })
     }
@@ -362,12 +386,15 @@ impl Renderer {
     }
     pub(crate) fn apply(&mut self, refresh: Refresh) {
         if let Some(fonts) = refresh.fonts {
-            self.text = fonts;
+            *self.text.0.borrow_mut() = fonts;
         }
         self.cover = refresh.cover;
     }
+    pub(crate) fn cache_bytes(&self) -> usize {
+        self.text.0.borrow().cache_bytes()
+    }
     pub fn glyphs(&self) -> usize {
-        self.text.glyphs()
+        self.text.0.borrow().glyphs()
     }
     pub fn draw(&mut self, scene: &Scene, scale: f32) -> Result<Pixmap, String> {
         self.draw_region(scene, scale, scale_rect(scene.bounds(), scale))
@@ -383,6 +410,7 @@ impl Renderer {
         if !scale.is_finite() || !(0.5..=8.).contains(&scale) {
             return Err("invalid scale".into());
         }
+        DRAWS.set(DRAWS.get() + 1);
         let frame = Rect::new(0, 0, region.w, region.h);
         if !valid_buffer(frame) {
             return Err(format!("invalid buffer {}×{}", frame.w, frame.h));
@@ -439,7 +467,7 @@ impl Renderer {
                         );
                     }
                 }
-                Shape::Text(label, size, align) => self.text.draw(
+                Shape::Text(label, size, align) => self.text.0.borrow_mut().draw(
                     &mut image,
                     r,
                     text::Label::Text(label, *align),
@@ -447,7 +475,7 @@ impl Renderer {
                     op.color,
                     scene.private,
                 ),
-                Shape::Indicator(icon, value) => self.text.draw(
+                Shape::Indicator(icon, value) => self.text.0.borrow_mut().draw(
                     &mut image,
                     r,
                     text::Label::Indicator(*icon, *value),
@@ -455,7 +483,7 @@ impl Renderer {
                     op.color,
                     false,
                 ),
-                Shape::Icon(icon, size) => self.text.draw(
+                Shape::Icon(icon, size) => self.text.0.borrow_mut().draw(
                     &mut image,
                     r,
                     text::Label::Icon(*icon),

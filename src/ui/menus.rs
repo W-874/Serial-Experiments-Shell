@@ -46,7 +46,7 @@ impl Shell {
                     v.choice(152, Action::ShareConfirm, "模拟选择 · 不传输文件", false);
                     182
                 }
-                Page::Notice(i) => v.notice(s.notices.items.get(*i)?, *i),
+                Page::Notice(i) => v.notice(self, s.notices.items.get(*i)?, *i),
                 Page::Message(text) => {
                     v.message(28, text);
                     if p.history.is_empty() {

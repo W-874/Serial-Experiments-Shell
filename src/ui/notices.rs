@@ -57,7 +57,7 @@ impl Shell {
         let t = &self.cfg.theme;
         let (title_color, body_color) = message_colors(notice, t);
         let buttons = notice.actions.len().min(2);
-        let body = if notice.body.is_empty() { 72 } else { 96 };
+        let body = popup_height(&notice.summary, &notice.body);
         let mut view = View::new(t, w, body + buttons as i32 * 40, None, hover);
         view.target(
             Rect::new(0, 0, (w - 42).max(1), body),
@@ -89,7 +89,7 @@ impl Shell {
         );
         if !notice.body.is_empty() {
             view.frame.scene.text(
-                Rect::new(18, 62, w - 66, 24),
+                Rect::new(18, body - 34, w - 66, 24),
                 &notice.body,
                 13,
                 body_color,
@@ -109,7 +109,7 @@ impl Shell {
 }
 
 impl View<'_> {
-    pub(super) fn notice(&mut self, n: &Notice, index: usize) -> i32 {
+    pub(super) fn notice(&mut self, shell: &Shell, n: &Notice, index: usize) -> i32 {
         self.back_heading(&n.app);
         let w = self.w();
         let mut y = 50;
@@ -119,28 +119,13 @@ impl View<'_> {
             if paragraph.is_empty() {
                 continue;
             }
-            let mut line = String::new();
-            let mut used = 0;
-            for grapheme in paragraph.graphemes(true) {
-                let advance = if grapheme.is_ascii() { 9 } else { 15 };
-                if used + advance > w - 36 && !line.is_empty() {
-                    self.frame.scene.text(
-                        Rect::new(18, y, w - 36, 24),
-                        std::mem::take(&mut line),
-                        size,
-                        color,
-                        Align::Left,
-                    );
-                    used = 0;
-                    y += 23;
-                }
-                line.push_str(grapheme);
-                used += advance;
+            for line in wrapped(paragraph, w - 36, |part| shell.measure(part, size)) {
+                self.frame
+                    .scene
+                    .text(Rect::new(18, y, w - 36, 24), line, size, color, Align::Left);
+                y += 23;
             }
-            self.frame
-                .scene
-                .text(Rect::new(18, y, w - 36, 24), line, size, color, Align::Left);
-            y += 31;
+            y += 8;
         }
         self.divider(y);
         y += 22;
@@ -166,5 +151,64 @@ impl View<'_> {
         }
         self.choice(y, Action::Device(Command::Dismiss(index)), "移除", false);
         y + 28
+    }
+}
+
+fn popup_height(summary: &str, body: &str) -> i32 {
+    if summary.is_empty() || body.is_empty() {
+        72
+    } else {
+        96
+    }
+}
+
+// Probe only a line-sized prefix, even for a long unbroken paragraph.
+fn wrapped(text: &str, limit: i32, measure: impl Fn(&str) -> i32) -> Vec<&str> {
+    let mut lines = Vec::new();
+    for paragraph in text.split('\n') {
+        if paragraph.is_empty() {
+            lines.push("");
+            continue;
+        }
+        let ends: Vec<_> = paragraph
+            .grapheme_indices(true)
+            .map(|(i, g)| i + g.len())
+            .collect();
+        let (mut start, mut i) = (0, 0);
+        while i < ends.len() {
+            let fits = |&end: &usize| measure(&paragraph[start..end]) <= limit;
+            let mut count = 1;
+            while count < ends.len() - i && fits(&ends[i + count - 1]) {
+                count *= 2;
+            }
+            let take = ends[i..(i + count).min(ends.len())]
+                .partition_point(fits)
+                .max(1);
+            i += take;
+            let end = ends[i - 1];
+            lines.push(&paragraph[start..end]);
+            start = end;
+        }
+    }
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn body_only_occupies_first_row() {
+        assert_eq!(popup_height("", "body") - 34, 38);
+        assert_eq!(popup_height("title", "body") - 34, 62);
+    }
+
+    #[test]
+    fn mixed_lines_respect_graphemes_and_explicit_breaks() {
+        assert_eq!(
+            wrapped("汉A👩‍💻e\u{301}\nB", 2, |s| s.graphemes(true).count()
+                as i32),
+            ["汉A", "👩‍💻e\u{301}", "B"]
+        );
+        assert_eq!(wrapped("超长", 1, |_| 42), ["超", "长"]);
     }
 }

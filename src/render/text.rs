@@ -189,8 +189,32 @@ impl Fonts {
             symbols,
         })
     }
+    // Payload only. Excludes font files, shaper internals and hash buckets.
+    pub fn cache_bytes(&self) -> usize {
+        self.lines
+            .iter()
+            .map(|(key, line)| {
+                line.glyphs.capacity() * size_of::<PhysicalGlyph>()
+                    + match key {
+                        Key::Text(text, ..) => text.capacity(),
+                        _ => 0,
+                    }
+            })
+            .sum::<usize>()
+            + self
+                .masks
+                .image_cache
+                .values()
+                .flatten()
+                .map(|mask| mask.data.capacity())
+                .sum::<usize>()
+    }
     pub fn glyphs(&self) -> usize {
         self.masks.image_cache.len()
+    }
+
+    pub(super) fn measure(&mut self, text: &str, size: u8) -> i32 {
+        self.shape(text, f32::from(size), false).width
     }
 
     fn shape(&mut self, s: &str, px: f32, icon: bool) -> Line {
@@ -529,6 +553,14 @@ mod tests {
             return;
         }
         let mut f = Fonts::new(&Theme::default(), false).unwrap();
+        for text in ["混排 A", "e\u{301}", "👩‍💻", "标点，。"] {
+            let width = f.measure(text, 15) as f32;
+            for scale in [1., 1.25, 1.5, 2.] {
+                let physical = f.shape(text, 15. * scale, false).width as f32;
+                assert!((physical - width * scale).abs() <= 2.);
+            }
+        }
+        assert!(f.lines.is_empty());
         let mixed = f.shape("a中b", 14., false);
         assert_eq!(mixed.glyphs.len(), 3);
         assert_ne!(mixed.glyphs[1].cache_key.glyph_id, 0);
