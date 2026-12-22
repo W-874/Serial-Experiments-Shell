@@ -375,13 +375,11 @@ impl App {
         }
         let target = Target::hit(&surface.targets, x, y);
         if let Some(target) = target {
-            if self.hover.as_ref().is_some_and(|h| {
-                h.output == output
-                    && h.role == role
-                    && h.target.action == target.action
-                    && h.target.rect == target.rect
-                    && h.target.name == target.name
-            }) {
+            if self
+                .hover
+                .as_ref()
+                .is_some_and(|h| h.output == output && h.role == role && h.target == *target)
+            {
                 return;
             }
             let tip = role == Role::Bar || target.rect.w <= 90 || self.overflows(target);

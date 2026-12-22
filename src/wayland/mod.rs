@@ -382,7 +382,29 @@ impl App {
             } else {
                 self.screens[i].outside = None;
             }
-            let tip = self.tooltip(&name, &layout, w, h, panel.as_ref());
+            // Titles and device labels can change under a stationary pointer.
+            // Retire the old tooltip even if Wayland never sends a leave.
+            if let Some(hover) = &self.hover
+                && hover.output == name
+            {
+                let targets = match hover.role {
+                    Role::Bar => self.screens[i].bar.as_ref().map(|s| &s.targets),
+                    Role::Panel => panel.as_ref().map(|(_, f)| &f.targets),
+                    Role::Popup => popup.as_ref().map(|(_, f)| &f.targets),
+                    _ => None,
+                };
+                if !targets.is_some_and(|t| t.contains(&hover.target)) {
+                    self.hover = None;
+                }
+            }
+            let tip = self.tooltip(
+                &name,
+                &layout,
+                w,
+                h,
+                panel.as_ref(),
+                popup.as_ref().map(|p| p.0),
+            );
             if let Some((r, frame)) = panel {
                 self.show(i, Role::Panel, r, frame.scene, frame.targets)?;
                 if let Some(surface) = &mut self.screens[i].panel {
@@ -436,6 +458,7 @@ impl App {
         w: i32,
         h: i32,
         panel: Option<&(Rect, Frame)>,
+        popup: Option<Rect>,
     ) -> Option<(Rect, Scene)> {
         let (target, r) =
             if let Some(hover) = self.hover.as_ref().filter(|v| v.output == name && v.shown) {
@@ -443,6 +466,9 @@ impl App {
                 if hover.role == Role::Panel {
                     let (panel, _) = panel?;
                     rect = rect.translate(panel.x, panel.y);
+                } else if hover.role == Role::Popup {
+                    let origin = popup?;
+                    rect = rect.translate(origin.x, origin.y);
                 }
                 (&hover.target, rect)
             } else {
@@ -856,11 +882,12 @@ pub fn run(options: Options) -> Result<()> {
         {
             app.sync_devices();
         }
+        let painted = app.dirty;
         app.paint()?;
         // Measure dispatch to the first damaged submission in this pass.
         // Never attribute a later clock tick or frame callback to an idle motion.
         app.stats.pointer_start = None;
-        app.sync_ime();
+        app.sync_ime(painted);
         let timeout = app.timeout();
         event_loop
             .dispatch(timeout, &mut app)

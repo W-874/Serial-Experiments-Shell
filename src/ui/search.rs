@@ -28,6 +28,9 @@ pub(super) struct Search {
 
 impl Search {
     fn visible(&self, shell: &Shell, limit: i32) -> (String, Option<i32>, Option<(i32, i32)>) {
+        if self.query.is_empty() && self.preedit.is_empty() {
+            return (String::new(), Some(14), None);
+        }
         let text = Zeroizing::new(format!("{}{}", self.query.as_str(), self.preedit.as_str()));
         let advance = |t: &str| shell.measure(t, 15);
         let mut start = 0;
@@ -441,9 +444,7 @@ impl View<'_> {
             .scene
             .text(Rect::new(18, 10, limit - 35, 28), text, 15, c, Align::Left);
         if let Some(x) = cursor {
-            self.frame
-                .scene
-                .fill(Rect::new(if plain { 14 } else { x }, 14, 1, 20), t.accent);
+            self.frame.scene.fill(Rect::new(x, 14, 1, 20), t.accent);
         }
         if let Some((x, w)) = marked {
             self.frame.scene.fill(Rect::new(x, 36, w, 1), t.accent);
@@ -595,6 +596,7 @@ mod measurement_tests {
             crate::backend::Mock::new(false),
             Default::default(),
         );
+        assert_eq!(shell.search_cursor(360), 14);
         shell.search.change("中e\u{301}", "文👩‍💻", 0);
         shell.preedit_caret(Some("文".len()));
         let (_, cursor, underline) = shell.search.visible(&shell, 360);

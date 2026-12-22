@@ -35,6 +35,7 @@ pub(super) struct Editor {
     from_ime: bool,
     last: Zeroizing<String>,
     cursor: i32,
+    cursor_dirty: bool,
 }
 
 impl Editor {
@@ -61,7 +62,7 @@ impl Drop for Editor {
 struct Listener;
 
 impl App {
-    pub(super) fn sync_ime(&mut self) {
+    pub(super) fn sync_ime(&mut self, painted: bool) {
         let Some(manager) = &self.wl.text_input else {
             return;
         };
@@ -108,9 +109,13 @@ impl App {
                 from_ime: false,
                 last: Default::default(),
                 cursor: -1,
+                cursor_dirty: true,
             });
         }
         let editor = self.ime.as_mut().unwrap();
+        // Changes to the caret, width, preedit or font request repaint.
+        // Keep the invalidation until the IME acknowledges the last serial.
+        editor.cursor_dirty |= painted;
         if editor.epoch != self.shell.editor_epoch || text.is_none() {
             editor.disable();
             editor.epoch = self.shell.editor_epoch;
@@ -121,6 +126,10 @@ impl App {
         if !editor.entered || !editor.synced || !self.keyboard_focus {
             return;
         }
+        if editor.enabled && !editor.cursor_dirty && text == editor.last.as_str() {
+            return;
+        }
+        editor.cursor_dirty = false;
         let x = self
             .shell
             .search_cursor(layer.rect.w - if private { 92 } else { 0 });

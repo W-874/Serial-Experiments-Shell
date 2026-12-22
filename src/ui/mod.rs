@@ -90,7 +90,7 @@ pub enum Key {
     Backspace,
     Delete,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     pub rect: Rect,
     pub name: String,
