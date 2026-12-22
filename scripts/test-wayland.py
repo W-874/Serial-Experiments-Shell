@@ -661,6 +661,11 @@ def nested(s):
     grab(s, "niri-title")
     before = s.niri_msg("workspaces")
     second = next(w["id"] for w in before if w["idx"] == 2)
+    # Outer Sway acknowledges the warp before the nested compositor
+    # necessarily delivers an enter. Wait for the actual workspace hover.
+    s.swaymsg("seat seat0 cursor set 84 12")
+    s.wait(lambda st: st["timers"]["tooltip"] or st["outputs"][0]["surfaces"] == 2,
+           "pointer entered nested workspace control")
     s.click(85, 12)
     s.wait(lambda st: st["outputs"][0]["activeWorkspace"] == second and
            not st["outputs"][0]["hasTitle"], "niri workspace switch")

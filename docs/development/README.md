@@ -50,8 +50,8 @@ python3 scripts/config-reference.py --binary target/release/ses
 Keep the 26 logical pixel default bar, 32 pixel workspace targets, square corners and opaque surfaces. The hub uses two adjacent 360 pixel columns when space permits. Reserve solid accent fills for active selection and focus. Ensure the selected row and its hit target agree at integer and fractional scales. Check shortened text, missing icons, mixed scripts, narrow outputs, overflow and scrolling.
 
 ```sh
-bash scripts/check-visual.sh target/release/ses
-bash scripts/test-native.sh target/release/ses renders/private
+bash scripts/with-test-fonts.sh bash scripts/check-visual.sh target/release/ses
+bash scripts/with-test-fonts.sh bash scripts/test-native.sh target/release/ses renders/private
 ```
 
 For an intentional change, run `bash scripts/screenshots.sh target/release/ses renders/candidate` and `python3 scripts/test-wayland.py --binary target/release/ses --shots renders/candidate/wayland`. Compare with [the fixtures](../../tests/fixtures/screenshots/). Inspect each changed region at native scale. Explain the expected geometry or state change and copy only reviewed PNGs. Re-run the checks. The archived design measurements in `geometry.csv` and the rendered values are checked independently. To verify the original design files locally supply `--reference DIR` to [review.py](../../scripts/review.py). Never commit local desktop captures.
