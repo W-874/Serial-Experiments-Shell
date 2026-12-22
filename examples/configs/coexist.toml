@@ -1,0 +1,13 @@
+[bar]
+left = ["workspaces", "window-title"]
+right = ["audio", "network", "battery", "control-center"]
+
+[modules]
+launcher = false
+notifications = false
+tray = false
+clipboard = false
+wallpaper = false
+osd = false
+power = false
+lock = false

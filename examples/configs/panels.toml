@@ -1,0 +1,10 @@
+# Run "ses open audio" in another terminal.
+[bar]
+enable = false
+
+[services]
+readOnly = true
+
+[modules]
+power = false
+launcher = false

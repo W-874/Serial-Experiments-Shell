@@ -1,0 +1,81 @@
+# Expanded defaults for reference. Prefer omitting unchanged settings.
+# Remove [theme.palette] before trying another preset.
+[compositor]
+adapter = "auto"
+
+[bar]
+enable = true
+height = 26
+left = ["launcher", "workspaces", "window-title"]
+center = ["clock"]
+right = ["bluetooth", "network", "audio", "brightness", "battery", "control-center", "power"]
+iconOnly = []
+
+[controlCenter]
+autoCollect = true
+pinned = ["microphone", "night-light", "display", "keyboard", "lock"]
+exclude = []
+order = []
+
+[theme]
+preset = "ses"
+font = "JetBrains Mono"
+cjkFont = "Noto Sans CJK SC"
+iconFont = "JetBrainsMono Nerd Font"
+radius = 0
+
+[theme.palette]
+background = "#000000"
+surface = "#000000"
+foreground = "#e5e5e5"
+secondary = "#a2a2a2"
+accent = "#7dcfff"
+onAccent = "#000000"
+track = "#323232"
+border = "#323232"
+hover = "#161616"
+disabled = "#555555"
+danger = "#f7768e"
+success = "#7dcfff"
+warning = "#f7768e"
+
+[services]
+readOnly = false
+externalAgents = false
+networkAgent = false
+bluetoothAgent = false
+volumeLimit = 100
+
+[osd]
+output = "active"
+margin = 48
+position = "bottom"
+timeoutMs = 1500
+
+[wallpaper]
+enable = true
+mode = "solid"
+color = "#000000"
+
+[launcher]
+terminal = []
+history = true
+
+[clipboard]
+privacy = false
+historyLimit = 50
+maxBytes = 16777216
+filterSensitive = true
+shortNumberFilter = "strict"
+
+[tray]
+maxItems = 64
+
+[notifications]
+historyLimit = 50
+timeoutMs = 5000
+quiet = false
+popups = true
+
+[extensions.nearby]
+enable = false

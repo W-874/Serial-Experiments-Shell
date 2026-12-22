@@ -1,0 +1,16 @@
+[bar]
+left = ["launcher", "workspaces"]
+right = ["network", "audio", "brightness", "battery", "control-center"]
+iconOnly = ["network", "brightness"]
+
+[modules]
+power-profiles = true
+osd = true
+
+[controlCenter]
+pinned = ["bluetooth", "microphone", "power"]
+exclude = ["display", "keyboard"]
+
+[services]
+volumeLimit = 85
+externalAgents = true

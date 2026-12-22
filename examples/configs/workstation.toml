@@ -1,0 +1,14 @@
+[bar]
+right = ["network", "microphone", "audio", "control-center", "power"]
+
+[modules]
+battery = false
+brightness = false
+power-profiles = false
+
+[controlCenter]
+pinned = ["bluetooth", "lock"]
+autoCollect = false
+
+[services]
+volumeLimit = 95

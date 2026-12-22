@@ -1,0 +1,10 @@
+# Set the output scale in your compositor. These sizes are logical pixels.
+[bar]
+height = 30
+left = ["workspaces", "window-title"]
+right = ["audio", "network", "battery", "control-center"]
+iconOnly = ["network", "battery"]
+
+[outputs."eDP-1"]
+height = 32
+iconOnly = ["audio", "network", "battery"]
