@@ -643,14 +643,17 @@ def nested(s):
     if args.shots:
         # The reference has an available, icon-only backlight. Hiding the
         # percentage alone cannot make this deterministic on a desktop PC.
-        device = s.root / "backlight" / "synthetic"
-        device.mkdir(parents=True)
-        for field, value in (("type", "raw"), ("max_brightness", "100"), ("brightness", "42")):
-            (device / field).write_text(value + "\n")
+        # umockdev only changes the test process's view of sysfs. It works
+        # on CI hosts that disallow unprivileged user namespaces.
+        device = s.root / "backlight.umockdev"
+        device.write_text("""P: /devices/virtual/backlight/synthetic
+E: SUBSYSTEM=backlight
+A: type=raw
+A: max_brightness=100
+A: brightness=42
+""")
         s.config.write_text(config)
-        s.daemon = s.spawn("bwrap", "--die-with-parent", "--ro-bind", "/", "/",
-                           "--bind", s.root, s.root, "--ro-bind", device.parent,
-                           "/sys/class/backlight", "--", s.binary, "daemon",
+        s.daemon = s.spawn("umockdev-run", "--device", device, "--", s.binary, "daemon",
                            "--fixed-time", "--config", s.config)
         s.socket("ses-*/v1.sock", s.daemon)
         s.wait(lambda st: st["services"]["brightness"]["percent"] == 42, "fixture backlight")

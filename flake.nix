@@ -38,7 +38,7 @@
           };
           test = (shell (with pkgs; [
             (python3.withPackages (p: [ p.pillow p.dbus-next ]))
-            sway-unwrapped swaybg wtype foot grim niri wayland-utils wl-clipboard bubblewrap
+            sway-unwrapped swaybg wtype foot grim niri wayland-utils wl-clipboard bubblewrap umockdev.bin
             dbus pulseaudio time mpv fontconfig
           ])).overrideAttrs (_: {
             SES_TEST_EGL = "${pkgs.mesa}/share/glvnd/egl_vendor.d/50_mesa.json";
