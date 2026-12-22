@@ -49,16 +49,7 @@ fn readable() -> impl Iterator<Item = (&'static str, Module)> {
         .iter()
         .copied()
         .filter(|m| m.info().observable)
-        .map(|m| {
-            (
-                if m == Module::Power {
-                    "session"
-                } else {
-                    m.id()
-                },
-                m,
-            )
-        })
+        .map(|m| (m.topic(), m))
 }
 
 pub fn topics() -> impl Iterator<Item = &'static str> {

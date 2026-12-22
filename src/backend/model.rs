@@ -524,94 +524,64 @@ impl State {
         // Explicit whitelist. Diagnostics must never serialize a snapshot, a
         // target, untrusted text or a raw service error.
         for kind in Provider::ALL {
-            let (key, mut fields) = match kind {
-                Provider::Profiles => (
-                    "power-profiles",
-                    json!({
-                        "count":s.profiles.modes.len(), "active":s.profiles.active.map(super::PowerMode::id),
-                        "degraded":s.profiles.degraded,
-                    }),
-                ),
-                Provider::Battery => (
-                    "battery",
-                    json!({
-                        "count":s.battery.count, "percent":s.battery.percent, "charging":s.battery.state == Charge::Charging,
-                        "ac":s.battery.ac, "health":s.battery.health, "seconds":s.battery.seconds,
-                    }),
-                ),
-                Provider::Backlight => (
-                    "brightness",
-                    json!({
-                        "percent":s.backlight.percent(), "current":s.backlight.current,
-                        "maximum":s.backlight.maximum,"actual":s.backlight.actual,
-                        "writable":s.backlight.writable && !s.read_only,
-                    }),
-                ),
-                Provider::Audio => (
-                    "audio",
-                    json!({
-                        "outputs":s.audio.outputs.len(), "inputs":s.audio.inputs.len(), "apps":s.audio.apps.len(),
-                        "volume":s.has_output().then_some(s.audio.volume), "muted":s.has_output().then_some(s.audio.muted),
-                        "micOn":s.has_input().then_some(s.audio.mic_on), "micVolume":s.has_input().then_some(s.audio.mic_volume),
-                    }),
-                ),
-                Provider::Network => (
-                    "network",
-                    json!({
-                        "count":s.wifi.networks.len(), "powered":s.wifi.wifi_on, "available":s.wifi.wifi_available,
-                        "connected":s.network().is_some(), "online":s.wifi.online, "wired":s.wifi.wired,
-                        "canDisconnect":s.wifi.network_details.can_disconnect && !s.read_only,
-                        "unavailableRows":s.wifi.network_details.unavailable.len(),
-                        "vpn":s.wifi.vpn, "saved":s.wifi.networks.iter().filter(|n| n.saved).count(),
-                        "addresses":s.wifi.network_details.addresses.len(),"gateways":s.wifi.network_details.gateways.len(),
-                        "dns":s.wifi.network_details.dns.len(),"editable":s.wifi.network_details.editable.len(),
-                        "removable":s.wifi.network_details.removable.len(),
-                        "autoConnect":s.wifi.networks.iter().filter(|n|n.saved && n.auto_connect).count(),
-                    }),
-                ),
-                Provider::Bluetooth => (
-                    "bluetooth",
-                    json!({
-                        "count":s.bluetooth.devices.len(), "powered":s.bluetooth.bluetooth_on,
-                        "connected":s.bluetooth.devices.iter().any(|d| d.connected),
-                        "paired":s.bluetooth.devices.iter().filter(|d| d.paired).count(),
-                    }),
-                ),
-                Provider::Tray => (
-                    "tray",
-                    json!({"count":s.tray.items.len(), "menu":s.tray.menu.is_some(),
-                        "entries":s.tray.entries.len(), "canBack":s.tray.can_back,
-                        "icons":s.tray.items.iter().filter(|item|item.icon.is_some()).count(),
-                        "attention":s.tray.items.iter().filter(|item|item.attention).count(),
-                    }),
-                ),
-                Provider::Notifications => (
-                    "notifications",
-                    json!({
-                        "count":s.notices.items.len(),"quiet":s.notices.quiet,
-                        "active":s.notices.items.iter().filter(|n|n.active).count(),
-                        "popup":s.notices.popup.is_some(),
-                    }),
-                ),
-                Provider::Session => (
-                    "session",
-                    json!({
-                        "active":s.session.active,"suspend":s.session.suspend,
-                        "hibernate":s.session.hibernate,"reboot":s.session.reboot,"shutdown":s.session.shutdown,
-                    }),
-                ),
-                Provider::Media => (
-                    "media",
-                    json!({
-                        "count":s.media.players, "hasTrack":s.media.track.is_some(), "canSeek":s.media.can_seek,
-                        "hasArt":s.artwork.is_some(), "playing":s.media.track.as_ref().is_some_and(|t| t.playing),
-                    }),
-                ),
+            let mut fields = match kind {
+                Provider::Profiles => json!({
+                    "count":s.profiles.modes.len(), "active":s.profiles.active.map(super::PowerMode::id),
+                    "degraded":s.profiles.degraded,
+                }),
+                Provider::Battery => json!({
+                    "count":s.battery.count, "percent":s.battery.percent, "charging":s.battery.state == Charge::Charging,
+                    "ac":s.battery.ac, "health":s.battery.health, "seconds":s.battery.seconds,
+                }),
+                Provider::Backlight => json!({
+                    "percent":s.backlight.percent(), "current":s.backlight.current,
+                    "maximum":s.backlight.maximum,"actual":s.backlight.actual,
+                    "writable":s.backlight.writable && !s.read_only,
+                }),
+                Provider::Audio => json!({
+                    "outputs":s.audio.outputs.len(), "inputs":s.audio.inputs.len(), "apps":s.audio.apps.len(),
+                    "volume":s.has_output().then_some(s.audio.volume), "muted":s.has_output().then_some(s.audio.muted),
+                    "micOn":s.has_input().then_some(s.audio.mic_on), "micVolume":s.has_input().then_some(s.audio.mic_volume),
+                }),
+                Provider::Network => json!({
+                    "count":s.wifi.networks.len(), "powered":s.wifi.wifi_on, "available":s.wifi.wifi_available,
+                    "connected":s.network().is_some(), "online":s.wifi.online, "wired":s.wifi.wired,
+                    "canDisconnect":s.wifi.network_details.can_disconnect && !s.read_only,
+                    "unavailableRows":s.wifi.network_details.unavailable.len(),
+                    "vpn":s.wifi.vpn, "saved":s.wifi.networks.iter().filter(|n| n.saved).count(),
+                    "addresses":s.wifi.network_details.addresses.len(),"gateways":s.wifi.network_details.gateways.len(),
+                    "dns":s.wifi.network_details.dns.len(),"editable":s.wifi.network_details.editable.len(),
+                    "removable":s.wifi.network_details.removable.len(),
+                    "autoConnect":s.wifi.networks.iter().filter(|n|n.saved && n.auto_connect).count(),
+                }),
+                Provider::Bluetooth => json!({
+                    "count":s.bluetooth.devices.len(), "powered":s.bluetooth.bluetooth_on,
+                    "connected":s.bluetooth.devices.iter().any(|d| d.connected),
+                    "paired":s.bluetooth.devices.iter().filter(|d| d.paired).count(),
+                }),
+                Provider::Tray => json!({"count":s.tray.items.len(), "menu":s.tray.menu.is_some(),
+                    "entries":s.tray.entries.len(), "canBack":s.tray.can_back,
+                    "icons":s.tray.items.iter().filter(|item|item.icon.is_some()).count(),
+                    "attention":s.tray.items.iter().filter(|item|item.attention).count(),
+                }),
+                Provider::Notifications => json!({
+                    "count":s.notices.items.len(),"quiet":s.notices.quiet,
+                    "active":s.notices.items.iter().filter(|n|n.active).count(),
+                    "popup":s.notices.popup.is_some(),
+                }),
+                Provider::Session => json!({
+                    "active":s.session.active,"suspend":s.session.suspend,
+                    "hibernate":s.session.hibernate,"reboot":s.session.reboot,"shutdown":s.session.shutdown,
+                }),
+                Provider::Media => json!({
+                    "count":s.media.players, "hasTrack":s.media.track.is_some(), "canSeek":s.media.can_seek,
+                    "hasArt":s.artwork.is_some(), "playing":s.media.track.as_ref().is_some_and(|t| t.playing),
+                }),
             };
             let health = s.health(kind);
             fields["status"] = json!(health.status);
             fields["feedback"] = json!(health.feedback);
-            result[key] = fields;
+            result[kind.module().topic()] = fields;
         }
     }
 }

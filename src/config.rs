@@ -121,6 +121,9 @@ impl Module {
         Bluetooth, Network, Audio, Brightness, Battery, Power, Nearby, Mic, Night, Display,
         Keyboard, Lock, Tray, Clipboard,
     ];
+    pub(crate) fn topic(self) -> &'static str {
+        if self == Power { "session" } else { self.id() }
+    }
     pub fn collectable(self) -> bool {
         Self::COLLECT.contains(&self)
     }

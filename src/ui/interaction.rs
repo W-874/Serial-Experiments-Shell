@@ -242,7 +242,27 @@ impl Shell {
     }
 
     pub(crate) fn diagnostics(&self) -> serde_json::Value {
-        self.devices.diagnostics()
+        let mut stats = self.devices.diagnostics();
+        if self.state().is_mock() {
+            // Fixtures stay populated for deterministic re-enablement. A
+            // disabled provider must not appear live in the public view.
+            let mut enabled = Demand::default();
+            for &module in Module::ALL {
+                if self.cfg.enabled(module)
+                    && !(module.info().background && self.state().read_only())
+                {
+                    enabled.request(module, false);
+                }
+            }
+            for provider in Provider::ALL {
+                if enabled.modules[provider as usize].is_none() {
+                    stats[provider.module().topic()] = serde_json::json!({
+                        "status": Status::Disabled, "feedback": Feedback::Idle
+                    });
+                }
+            }
+        }
+        stats
     }
 
     pub fn reload(&mut self, cfg: Config) {

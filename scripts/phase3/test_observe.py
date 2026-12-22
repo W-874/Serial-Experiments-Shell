@@ -109,6 +109,18 @@ def run(binary):
         s.start("--mock", "--fixed-time", config=CONF)
         assert s.ses("get", "battery", "--json")["mode"] == "mock"
         protocol(s)
+        stats = s.ses("stats")["services"]
+        for key in ("network", "notifications", "power-profiles", "tray"):
+            assert stats[key]["status"] == "disabled" and "count" not in stats[key], stats[key]
+        shared = CONF + "audio=false\npower=false\npower-profiles=true\n"
+        stats = s.change(shared)["services"]
+        assert stats["audio"]["status"] == stats["session"]["status"] == "ready"
+        assert stats["power-profiles"]["status"] == "ready"
+        assert "disabled" in s.run(s.binary, "get", "audio", success=False)
+        assert s.ses("get", "microphone")["status"] == "ready"
+        stats = s.change(shared + "microphone=false\nlock=false\n")["services"]
+        assert stats["audio"]["status"] == stats["session"]["status"] == "disabled"
+        assert stats["connections"] == stats["subscriptions"] == 0
         s.stop()
         pulse.start(s)
         pulse.add_devices(s)
