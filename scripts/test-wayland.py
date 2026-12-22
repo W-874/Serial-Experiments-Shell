@@ -215,9 +215,11 @@ def radios_and_levels(s):
     s.click(1038, 12)
     panel(s, "bluetooth")
     s.click(1100, 136)
-    panel(s, "bluetooth", 142)
+    # The extra row offers Pair and Connect alongside Pair Only.
+    before_pair = panel(s, "bluetooth", 185)["services"]["bluetooth"]["paired"]
     s.key("End", "Return")
-    panel(s, "bluetooth", 224)
+    after_pair = panel(s, "bluetooth", 224)["services"]["bluetooth"]["paired"]
+    assert after_pair == before_pair + 1
     s.click(1100, 136)
     panel(s, "bluetooth", 185)
     s.key("Escape", "Escape")
