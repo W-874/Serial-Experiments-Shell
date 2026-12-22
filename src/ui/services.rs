@@ -525,6 +525,8 @@ impl View<'_> {
             for (i, d) in s.bluetooth.devices.iter().enumerate() {
                 let note = if d.connected {
                     d.battery.map(|n| format!("{n}%")).unwrap_or_default()
+                } else if d.paired && s.bluetooth.details.link_only.contains(&i) {
+                    "仅链路".into()
                 } else {
                     String::new()
                 };
@@ -699,7 +701,7 @@ impl View<'_> {
         } else if link_only && !d.paired {
             "未配对 · 临时链路"
         } else if link_only {
-            "已配对 · 服务连接未确认"
+            "链路已建立 · 服务未确认"
         } else if d.paired {
             "已配对"
         } else {
@@ -762,7 +764,7 @@ impl View<'_> {
                     y,
                     Action::ConfirmDevice(Cmd::SetDeviceConnected(i, false), revision),
                     if link_only {
-                        "断开临时链路"
+                        "断开链路"
                     } else {
                         "确认断开"
                     },

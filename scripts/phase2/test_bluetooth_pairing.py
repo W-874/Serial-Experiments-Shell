@@ -238,6 +238,20 @@ async def exercise(s, shots):
     await expect(s, "bluetooth", feedback="cancelled", paired=1, connected=False)
     assert peer.calls["Connect"] == 3 and peer.calls["Disconnect"] == 1
     assert peer.calls["RegisterAgent"] == peer.calls["UnregisterAgent"] == 12
+
+    # The link can be usable long before BlueZ finishes discovery. Stop
+    # blocking the panel after the grace period but never claim readiness
+    # without ServicesResolved. A late signal needs no second write.
+    await activate(s, 2, confirm=True)
+    await calls(peer, "Connect", 4)
+    peer.change(PHONE, DEVICE, Connected=V("b", True), ServicesResolved=V("b", False))
+    await expect(s, "bluetooth", feedback="connecting", paired=1, connected=False)
+    await calls(peer, "UnregisterAgent", 13, timeout=9)
+    await expect(s, "bluetooth", feedback="idle", paired=1, connected=False)
+    peer.change(PHONE, DEVICE, ServicesResolved=V("b", True))
+    await expect(s, "bluetooth", feedback="idle", paired=1, connected=True)
+    assert peer.calls["Connect"] == 4 and peer.calls["Disconnect"] == 1
+    assert peer.calls["RegisterAgent"] == peer.calls["UnregisterAgent"] == 13
     assert not peer.calls["CancelPairing"] and not peer.calls["RemoveDevice"]
     assert not peer.calls["Set"] and not peer.calls["RequestDefaultAgent"]
     await asyncio.to_thread(s.stop)

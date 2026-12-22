@@ -473,3 +473,90 @@ fn trust_requires_known_current_pair_and_a_fresh_visible_confirmation() {
     view.update(targets, data, Status::Ready, Feedback::Idle);
     assert_ne!(view.revision, op.revision);
 }
+
+fn connect_operation(initial: &Objects) -> Operation {
+    let view = device_view(initial);
+    Operation::new(
+        &view,
+        Settings {
+            panel: true,
+            ..Default::default()
+        },
+        Request {
+            ticket: 0,
+            command: Command::SetDeviceConnected(0, true),
+            revision: view.revision,
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn acknowledged_link_recovers_after_discovery_grace_without_another_write() {
+    // Neither an icon nor a BLE address type is proof of a usable profile.
+    for (icon, address_type) in [
+        ("audio-headset", "public"),
+        ("input-keyboard", "public"),
+        ("input-mouse", "random"),
+        ("unknown", "random"),
+    ] {
+        for resolved in [None, Some(false)] {
+            let linked = |resolved: Option<bool>| {
+                bond_cache(|_, p| {
+                    p.insert("Icon".into(), value(icon.to_owned()));
+                    p.insert("AddressType".into(), value(address_type.to_owned()));
+                    p.insert("Connected".into(), value(true));
+                    if let Some(flag) = resolved {
+                        p.insert("ServicesResolved".into(), value(flag));
+                    }
+                })
+            };
+            let waiting = linked(resolved);
+            let mut connect = connect_operation(&waiting);
+            let mut blocked = HashSet::from([connect.path.clone()]);
+            assert_eq!(connect.observed(&waiting, true, true), None);
+            assert_eq!(connect.deadline(), connect.due);
+            assert_eq!(connect.expire(&mut blocked), Feedback::Timeout);
+            assert!(blocked.contains(&connect.path));
+            assert_eq!(connect.observed(&waiting, false, true), None);
+            let grace = connect.deadline();
+            assert!(grace < connect.due);
+            assert_eq!(connect.observed(&waiting, false, true), None);
+            assert_eq!(connect.deadline(), grace);
+            assert_eq!(connect.expire(&mut blocked), Feedback::Idle);
+            let project =
+                |objects| snapshot(objects, &Targets::default(), Settings::default(), &blocked).1;
+            let before = project(&waiting);
+            assert!(!before.devices[0].connected);
+            assert_eq!(before.details.link_only, [0]);
+            assert!(before.details.can_remove.is_empty());
+            assert_eq!(connect_operation(&waiting).path, connect.path);
+            let after = project(&linked(Some(true)));
+            assert!(after.devices[0].connected);
+            assert!(after.details.link_only.is_empty());
+        }
+    }
+}
+
+#[test]
+fn a_lost_link_or_unpaired_peer_does_not_finish_discovery() {
+    let mut connect = connect_operation(&bond_cache(|_, _| {}));
+    let waiting = bond_cache(|_, p| {
+        p.insert("Connected".into(), value(true));
+    });
+    assert_eq!(connect.observed(&waiting, false, true), None);
+    assert!(connect.deadline() < connect.due);
+    let disconnected = bond_cache(|_, _| {});
+    assert_eq!(connect.observed(&disconnected, false, true), None);
+    assert_eq!(connect.deadline(), connect.due);
+    let mut blocked = HashSet::from([connect.path.clone()]);
+    assert_eq!(connect.expire(&mut blocked), Feedback::Timeout);
+    assert!(!blocked.is_empty());
+    let unpaired = bond_cache(|_, p| {
+        p.insert("Paired".into(), value(false));
+    });
+    assert_eq!(
+        connect.observed(&unpaired, false, true),
+        Some(Feedback::Stale)
+    );
+}

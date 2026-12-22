@@ -165,12 +165,14 @@ async def test_battery(s, service, login, shots):
     login.signal(DISPLAY, "org.freedesktop.DBus.Properties", "PropertiesChanged", "sa{sv}as",
                  [DEVICE, {"Percentage": V("d", 5.)}, []])
     service.signal(MANAGER, LOGIN + ".Manager", "PrepareForSleep", "b", [False])
+    login.signal(MANAGER, LOGIN + ".Manager", "PrepareForSleep", "b", [True])
     await asyncio.sleep(0.25)
     assert service.calls["EnumerateDevices"] == reads
     # Miss a property change during sleep, then resynchronize from a full read.
-    service.objects[DISPLAY][DEVICE]["Percentage"] = V("d", 91.)
-    login.signal(MANAGER, LOGIN + ".Manager", "PrepareForSleep", "b", [False])
-    await expect(s, "battery", percent=91)
+    for percent in (91, 89, 87):
+        service.objects[DISPLAY][DEVICE]["Percentage"] = V("d", float(percent))
+        login.signal(MANAGER, LOGIN + ".Manager", "PrepareForSleep", "b", [False])
+        await expect(s, "battery", percent=percent)
     service.deny = "GetAll"
     service.change(DISPLAY, DEVICE, Percentage=V("d", 12.))
     await expect(s, "battery", feedback="denied", status="error", percent=None)

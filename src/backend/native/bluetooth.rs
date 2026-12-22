@@ -23,6 +23,9 @@ const ADAPTER: &str = "org.bluez.Adapter1";
 const DEVICE: &str = "org.bluez.Device1";
 const BATTERY: &str = "org.bluez.Battery1";
 const DISCOVERY: Duration = Duration::from_secs(12);
+// After a positive Connect reply and a paired link, give discovery a
+// bounded foreground wait. Late property signals still update the row.
+const RESOLUTION_GRACE: Duration = Duration::from_secs(5);
 
 fn keep(interface: &str, key: &str) -> bool {
     match interface {
@@ -339,6 +342,7 @@ struct Operation {
     path: Path,
     adapter: Path,
     due: Instant,
+    resolution_due: Option<Instant>,
     revision: u64,
     // Keep the selected identity through both phases. Never resolve a
     // second request from a possibly reordered list index.
@@ -426,6 +430,7 @@ impl Operation {
             path,
             adapter,
             due: Instant::now() + goal.timeout(),
+            resolution_due: None,
             revision: request.revision,
             identity,
             connect_after_pair,
@@ -450,6 +455,21 @@ impl Operation {
             Goal::Pair if self.connect_after_pair => self.identity.map(Goal::VerifyPair),
             Goal::VerifyPair(_) => Some(Goal::Connection(true)),
             _ => None,
+        }
+    }
+
+    fn deadline(&self) -> Instant {
+        self.resolution_due.unwrap_or(self.due)
+    }
+
+    fn expire(&self, unconfirmed: &mut HashSet<Path>) -> Feedback {
+        if self.resolution_due.is_some() {
+            // The user request was acknowledged. Keep showing link_only
+            // until discovery actually completes, without another Connect.
+            unconfirmed.remove(&self.path);
+            Feedback::Idle
+        } else {
+            Feedback::Timeout
         }
     }
 
@@ -482,10 +502,21 @@ impl Operation {
         {
             return Some(Feedback::Stale);
         }
-        if self.goal == Goal::Connection(true)
-            && !cache.get(&self.path, DEVICE).is_some_and(services_ready)
-        {
-            return None;
+        if self.goal == Goal::Connection(true) {
+            if !cache.get(&self.path, DEVICE).is_some_and(services_ready) {
+                if started
+                    && !pending
+                    && cache.property(&self.path, DEVICE, "Connected") == Some(&true)
+                {
+                    // Unrelated signals must not keep extending this wait.
+                    self.resolution_due
+                        .get_or_insert_with(|| self.due.min(Instant::now() + RESOLUTION_GRACE));
+                } else {
+                    self.resolution_due = None;
+                }
+                return None;
+            }
+            self.resolution_due = None;
         }
         let (interface, key, expected) = match self.goal {
             Goal::Discovery => (ADAPTER, "Powered", true),
@@ -652,9 +683,14 @@ pub(super) async fn run(
         tokio::select! {
             // Process queued cancellation and hotplug before dispatch.
             biased;
-            _ = deadline(op.as_ref().map(|p| p.due)) => {
+            _ = deadline(op.as_ref().map(Operation::deadline)) => {
+                let p = op.as_ref().expect("only an active operation has a deadline");
+                feedback = if p.cancelled(settings, &action) {
+                    Feedback::Cancelled
+                } else {
+                    p.expire(&mut unconfirmed)
+                };
                 abort(&mut op, &mut action);
-                feedback = Feedback::Timeout;
             }
             changed = service.settings.changed() => {
                 if changed.is_err() {
