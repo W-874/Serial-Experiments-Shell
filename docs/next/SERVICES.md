@@ -36,6 +36,12 @@
 
 SES 还会比较 `CLOCK_BOOTTIME` 与 `CLOCK_MONOTONIC` 的差值，排除普通校时。前后各取一次单调时钟以覆盖调度误差。logind 恢复后关闭备用描述符。若运行环境同时屏蔽 logind 和 timerfd，仍可使用原生服务，无法保证收到休眠恢复事件。该路径不做轮询重试。
 
+## 播放器启动
+
+[mpv-mpris 1.3](https://github.com/hoyon/mpv-mpris/blob/1.3/mpris.c#L410-L426) 读取解码器时长成功后才给出时长，同时[对外声明可定位](https://github.com/hoyon/mpv-mpris/blob/1.3/mpris.c#L702-L706)。两项可能不同步。SES 只在拥有控制能力、曲目标识和有效时长时提供进度拖动。遵循 [MPRIS Player 接口](https://specifications.freedesktop.org/mpris/latest/Player_Interface.html) 的 CanControl 和 CanSeek。
+
+若首次快照声称支持定位，但曲目标识或时长仍缺失，[注册表](../../src/backend/native/media.rs)立即显示已有播放状态，复用该播放器的限频机制补读一次。之后依赖事件和用户操作，直播流也不会反复查询时长。[隔离用例](../../scripts/phase2/test_media.py)固定首个回复早于时长的顺序，同时覆盖长久缺少时长、明确禁止定位和播放器退出。借助私有总线上的真实 mpv 播放无声测试文件，音频输出为 null。
+
 ## 托盘事件
 
 - 启动时先按 KDE 和 freedesktop 两个 watcher 名称安装匹配规则，再查找所有者。已有 watcher 时只注册 host，不排队抢占。
