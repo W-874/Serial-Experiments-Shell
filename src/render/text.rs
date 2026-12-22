@@ -9,8 +9,10 @@ use cosmic_text::{
 };
 use std::{
     collections::HashMap,
+    io::Read,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Child, Command, Stdio},
+    time::{Duration, Instant},
 };
 use tiny_skia::Pixmap;
 use unicode_segmentation::UnicodeSegmentation;
@@ -41,6 +43,39 @@ pub struct Fonts {
     symbols: Option<String>,
 }
 
+// One resolver must not occupy the reload worker indefinitely. Wait for
+// just this child; no process-wide reaper or periodic idle wakeups.
+fn resolver_finished(child: &mut Child) -> bool {
+    use rustix::{
+        event::{PollFd, PollFlags, Timespec, poll},
+        process::{Pid, PidfdFlags, pidfd_open},
+    };
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let fd = pidfd_open(Pid::from_child(child), PidfdFlags::empty()).ok();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return true,
+            Err(_) => return false,
+            Ok(None) => {}
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        if let Some(fd) = &fd {
+            let timeout = Timespec::try_from(left).unwrap();
+            if let Err(err) = poll(&mut [PollFd::new(fd, PollFlags::IN)], Some(&timeout))
+                && err != rustix::io::Errno::INTR
+            {
+                return false;
+            }
+        } else {
+            // Kernels or sandboxes without pidfds. Only while matching.
+            std::thread::sleep(left.min(Duration::from_millis(20)));
+        }
+    }
+}
+
 fn resolve(family: &str, default: &str, env: &str) -> Option<PathBuf> {
     if Path::new(family).is_absolute() {
         return Path::new(family).is_file().then(|| family.into());
@@ -55,14 +90,31 @@ fn resolve(family: &str, default: &str, env: &str) -> Option<PathBuf> {
     }
     // Ask the user's Fontconfig for one installed face, not the entire
     // collection. The package has no font assets or hard-coded store paths.
-    let output = Command::new("fc-match")
+    use rustix::fs::{OFlags, fcntl_setfl};
+    let mut child = Command::new("fc-match")
         .args(["--format=%{file}", "--", family])
-        .output()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
         .ok()?;
-    if !output.status.success() {
+    let complete = resolver_finished(&mut child);
+    if !complete {
+        let _ = child.kill();
+    }
+    if !child.wait().ok()?.success() || !complete {
         return None;
     }
-    let path = PathBuf::from(String::from_utf8(output.stdout).ok()?);
+    // A path fits in a pipe. A broken wrapper may leave the pipe open or
+    // return excess output, neither of which should block the next reload.
+    let pipe = child.stdout.take()?;
+    fcntl_setfl(&pipe, OFlags::NONBLOCK).ok()?;
+    let mut bytes = Vec::new();
+    pipe.take(4097).read_to_end(&mut bytes).ok()?;
+    if bytes.len() > 4096 {
+        return None;
+    }
+    let path = PathBuf::from(String::from_utf8(bytes).ok()?);
     path.is_file().then_some(path)
 }
 

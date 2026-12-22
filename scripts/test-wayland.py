@@ -387,9 +387,12 @@ def asynchronous_fonts(s):
     # Install only for this subprocess in its disposable XDG_RUNTIME_DIR.
     resolver = s.root / "fc-match"
     resolver.write_text(f"""#!{sys.executable}
-import os, time
+import os, sys, time
 from pathlib import Path
 root = Path(os.environ['XDG_RUNTIME_DIR'])
+if sys.argv[-1] == "Hung Resolver":
+    (root/'hung').write_text(str(os.getpid()))
+    time.sleep(8)
 (root/'entered').touch()
 end = time.monotonic()+5
 while not (root/'continue').exists() and time.monotonic() < end:
@@ -416,7 +419,16 @@ print(os.environ['SES_FONT'], end='')
                 "latest font generation")
     assert st["fontReloads"] == 1 and st["coverChanges"] == 0
     assert st["reloads"] == before["reloads"] + 1
-    print("Blocked fc-match leaves keyboard, panel and IPC responsive, obsolete reload skipped")
+    s.config.write_text('[theme]\nfont = "Hung Resolver"\n')
+    until(lambda: (s.root / "hung").exists(), message="hung private resolver reached")
+    failed = s.wait(lambda v: not v["reloading"] and v["rejected"] > st["rejected"],
+                    "reap overdue resolver")
+    assert failed["outputs"][0]["bar"]["height"] == 33
+    assert failed["reloads"] == st["reloads"]
+    assert not (Path("/proc") / (s.root / "hung").read_text()).exists()
+    s.change("[bar]\nheight=29\n")
+    s.wait(lambda v: v["outputs"][0]["bar"]["height"] == 29, "reload after resolver timeout")
+    print("Blocked fc-match leaves keyboard, panel and IPC responsive, obsolete reload skipped and overdue child reaped")
 
 
 def external_files(s):

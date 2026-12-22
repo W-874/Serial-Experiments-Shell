@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | P1-1 | 成立。取消可选 System 与设备菜单分支，两个适配器写入同一 State。新增针对单个活动 Wi-Fi 的断开请求 | [模型](../../src/backend/model.rs)、[同状态对照](../../tests/services.rs)、[隔离断开](../../scripts/phase2/test_disconnect.py)。网络策略仍归 NetworkManager |
 | P1-2 | 成立。按实际需求持有系统总线，音频、媒体不单独拉起 logind 监听 | [连接与恢复](SERVICES.md)、[需求测试](../../scripts/phase3/test_service_scope.py)。真实挂起待测 |
-| P1-3 | 成立。热重载转入一次性后台任务，合并请求。字体只按字体设置更换，封面可原路径替换。配色更新保留面板 | [重载](../../src/wayland/reload.rs)、[阻塞字体解析测试](../../scripts/test-wayland.py)。首次启动仍需准备字体，文件内容可能变化时仍需核对素材 |
+| P1-3 | 成立。热重载转入一次性后台任务，合并请求。字体只按字体设置更换，封面可原路径替换。配色更新保留面板 | [重载](../../src/wayland/reload.rs)、[阻塞字体解析测试](../../scripts/test-wayland.py)。首次启动仍需准备字体。单个 fc-match 等待上限两秒，最多接受 4096 字节的字体路径。文件内容可能变化时仍需核对素材 |
 | P1-4 | 成立。主循环只持有一个 Feed，按订阅选用 niri、通用协议或模拟桌面 | [适配器](../../src/wayland/desktop.rs)、[协议测试](../../scripts/phase3/test_desktop.py)。无焦点证据时不猜标题 |
 | P1-5 | 成立。通知和电源模式均显式开启，配置开关和操作能力分开。依赖过去隐式电源模式的配置需加入开关 | [模块声明](../../src/config.rs)、[门控](../../tests/modules.rs)、[演示](../../src/preview.rs) |
 | P1-6 | 两项均成立。剪贴板断线有可取消的退避，恢复时跳过已有选择。原生服务只接受相关设置的投影 | [私有剪贴板](../../scripts/phase3/test_clipboard.py)、[服务范围](SERVICES.md) |
