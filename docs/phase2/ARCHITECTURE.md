@@ -60,9 +60,13 @@ Backend ── Mock                          │
 
 修改自动连接仅限匹配唯一、权限已允许、能安全原样回写并具有有效版本的配置。用 [Update2 的 version-id](https://github.com/NetworkManager/NetworkManager/blob/main/introspection/org.freedesktop.NetworkManager.Settings.Connection.xml#L202-L208) 拒绝并发改动。不读取已存密码。忘记已保存配置必须再次确认并重查处于非活动状态。Delete 无原子“仍不在使用中”条件，仍有极短并发窗口。取消连接仅尝试撤销可确认为本次请求且仍在激活中的对象，不主动断开原有连接。
 
-**BlueZ**　[蓝牙适配器](../../src/backend/native/bluetooth.rs)使用一个活动控制器和受限的设备列表。按需发现至多约 12 秒，面板消失时释放自己的发现会话。配对、信任和连接分别处理。改变 [Device1.Trusted](https://github.com/bluez/bluez/blob/master/doc/org.bluez.Device.rst#L288-L298) 需要独立确认。移除仅限未连接的配对。两种修改都在写入前重读适配器和设备，核对地址、类型、连接、配对及相关属性。只有收到成功回复并观察到预期状态才显示成功。蓝牙耳机与音箱的详情可进入音频设备列表，不猜测设备名之间的对应关系。
+**BlueZ**　[蓝牙适配器](../../src/backend/native/bluetooth.rs)使用一个活动控制器和受限的设备列表。按需发现至多约 12 秒，打开设备详情或关闭面板时释放自己的发现会话。改变 [Device1.Trusted](https://github.com/bluez/bluez/blob/master/doc/org.bluez.Device.rst#L288-L298) 需要独立确认。移除仅限未连接的配对。两种修改都在写入前重读适配器和设备，核对地址、类型、连接、配对及相关属性。只有收到成功回复并观察到预期状态才显示成功。蓝牙耳机与音箱的详情可进入音频设备列表，不猜测设备名之间的对应关系。
 
-**代理**　默认关。`externalAgents` 将新网络与新配对的认证交给既有系统代理。启用 `networkAgent` 或 `bluetoothAgent` 可单独为对应操作使用 SES 表单。选中的本地代理优先。两者都关闭时仍可控制已保存网络和已配对设备。系统权限认证继续由外部服务处理。
+「配对并连接」等待 [Device1.Pair](https://github.com/bluez/bluez/blob/master/doc/org.bluez.Device.rst) 回复和 Paired 属性。随后重读控制器和设备身份，使用原服务所有者和设备路径调用 Connect。每一步都能在下一次写入前响应取消。仅配对不会调用 Connect。整个流程共用一个限于所选设备的认证代理。配对结束后和手动重连未信任的设备时，代理只处理服务授权，拒绝新的配对码请求。
+
+界面同时检查 Paired、Connected 和 ServicesResolved。主动连接还须收到成功回复或 AlreadyConnected。配对带来的临时链路和连接失败后保留的链路在关闭面板后仍按未确认处理，直到成功重试或链路断开。服务发现不能证明音频路由正确。相关[私有总线测试](../../scripts/phase2/test_bluetooth_pairing.py)使用隔离座席，覆盖确认回调、服务授权、回复乱序、失败重试、身份变化和面板关闭。
+
+**代理**　内置默认值为关闭。`externalAgents` 将新网络与新配对的认证交给既有系统代理。启用 `networkAgent` 或 `bluetoothAgent` 可单独为对应操作使用 SES 表单。选中的本地代理优先。两者都关闭时仍可控制已保存网络和已配对设备。系统权限认证继续由外部服务处理。
 
 - [代理](../../src/backend/native/agent.rs)只在用户触发的请求期间注册。校验调用方唯一名、方法签名、操作代次、设备路径或临时网络 UUID、SSID 和认证方式。拒绝不匹配的请求。Wi-Fi 不保存密码，也不解析保存和删除凭据的回调正文。
 - 蓝牙支持 PIN、数字口令、数字比对、显示、授权和服务授权。使用 [Agent API](https://bluez.readthedocs.io/en/latest/agent-api/) 时不请求替换默认代理。系统可能自动选用第一个注册的代理，回调仍受当前操作约束。取消等待会撤销本地请求，避免用全设备的取消或断开命令影响其他客户端。

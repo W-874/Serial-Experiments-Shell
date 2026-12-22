@@ -63,11 +63,11 @@ popups = true
 [services]
 volumeLimit = 100
 readOnly = false
-# Use existing credentials for saved networks and ask existing system agents
-# for temporary connections / pairing. SES agents are independently opt-in.
+# Use the system Wi-Fi agent. SES supplies a temporary BlueZ agent only
+# for explicit pairing and service approval. It never requests the default role.
 externalAgents = true
 networkAgent = false
-bluetoothAgent = false
+bluetoothAgent = true
 
 [outputs.eDP-1.osd]
 position = "bottom"

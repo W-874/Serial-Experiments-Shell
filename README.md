@@ -47,7 +47,7 @@ ses theme export --config examples/daily.toml --template examples/themes/foot.in
 
 `./result/bin/ses daemon` 按 XDG 顺序读取一份配置，未找到时用内置值。默认使用真实服务。没有对应服务的模块会显示缺失状态或隐藏。非 niri 合成器无工作区和窗口标题时，其他功能仍可用。
 
-下面的[日用配置](examples/daily.toml)供准备独立使用 SES 的会话参考。它启用顶栏、纯色背景、启动器、OSD、托盘、通知、**内存剪贴板历史**、电源模式和真实控制。会话里已有通知服务时 SES 不抢占。示例使用外部认证代理，SES 自己的 Wi-Fi 和蓝牙代理默认关闭。会话锁定依赖已有的[可信锁屏器](docs/phase3/SESSION.md)。
+下面的[日用配置](examples/daily.toml)供准备独立使用 SES 的会话参考。它启用顶栏、纯色背景、启动器、OSD、托盘、通知、**内存剪贴板历史**、电源模式和真实控制。会话里已有通知服务时 SES 不抢占。示例沿用系统 Wi-Fi 代理。选择[蓝牙配对](docs/USAGE.md#蓝牙配对与连接)后，SES 临时处理本次认证。会话锁定依赖已有的[可信锁屏器](docs/phase3/SESSION.md)。
 
 ```sh
 ./result/bin/ses check-config --config examples/daily.toml

@@ -27,7 +27,7 @@ A 是 SES 要承担的日用功能。B 由合成器管理。C 交给现有工具
 | 电池与背光 | A | 外接电源强调色，低电量警示，详情与亮度控制按能力显示。[电源测试](../../scripts/phase2/test_power.py) |
 | 电源模式 | A | 显式开启，独立或从电池面板进入，确认后写入。[测试](../../scripts/phase2/test_profiles.py) |
 | NetworkManager | A | 网络和已保存配置、切换、断开。主动断开只针对核验过的活动连接，系统可自动重连。[测试](../../scripts/phase2/test_disconnect.py) |
-| BlueZ | A | 扫描、连接、配对、信任和移除。默认沿用现有代理。[测试](../../scripts/phase2/test_bluetooth_details.py) |
+| BlueZ | A | 扫描、仅配对、配对并连接、断开、信任和移除。日用示例按次注册 SES 代理。[配对与连接](../../scripts/phase2/test_bluetooth_pairing.py) · [信任与移除](../../scripts/phase2/test_bluetooth_details.py) |
 | MPRIS | A | 播放器生命周期、切换和媒体操作随服务能力变化。[测试](../../scripts/phase2/test_media.py) |
 | 多屏 | A/B/E | 输出共享设备订阅，布局和分辨率留给合成器。隔离双屏已覆盖，实际扩展坞需复测。[需求测试](../../scripts/phase3/test_service_scope.py) |
 | 会话操作 | A/E | 菜单确认后走 logind，拒绝失效目标。只向私有服务提交测试动作。[测试](../../scripts/phase3/test_session.py) |
