@@ -175,7 +175,8 @@ output * bg #232f49 solid_color
 hotkey-overlay { skip-at-startup; }
 xwayland-satellite { off; }
 """ + bindings)
-        egl = Path("/run/opengl-driver/share/glvnd/egl_vendor.d/50_mesa.json")
+        egl = Path(self.env.get("SES_TEST_EGL",
+                                "/run/opengl-driver/share/glvnd/egl_vendor.d/50_mesa.json"))
         if egl.is_file():
             self.env["__EGL_VENDOR_LIBRARY_FILENAMES"] = str(egl)
         self.niri = self.spawn("niri", "-c", conf)

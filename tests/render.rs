@@ -81,7 +81,8 @@ fn pinned_panels_and_fallbacks_match_the_reviewed_pixels() {
                 } else {
                     format!("variants/{name}-{scale}x.png")
                 };
-                let expected = Pixmap::load_png(Path::new("tests/fixtures/screenshots").join(&file)).unwrap();
+                let expected =
+                    Pixmap::load_png(Path::new("tests/fixtures/screenshots").join(&file)).unwrap();
                 assert_pixels(&r.draw(&scene, scale).unwrap(), &expected, &file);
             }
         }

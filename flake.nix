@@ -41,6 +41,7 @@
             sway-unwrapped swaybg wtype foot grim niri wayland-utils wl-clipboard bubblewrap
             dbus pulseaudio time mpv fontconfig
           ])).overrideAttrs (_: {
+            SES_TEST_EGL = "${pkgs.mesa}/share/glvnd/egl_vendor.d/50_mesa.json";
             SES_TEST_TEXT = "${pkgs.jetbrains-mono}/share/fonts/truetype/JetBrainsMono-Regular.ttf";
             SES_TEST_SYMBOLS = "${pkgs.nerd-fonts.jetbrains-mono}/share/fonts/truetype/NerdFonts/JetBrainsMono/JetBrainsMonoNerdFont-Regular.ttf";
             SES_TEST_CJK = "${pkgs.noto-fonts-cjk-sans}/share/fonts/opentype/noto-cjk/NotoSansCJK-VF.otf.ttc";

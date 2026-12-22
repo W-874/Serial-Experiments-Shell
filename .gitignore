@@ -2,6 +2,10 @@
 /result
 /result-*
 /renders/
+/benchmarks/results/
+*.bundle
+*.bundle.sha256
+*.pyc
 /.direnv/
 *.log
 __pycache__/
