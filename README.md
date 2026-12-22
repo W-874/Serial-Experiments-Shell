@@ -1,4 +1,5 @@
 # Serial Experiments Shell
+[当前文档与版本说明](docs/README.md) · [合成器适配](docs/next/COMPOSITOR.md) · [模块开发](docs/next/MODULES.md)
 
 SES 是面向 Wayland 的模块化桌面 Shell。默认顶栏高 26 个逻辑像素，点击时钟打开播放器、通知和月历。音量、亮度和无线设备可直接操作，也可把入口移到控制中心。单独的面板可以与 niri、DMS 等现有桌面组件共用。
 
