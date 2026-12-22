@@ -487,8 +487,8 @@ mod tests {
     fn module_metadata_drives_public_consumers() {
         for &module in Module::ALL {
             let info = module.info();
-            assert_eq!(Module::parse(module.id()),Some(module));
-            assert_eq!(Module::from_panel(module.id()).is_some(),info.panel);
+            assert_eq!(Module::parse(module.id()), Some(module));
+            assert_eq!(Module::from_panel(module.id()).is_some(), info.panel);
             if info.observable || info.bar_data || info.background {
                 assert!(crate::backend::Provider::of(module).is_some(), "{module:?}");
             }

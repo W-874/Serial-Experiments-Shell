@@ -373,10 +373,21 @@ impl Shell {
     }
     pub fn command(&mut self, cmd: Command) {
         // Targeted writes can enter dispatch only through a live confirmation.
-        if matches!(cmd, Command::Wifi | Command::Bluetooth | Command::Disconnect |
-            Command::Connect(_) | Command::ConnectNew(_) | Command::Forget(_) |
-            Command::AutoConnect(_) | Command::Pair(_) | Command::ToggleDevice(_) |
-            Command::Trust(_) | Command::Remove(_) | Command::Profile(_)) {
+        if matches!(
+            cmd,
+            Command::Wifi
+                | Command::Bluetooth
+                | Command::Disconnect
+                | Command::Connect(_)
+                | Command::ConnectNew(_)
+                | Command::Forget(_)
+                | Command::AutoConnect(_)
+                | Command::Pair(_)
+                | Command::ToggleDevice(_)
+                | Command::Trust(_)
+                | Command::Remove(_)
+                | Command::Profile(_)
+        ) {
             return;
         }
         let module = match cmd {
