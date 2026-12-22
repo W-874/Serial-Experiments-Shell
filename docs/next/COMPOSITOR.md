@@ -9,7 +9,7 @@ adapter = "auto" # auto | niri | wayland
 
 | 选择 | 数据源及显示 | 用户操作 | 降级 |
 | --- | --- | --- | --- |
-| auto | 绝对路径 NIRI_SOCKET 指向套接字时选择 niri，其余使用 Wayland | 取决于实际适配器 | 无套接字时不尝试专属 IPC |
+| auto | 绝对路径 NIRI_SOCKET 指向套接字时选择 niri，其余使用 Wayland | 取决于实际适配器 | 无套接字时不尝试专属 IPC。首次连接失败、被拒或两秒内未完成握手时转入通用模式，已确认过的 niri 仍支持断线重连 |
 | niri | EventStream 提供每个输出的活动工作区、标题与焦点 | 复核输出和 ID 后发请求，等待事件确认 | 未设置套接字时用 Wayland。通道中断时清空旧状态并按 1 至 60 秒退避，需求消失就停 |
 | wayland | ext-workspace-v1 负责分组、输出、活动与紧急状态。wlroots foreign-toplevel 只取已激活窗口，按输出显示标题 | 仅在工作区公布 activate 能力时允许切换，发送 commit 并等 done | 协议各自可缺省，不猜测焦点。标题不可用时收起，OSD 回退到面板、最后交互输出或首屏 |
 | --mock | 固定工作区和演示标题 | 进程内切换 | 不连接合成器专属 IPC 或硬件服务 |

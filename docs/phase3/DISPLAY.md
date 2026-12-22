@@ -60,7 +60,7 @@ margin = 24
 
 OSD 跟踪默认输出音量、默认麦克风音量、两者的静音状态及屏幕亮度。首次读取数值时不弹出提示。数值改变时刷新提示和倒计时，外部程序调节也能触发。关闭 `modules.audio`、`modules.microphone` 或 `modules.brightness` 可分别取消对应提示。若这些模块已经由顶栏等组件使用，OSD 共用相应的设备订阅。
 
-- `output` 可填 `active`、`all` 或单个输出名。`active` 优先使用已连接的 niri 提供的焦点输出，其次选择打开面板所在的输出、上次指针与 SES 交互的输出，最后使用第一个输出。
+- `output` 可填 `active`、`all` 或单个输出名。`active` 优先使用[桌面适配器](../next/COMPOSITOR.md)能确认的焦点输出，其次选择打开面板所在的输出、上次指针与 SES 交互的输出，最后使用第一个输出。
 - `position` 可选 `top-left`、`top`、`top-right`、`center`、`bottom-left`、`bottom`、`bottom-right`。
 - `margin` 范围为 0 到 4096 个逻辑像素。提示默认大小为 300 × 58 个逻辑像素，边界受屏幕尺寸和顶栏位置限制。
 - `timeoutMs` 范围为 100 到 10000 毫秒。每个输出可分别覆盖位置、边距，或用 `enable = false` 排除该输出。

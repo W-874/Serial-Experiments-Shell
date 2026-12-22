@@ -46,7 +46,8 @@ impl Feed {
             Source::Niri(Ipc {
                 client: Niri::new(path),
                 token: None,
-                retry: None,
+                deadline: None,
+                confirmed: false,
                 delay: 1,
             })
         } else {
@@ -56,7 +57,7 @@ impl Feed {
     }
     pub fn deadline(&self) -> Option<Instant> {
         match &self.source {
-            Source::Niri(ipc) => ipc.retry,
+            Source::Niri(ipc) => ipc.deadline,
             _ => None,
         }
     }
@@ -130,15 +131,25 @@ impl App {
             }
         }
         let focus = self.wants_osd() && cfg.osd.output == "active";
-        match &mut self.feed.source {
-            Source::Niri(ipc) => {
-                if ipc.client.request_titles(titles) {
-                    ipc.stop(&handle);
-                }
-                ipc.sync(handle, now, workspaces || titles || focus)?;
+        if let Source::Niri(ipc) = &mut self.feed.source {
+            if ipc.client.request_titles(titles) {
+                ipc.stop(&handle);
             }
-            Source::Wayland(w) => w.sync(&self.registry, &self.wl.qh, workspaces, titles, focus),
-            Source::Mock(_) => {}
+            ipc.sync(handle, now, workspaces || titles || focus)?;
+            // A stale or silent socket is not evidence of a niri desktop.
+            // Only an explicitly selected or previously confirmed adapter
+            // should keep retrying. Bind generic globals in the same pass.
+            if self.feed.requested == Adapter::Auto
+                && !ipc.confirmed
+                && ipc.token.is_none()
+                && ipc.deadline.is_some()
+            {
+                self.feed.source = Source::Wayland(Wayland::default());
+                self.dirty = true;
+            }
+        }
+        if let Source::Wayland(w) = &mut self.feed.source {
+            w.sync(&self.registry, &self.wl.qh, workspaces, titles, focus);
         }
         Ok(())
     }
@@ -147,7 +158,9 @@ impl App {
 struct Ipc {
     client: Niri,
     token: Option<RegistrationToken>,
-    retry: Option<Instant>,
+    // Handshake timeout while registered, retry deadline while disconnected.
+    deadline: Option<Instant>,
+    confirmed: bool,
     delay: u64,
 }
 impl Ipc {
@@ -156,26 +169,35 @@ impl Ipc {
             handle.remove(token);
         }
         self.client.disconnect();
-        self.retry = None;
+        self.deadline = None;
         self.delay = 1;
     }
     fn disconnected(&mut self) {
         self.client.disconnect();
         self.token = None;
-        self.retry = Some(Instant::now() + Duration::from_secs(self.delay));
+        self.deadline = Some(Instant::now() + Duration::from_secs(self.delay));
         self.delay = (self.delay * 2).min(60);
     }
     fn sync(&mut self, handle: LoopHandle<'_, App>, now: Instant, wanted: bool) -> Result<()> {
         if !wanted {
-            if self.token.is_some() || self.retry.is_some() {
+            if self.token.is_some() || self.deadline.is_some() {
                 self.stop(&handle);
             }
             return Ok(());
         }
-        if self.token.is_some() || self.retry.is_some_and(|at| at > now) {
+        if self.deadline.is_some_and(|at| at > now) {
             return Ok(());
         }
-        self.retry = None;
+        if self.token.is_some() {
+            if self.deadline.is_some()
+                && let Some(token) = self.token.take()
+            {
+                handle.remove(token);
+                self.disconnected();
+            }
+            return Ok(());
+        }
+        self.deadline = None;
         let Ok(socket) = self.client.connect() else {
             self.disconnected();
             return Ok(());
@@ -191,6 +213,8 @@ impl Ipc {
                         Ok(changed) => {
                             app.dirty |= changed;
                             if ipc.client.connected() {
+                                ipc.deadline = None;
+                                ipc.confirmed = true;
                                 ipc.delay = 1;
                             }
                             Ok(PostAction::Continue)
@@ -205,6 +229,7 @@ impl Ipc {
             )
             .map_err(|e| e.to_string())?;
         self.token = Some(token);
+        self.deadline = Some(now + Duration::from_secs(2));
         Ok(())
     }
 }

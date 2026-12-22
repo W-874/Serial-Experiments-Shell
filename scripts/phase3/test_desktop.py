@@ -80,6 +80,22 @@ def sway(s):
         s.start("--mock", "--fixed-time", config=GENERIC)
         assert s.ses("stats")["compositor"] == {"adapter": "mock"}
         s.stop()
+        # An inherited socket name alone is not proof of a niri session.
+        # A silent peer must time out while local UI and IPC stay available.
+        decoy.settimeout(4)
+        s.start("--fixed-time", config=AUTO)
+        connection, _ = decoy.accept()
+        with connection:
+            connection.settimeout(5)
+            assert connection.makefile("rb").readline() == b'"EventStream"\n'
+            assert s.ses("stats")["niriListening"]
+            ready(s)
+            assert not connection.recv(1)
+        s.stop()
+    assert path.is_socket()  # A stale filesystem entry with no listener.
+    s.start("--fixed-time", config=AUTO)
+    ready(s)
+    s.stop()
     print("Wayland workspaces, actions, title revocation, multi-output and adapter isolation OK")
 
 
