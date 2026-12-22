@@ -4,7 +4,9 @@ import asyncio
 from pathlib import Path
 
 from dbus_next import Message, Variant as V
+from PIL import Image
 from private_bus import MARKER, calls, expect, open_panel, private_system_bus
+from headless import until
 from test_agents import (
     CONFIG, Login, NativeBlueZ, PrivateSession, accepted, approval, callback, denied,
 )
@@ -255,7 +257,7 @@ async def pointer_on_niri(s):
     peer = Peer()
     peer.objects[PHONE][DEVICE]["Connected"] = V("b", False)
     await peer.start(s)
-    s.start("--fixed-time", config=CONFIG)
+    s.start("--fixed-time", config=CONFIG + '\n[theme]\nhover="#161616"\n')
     await asyncio.to_thread(s.ses, "open", "bluetooth", "--output", "winit")
 
     async def click(y, *, end=False, minimum=0):
@@ -266,7 +268,23 @@ async def pointer_on_niri(s):
         st = await asyncio.to_thread(s.wait, mapped, "private niri Bluetooth target")
         rect = st["outputs"][0]["panel"]
         s.check_seat()
-        await asyncio.to_thread(s.click, rect["x"] + (rect["width"] - 26 if end else 110), rect["y"] + y)
+        right = rect["x"] + rect["width"]
+        x = right - 26 if end else rect["x"] + 110
+        top = rect["y"] + y
+        # A submitted resize can still be waiting for the nested compositor.
+        # Observe hover in the empty margin before sending a single press.
+        probe = f"{right - 5},{top - 14} 1x1"
+        frame = s.root / "hover.png"
+
+        def hovered():
+            s.swaymsg(f"seat seat0 cursor set {x - 1} {top}")
+            s.swaymsg(f"seat seat0 cursor set {x} {top}")
+            s.run("grim", "-g", probe, str(frame))
+            with Image.open(frame) as image:
+                return image.getpixel((0, 0))[:3] == (22, 22, 22)
+
+        await asyncio.to_thread(until, hovered, timeout=3, message=f"niri hover at {y}")
+        await asyncio.to_thread(s.click, x, top)
 
     await expect(s, "bluetooth", status="ready", paired=0, connected=False, count=1)
     await click(24, end=True)
