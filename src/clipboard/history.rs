@@ -199,7 +199,7 @@ fn preview(format: Format, bytes: &[u8], filter_sensitive: bool) -> Option<Item>
         let pixels = image::decode(bytes, 4096, 8_388_608)?;
         let title = format!("{name} · {} × {}", pixels.width(), pixels.height());
         let search = format!("图片 image {}", title.to_lowercase());
-        let thumbnail = Artwork(Arc::new(image::thumbnail(pixels, 64)?));
+        let thumbnail = Artwork(Arc::new(image::private_thumbnail(pixels, 64)?));
         (title, search, Some(thumbnail))
     };
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -275,7 +275,10 @@ impl History {
         let Some(item) = preview(format, &bytes, self.settings.filter_sensitive) else {
             return false;
         };
-        bytes.shrink_to_fit();
+        // As on transfer growth, erase the old allocation when trimming.
+        if bytes.capacity() > bytes.len() {
+            bytes = Zeroizing::new(bytes.to_vec());
+        }
         let cost = bytes.capacity()
             + item.label.capacity()
             + item.search.capacity()

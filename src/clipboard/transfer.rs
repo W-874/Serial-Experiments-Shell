@@ -26,6 +26,21 @@ struct Input {
     deadline: Instant,
 }
 
+impl Input {
+    fn append(&mut self, chunk: &[u8]) {
+        let total = self.bytes.len() + chunk.len();
+        if total > self.bytes.capacity() {
+            // Vec's ordinary reallocation can release a previous buffer
+            // without erasing it. Replace it through Zeroizing instead.
+            let size = (self.bytes.capacity() * 2).max(total).min(self.limit);
+            let mut next = Zeroizing::new(Vec::with_capacity(size));
+            next.extend_from_slice(&self.bytes);
+            self.bytes = next;
+        }
+        self.bytes.extend_from_slice(chunk);
+    }
+}
+
 struct Output {
     pipe: File,
     bytes: Bytes,
@@ -182,9 +197,7 @@ impl Transfers {
             let mut buffer = Zeroizing::new([0; CHUNK]);
             match input.pipe.read(&mut *buffer) {
                 Ok(0) => return history.insert(input.format, input.bytes),
-                Ok(n) if input.bytes.len() + n <= input.limit => {
-                    input.bytes.extend_from_slice(&buffer[..n])
-                }
+                Ok(n) if input.bytes.len() + n <= input.limit => input.append(&buffer[..n]),
                 Err(err)
                     if matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => {}
                 _ => return false,

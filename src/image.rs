@@ -1,6 +1,7 @@
 //! Bounded local image decoders. Callers also impose a compressed-byte limit
 //! and a source policy before decoding untrusted or user-specified input.
 use tiny_skia::{FilterQuality, IntSize, Pixmap, PixmapPaint, Transform};
+use zeroize::Zeroize;
 use zune_jpeg::{
     JpegDecoder,
     zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions},
@@ -25,13 +26,28 @@ pub(crate) fn decode(bytes: &[u8], max_side: u32, max_pixels: u64) -> Option<Pix
 }
 
 pub(crate) fn thumbnail(pixels: Pixmap, side: u32) -> Option<Pixmap> {
+    if pixels.width().max(pixels.height()) <= side {
+        return Some(pixels);
+    }
+    downscale(&pixels, side)
+}
+
+/// The clipboard temporarily decodes a much larger image than its preview.
+/// Erase that intermediate even when creating the smaller pixmap fails.
+pub(crate) fn private_thumbnail(mut pixels: Pixmap, side: u32) -> Option<Pixmap> {
+    if pixels.width().max(pixels.height()) <= side {
+        return Some(pixels);
+    }
+    let small = downscale(&pixels, side);
+    pixels.data_mut().zeroize();
+    small
+}
+
+fn downscale(pixels: &Pixmap, side: u32) -> Option<Pixmap> {
     if side == 0 {
         return None;
     }
     let longest = pixels.width().max(pixels.height());
-    if longest <= side {
-        return Some(pixels);
-    }
     let scale = side as f32 / longest as f32;
     let width = (pixels.width() as f32 * scale).round().max(1.) as u32;
     let height = (pixels.height() as f32 * scale).round().max(1.) as u32;
@@ -70,6 +86,28 @@ fn jpeg(bytes: &[u8], max_side: u32, max_pixels: u64) -> Option<Pixmap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn private_thumbnail_preserves_the_same_pixels_and_geometry() {
+        let mut image = Pixmap::new(256, 192).unwrap();
+        image.fill(tiny_skia::Color::from_rgba8(23, 142, 154, 255));
+        for side in [0, 64, 300] {
+            let expected = thumbnail(image.clone(), side);
+            let actual = private_thumbnail(image.clone(), side);
+            assert_eq!(
+                expected.as_ref().map(Pixmap::data),
+                actual.as_ref().map(Pixmap::data)
+            );
+            assert_eq!(
+                expected.as_ref().map(Pixmap::width),
+                actual.as_ref().map(Pixmap::width)
+            );
+            assert_eq!(
+                expected.as_ref().map(Pixmap::height),
+                actual.as_ref().map(Pixmap::height)
+            );
+        }
+    }
+
     #[test]
     fn dimensions_are_checked_before_pixel_allocation() {
         let png = Pixmap::new(32, 64).unwrap().encode_png().unwrap();

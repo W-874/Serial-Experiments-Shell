@@ -224,3 +224,26 @@ fn stalled_transfers_are_cancellable_and_incomplete_data_never_appears() {
     File::from(read).read_to_string(&mut received).unwrap();
     assert_eq!(received, "original");
 }
+
+#[test]
+fn growing_and_trimming_a_transfer_preserves_only_the_completed_payload() {
+    let (socket, wake) = UnixStream::pair().unwrap();
+    let mut transfers = Transfers::default();
+    let mut history = History::new(Settings::default());
+    let mut producer = File::from(transfers.request(Format::Text, 4096).unwrap());
+    let mut expected = Vec::new();
+    for chunk in [b"one ".as_slice(), &[b'x'; 1800], b" done"] {
+        producer.write_all(chunk).unwrap();
+        expected.extend_from_slice(chunk);
+        let ready = transfers.wait(&socket, &wake, false, None).unwrap();
+        assert!(!transfers.advance(&ready, &mut history));
+        assert!(history.snapshot().items.is_empty());
+    }
+    drop(producer);
+    let ready = transfers.wait(&socket, &wake, false, None).unwrap();
+    assert!(transfers.advance(&ready, &mut history));
+    let item = history.snapshot().items.pop().unwrap();
+    let (_, bytes) = history.payload(item.id).unwrap();
+    assert_eq!(bytes.as_slice(), expected);
+    assert_eq!(bytes.capacity(), expected.len());
+}
