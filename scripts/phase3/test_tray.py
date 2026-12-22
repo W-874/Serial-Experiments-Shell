@@ -406,6 +406,17 @@ async def local(s, app, other, shots):
     items, = await rpc(app.bus, "Get", "ss", [WATCH, ITEMS], interface=PROPS)
     assert set(items.value) == {peer.bus.unique_name + peer.path, "org.example.Other" + DEFAULT}
     assert peer.calls["GetAll"] == 1
+    # Service readiness can precede the frame callback publishing the
+    # two-cell layout. Probe the newly added left cell before pressing once.
+    def expanded():
+        s.swaymsg("seat seat0 cursor set 1323 12")
+        s.swaymsg("seat seat0 cursor set 1324 12")
+        path = s.root / "tray-hover.png"
+        s.run("grim", "-g", "1312,2 1x1", path)
+        with Image.open(path) as image:
+            return image.getpixel((0, 0))[:3] == (22, 22, 22)
+
+    await asyncio.to_thread(until, expanded, message="published two-cell tray")
     # The first icon is visible. Only the other one may be in overflow.
     await asyncio.to_thread(s.click, 1352, 12)
     await status(s, count=2, icons=2)
