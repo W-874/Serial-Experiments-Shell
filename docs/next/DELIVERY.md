@@ -1,6 +1,23 @@
-# SES M3.5 至 M5 本地交付
+# SES 交付报告与版本复审
 
-本轮完成状态与服务收敛、合成器适配、静态主题和日用集成。按使用者后续指示结束旧的临时试用，重新加载原 niri 配置并恢复 DMS。后续验证使用隔离会话。未切换宿主 Nix 配置，未推送，未做长时间性能对照。
+**2026-12-22 · 审核代码 [`3a08833`](https://github.com/W-874/Serial-Experiments-Shell/tree/3a088333cfd36f350a96e8c0c90154350bc21b49) · [相对上次交付的差异](https://github.com/W-874/Serial-Experiments-Shell/compare/d4d65d642ed1afbacdde9ea5bf34ed802b185b05...3a088333cfd36f350a96e8c0c90154350bc21b49) · [复审核对表](REVIEW.md) · [复验方法](PROGRESS.md#复验本版)**
+
+M3.5 至 M5 完成了服务、合成器和静态主题的整合。上次报告 `d4d65d6` 之后的 10 个提交集中在四条日用路径。优先复核蓝牙误报连接、通知优先级、启动器重复提交，以及顶栏变宽或缩窄后的点击位置。第 11 节区分了自动化证据与实机观察。
+
+| 日用变化 | 本版行为 | 复核入口 |
+| --- | --- | --- |
+| 蓝牙 | 区分临时链路、已配对和服务已连接。支持仅配对、配对并连接，以及配对成功后单独重试连接。信任仍需单独确认 | [连接状态](../../src/backend/native/bluetooth.rs) · [身份核对](../../src/backend/native/bluetooth/bond.rs) · [配对与重试](../../scripts/phase2/test_bluetooth_pairing.py) |
+| 通知 | 弹窗铃铛和标题按低、普通、紧急分别使用 `secondary`、`accent`、`danger`，默认灰、蓝、红。历史和详情保留优先级，无额外等级文字 | [显示与超时](../phase3/NOTIFICATIONS.md#优先级配色) · [替换、历史和勿扰](../../scripts/phase3/test_notifications.py) |
+| 启动器 | 合成器可绑定 `ses toggle launcher`。发起启动后结果列表保持原位，等待时抑制重复提交，失败保留查询 | [快捷键](../phase3/LAUNCHER.md#快捷键) · [启动过程](../../src/ui/search.rs) · [交互测试](../../scripts/phase3/test_launcher.py) |
+| 顶栏与托盘 | Wi-Fi、音量、亮度、电池按可见读数调整宽度，支持全局及按输出设置 `iconOnly`。纯图标与蓝牙等宽，托盘单独分组 | [布局](../../src/layout.rs) · [命中与绘制](../../src/ui/bar.rs) · [分屏示例](../../examples/multi-output.toml) · [缩放回归](../../tests/render.rs) |
+
+以下三张图取自隔离的 Sway 会话，左侧均为同一组模拟托盘应用。纯图标按钮宽 35 个逻辑像素，带一至三位百分比时分别为 50、58、66。0% 保留读数。托盘每格 28，两组之间最多留 8，空间不足时先缩小间距。
+
+| 显示状态 | 同一输出的右侧区域 |
+| --- | --- |
+| 不同位数 | ![音量 9%，电量 66%](../screenshots/native/bar-values.png) |
+| 隐藏百分比 | ![纯图标与蓝牙等宽](../screenshots/native/bar-icons.png) |
+| 未插电且低电量 | ![电量 9% 呈红色](../screenshots/native/bar-low.png) |
 
 ## 1. 使用变化
 
@@ -8,9 +25,9 @@
 - [通知和电源模式](../USAGE.md)统一为显式启用。需要这两项时设置 `modules.notifications = true` 和 `modules.power-profiles = true`。模拟守护进程也遵守开关。
 - [服务](SERVICES.md)跟随消费者启停。修改配色保留面板、字体与后端。无效重载保留旧配置。[剪贴板](../phase3/CLIPBOARD.md)恢复后跳过已有选择，短数字规则可配置，敏感 MIME 始终拒收。
 
-## 2. Gemini 评审
+## 2. 上轮 Gemini 评审与本次复审
 
-[17 项逐条核对](REVIEW.md)以 935baf8 源码为依据。六项 P1 均已处理。P2 中已处理模块声明、调色板、托盘监听和数字误判，Nix 仍由 Rust 校验字段。P3 的私有场景清理已加强。保留的工程取舍见第 13 节。
+[上轮 17 项逐条核对](REVIEW.md#上轮评审的逐项核对)以 `935baf8` 为起点。六项 P1 均已处理。P2 中已处理模块声明、调色板、托盘监听和数字误判，Nix 仍由 Rust 校验字段。P3 的私有场景清理已加强。本版的[待复核问题](REVIEW.md#本版待复核问题)单列，尚待新一轮独立评审。
 
 ## 3. 依赖变化
 
@@ -70,28 +87,41 @@ ses theme export --preset catppuccin-mocha --template examples/themes/foot.ini.t
 
 [DMS 功能逐项对照](DAILY.md)给出各项证据、限制与迁移顺序。
 
-## 11. 验证
+## 11. 版本验证
+
+以下结果对应 `3a08833`。计数按各套测试分别列出，套件之间存在重叠。[复验方法](PROGRESS.md#复验本版)包含构建命令、字体要求和截图差异说明。
 
 | 检查 | 结果 |
 | --- | --- |
-| Rust | 格式、全目标 Clippy 严格检查通过。工作区 166 项通过，默认忽略的私有 Pulse 和本机图标覆盖另行通过，43 个应用条目均解析到图标 |
-| [私有集成](../../scripts/test-native.sh) | 调试版和 Nix 正式包各通过 27 组。覆盖服务退出、权限、过期目标、按需订阅、独占名称共存、剪贴板、跨屏、输入法与会话确认 |
+| Rust | 格式与全目标 Clippy 严格检查通过。工作区 175 项通过。另行执行的私有 Pulse 与图标覆盖检查均通过，本机 43 个应用条目均解析到图标 |
+| [私有集成](../../scripts/test-native.sh) | Cargo 发布版和 Nix 打包版各通过 28 组，包含新增的蓝牙配对流程。覆盖服务退出、权限、过期目标、按需订阅、独占名称共存、剪贴板、跨屏、输入法与会话确认 |
 | [资源释放](../../scripts/phase2/test_lifecycle.py) | 100 次面板开关后工作线程和观察者释放，文件描述符数量与顶栏缓冲回到初始值 |
-| [渲染](../../scripts/review.py)及 [Wayland](../../scripts/test-wayland.py) | 23 张面板、6 张审阅图、13 张变体、22 张 Wayland 截图逐字节一致，11 行几何和[协议快照](../protocols.json)一致。覆盖 1、1.25、1.5、2 倍缩放。十套预设均通过热切换、像素和布局核对 |
+| [渲染](../../scripts/review.py)及 [Wayland](../../scripts/test-wayland.py) | 两个版本均逐字节复现 65 张基线，包括 23 张面板、6 张审阅图、13 张变体和 23 张 Wayland 截图。[11 项几何](../screenshots/geometry.csv)和[协议快照](../protocols.json)一致。覆盖 1、1.25、1.5、2 倍缩放。另核对十套预设的热切换和实际画面 |
 | [真实客户端](../../scripts/phase3/test_clients.py) | 私有环境下的 [mpv](../../scripts/phase2/test_media.py)、[Fcitx5/Rime](../../scripts/phase3/test_fcitx.py)、foot、notify-send 操作和托盘菜单通过。六个[应用配置解析器](../../scripts/test-theme-apps.py)通过全部 60 种组合 |
-| Nix | 三阶段 x86_64-linux 构建及 flake check 通过。M5 包内 153 项通过。NixOS 与 Home Manager 26.11 均实际求值并检查服务单元。[三种用例](../../scripts/phase3/test_nix_profiles.py)通过，生成配置逐字节一致。aarch64-linux 只求值 |
+| Nix | x86_64-linux 的构建和 flake check 通过，包内 160 项通过。NixOS 和 Home Manager 生成的配置一致，服务单元和[三种配置](../../scripts/phase3/test_nix_profiles.py)通过检查。另验证全局隐藏、单屏只隐藏音量和空列表恢复，打包版复现上方三张图。aarch64-linux 仅求值 |
 
-[复验记录](PROGRESS.md)保留阶段差异及修复经过。早期用例把空配置当作已启用通知，现分别断言默认禁用和显式启用，未更新旧基线。早期 mpv 一次无法定位，在私有服务复现了时长迟到的同类问题并修复。M5 首次 Nix 构建收到终止信号，重跑成功。Nix 对自定义输出 homeManagerModules 的提示由单独的模块检查覆盖。
+### 实机观察与待验证范围
 
-未在真实登录环境执行关机、注销、锁屏、挂起、网络断开、配对或硬件写入，未读取实际剪贴板。真实唤醒、物理扩展坞、其他 GPU 和目标主力机尚未验证。
+在获授权的临时 niri 会话中，DMS 暂停，SES 提供顶栏、壁纸、通知和托盘，启动器使用 Super + 空格。使用者在蓝牙修复后确认能实际连接。通知测试经标准桌面通道发送。应用是否在前台发送完成提醒由发送端决定，SES 的接收测试只覆盖实际送达的请求。
+
+本轮保留宿主原有的 Nix 和 niri 配置。自动化用例中的配对、断网、关机、注销、锁屏和挂起均在隔离环境模拟。实机试用关闭剪贴板监听。跨设备蓝牙兼容性、实际音频路由、唤醒、物理扩展坞、其他 GPU 与目标主力机仍需单独验证。长时间性能测试继续暂停。
 
 ## 12. Git 与交接
 
-本地分支 `codex/ses-reliability-compositor-themes` 从 `935baf8` 创建，共 46 个本地提交。阶段快照为 `2523c55`、`449eccc`，最后的运行时代码修复为 `ec6ac17`。新 Nix 示例测试见 `6e455f0`。精确交付提交见包内 RESTORE.md，完整顺序见 COMMITS.txt。运行 `sha256sum -c SHA256SUMS` 后按恢复说明在空目录克隆。使用 `git status -sb` 和 `git log --reverse --oneline 935baf8..HEAD` 核对工作区与提交。将最后一条记录的提交与 HEAD 对照，交付时本地工作区干净。
+分支 `codex/ses-reliability-compositor-themes` 从 `935baf8` 创建。截至受测代码 `3a08833` 累计 56 个提交。上轮报告为 `d4d65d6`，上次推送的代码为 `ed63ce5`。本报告随单独的文档提交发布。复核代码时可固定以下范围，避免分支后续移动影响结果。
+
+```sh
+git log --reverse --oneline d4d65d6..3a08833
+git diff --stat d4d65d6 3a08833
+git diff ed63ce5 3a08833 -- src tests scripts
+git status --short --branch
+```
 
 ## 13. 保留的技术债
 
-多屏脏事件仍可能重算全部输出，损伤区使用单一外接矩形。字形缓存按条数限制，部分文字宽度用估算值。Nix 缺少逐字段 Schema。私有数据尽力清零，已交给合成器的缓冲与第三方库副本不受 SES 完全控制。详见[审查边界](REVIEW.md)。
+多屏脏事件仍可能重算全部输出，损伤区使用单一外接矩形。字形缓存按条数限制，顶栏百分比按字符列预留宽度，自定义字体仍需检查。Nix 缺少逐字段 Schema。私有数据尽力清零，已交给合成器的缓冲与第三方库副本不受 SES 完全控制。详见[审查边界](REVIEW.md)。
+
+实机更新还暴露出应用进程归属问题。启动器创建的辅助进程可能留在 SES 的 systemd 控制组，随服务重启被终止。本次试用在重启前将两个辅助进程临时移到独立 scope，确认二者继续运行。通用的进程隔离仍待处理。
 
 ## 14. M6 与 M7
 

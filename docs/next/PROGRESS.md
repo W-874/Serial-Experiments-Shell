@@ -1,23 +1,73 @@
-# SES M3.5 至 M5 开发记录
+# SES 开发与复验记录
 
-本地分支 `codex/ses-reliability-compositor-themes`，从已推送的 `935baf8` 开始。原分支和历史证据保留。此次仅做本地提交。设计依据为 [DESIGN.md](../../DESIGN.md)，前序参考 [M2/M3 交接](../phase2/PROGRESS.md)、[验收](../phase2/VALIDATION.md)及[未验证范围](../phase2/KNOWN_ISSUES.md)。仓库未提供 AGENTS.md。
+分支 `codex/ses-reliability-compositor-themes` 从 `935baf8` 开始。设计依据为 [DESIGN.md](../../DESIGN.md)。[交付报告](DELIVERY.md)汇总当前能力与实机边界，[复审核对表](REVIEW.md)区分上轮问题和本轮待核实项。
 
-交付结论、可复查的测试入口和未验证边界汇总于[本轮报告](DELIVERY.md)。
+## 2026-12-22 日用修复
 
-## 范围与顺序
+上次报告 `d4d65d6` 之后的 10 个提交可按四个主题追踪。下表的提交按主题分组，精确顺序见 `git log --reverse --oneline d4d65d6..3a08833`。
+
+| 提交 | 可以复现的变化 |
+| --- | --- |
+| `87a4078`、`474c6a7`、`74ae962`、`557ab4e`、`9cd3732`、`ed63ce5` | 配对时可能短暂出现链路，但服务尚未可用。现分别核实配对、链路和服务发现，保留连接失败后的重试。[日用配置](../../examples/daily.toml)启用按次授权。隔离用例等待扫描取消及新一帧悬停反馈后点击，覆盖授权中止、对端变化、迟到事件及重试 |
+| `8052b2b` | [通知](../phase3/NOTIFICATIONS.md#优先级配色)按优先级映射到主题颜色，检查同文案的弹窗、替换、过期记录与详情。勿扰继续生效 |
+| `ebfa0d2`、`126e0f9` | [启动器](../phase3/LAUNCHER.md)使用合成器绑定。等待启动时取消额外状态行，测试同一选择只提交一次，等待期间列表位置和像素不变 |
+| `3a08833` | 统一 Wi-Fi、音量、亮度、电池的读数与宽度。没有读数、配置隐藏或窄屏省略百分比时保留 35 像素按钮。托盘间距只用剩余空间。新增[按输出配置](../phase3/NIX.md)与[三种实际画面](../phase3/TRAY.md) |
+
+## 复验本版
+
+从仓库根目录执行。第一条命令核对受测版本与当前提交的非 Markdown 文件。构建与测试需要 Nix 依赖，固定像素对照还需要[校验脚本](../../scripts/with-test-fonts.sh)指定的三份字体，可通过 `SES_FONT`、`SES_CJK_FONT` 和 `SES_ICON_FONT` 指定路径。背光隔离测试使用 bubblewrap 和非特权用户命名空间。以下操作不切换系统配置。
+
+```sh
+git diff --exit-code 3a08833 HEAD -- . ':(exclude)*.md'
+nix develop .#test
+cargo fmt --all --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo build --locked --bin ses --examples
+bash scripts/with-test-fonts.sh cargo test --locked --workspace
+cargo test --locked --lib backend::native::audio::tests::private_pulse_server -- --exact --ignored
+cargo build --locked --release --bin ses
+```
+
+在同一个开发环境运行以下命令。将 `bin` 换为 `nix build` 生成的 `result/bin/ses` 可复验打包版。测试会创建临时桌面与私有总线。检查单条路径时可直接调用对应脚本，例如 `bash scripts/with-test-fonts.sh python3 scripts/phase2/test_bluetooth_pairing.py --binary "$bin"`。
+
+```sh
+bin=target/release/ses
+dst=$(mktemp -d)
+bash scripts/with-test-fonts.sh bash scripts/test-native.sh "$bin" "$dst/private"
+bash scripts/with-test-fonts.sh bash scripts/screenshots.sh "$bin" "$dst/offline"
+bash scripts/with-test-fonts.sh python3 scripts/test-wayland.py --binary "$bin" --shots "$dst/wayland"
+python3 scripts/protocols.py --binary "$bin" > "$dst/protocols.json"
+cmp docs/protocols.json "$dst/protocols.json"
+python3 scripts/review.py --rendered "$dst/offline/review" --panels "$dst/offline/panels" \
+  --native "$dst/wayland" --goldens docs/screenshots > "$dst/geometry.csv"
+cmp docs/screenshots/geometry.csv "$dst/geometry.csv"
+```
+
+### 如何判读结果
+
+- 工作区 175 项通过。默认忽略的私有 Pulse 和[只读图标检查](../phase3/LAUNCHER.md)另行通过。Nix 构建只选择部分测试，包内的 160 项与工作区有重叠。详见 [Nix 检查](../phase3/NIX.md#离线检查)和[六个主题解析器](../../scripts/test-theme-apps.py)。
+- 私有集成从 27 组增加到 28 组。新增的[蓝牙配对用例](../../scripts/phase2/test_bluetooth_pairing.py)同时跑私有 BlueZ 和嵌套 niri 指针路径。[资源检查](../../scripts/phase2/test_lifecycle.py)完成 100 次开关，线程、观察者、文件描述符和顶栏缓冲恢复。没有采集长时间性能数据。
+- 65 张基线包含 42 张离屏图与 23 张 Wayland 图。相对上次报告，更新了 [Wi-Fi 关闭](../screenshots/panels/network-off.png)、[niri 标题](../screenshots/wayland/niri-title.png)、[满值滑块](../screenshots/wayland/sway-max.png)三张图，变化均限于顶栏右侧。标题场景隐藏宿主亮度读数。新增[纯图标](../screenshots/wayland/sway-icon-only.png)场景。原始设计图、几何表和协议快照不变。
+- [十套主题图](GALLERY.md)及[托盘分组示例](../phase3/TRAY.md)单独核对，不计入上述 65 张。NixOS 与 Home Manager 对同一输入生成相同 TOML。用打包版加载全局 `iconOnly` 列表，所得画面与纯图标基线逐字节一致。
+
+## M3.5 至 M5 历史记录
+
+以下内容记录截至 `d4d65d6` 的原始交接。前序参考 [M2/M3 交接](../phase2/PROGRESS.md)、[验收](../phase2/VALIDATION.md)及[未验证范围](../phase2/KNOWN_ISSUES.md)。
+
+### 范围与顺序
 
 1. M3.5 已集成。将设备快照和能力作为唯一 UI 契约，保留独立的模拟执行器。补齐真实 Wi-Fi 断开，统一模块门控及快捷键、查询、面板行为。核对配置重载、总线、托盘、剪贴板与渲染生命周期。使用合成设备、私有总线、私有 Wayland 与固定字体测试。
 2. M4 已集成。让事件循环只消费合成器适配器。区分自动、通用、niri 和模拟。集中模块元数据，梳理代码、测试和文档入口。
 3. M5 已完成并通过集成验证。先核查 DMS 源码与许可，再实现静态配色、导出和 Nix 组合。核对日用需求、做全局复审、独立恢复 Git bundle。
 
-## 起点核实
+### 起点核实
 
 - [State](../../src/backend/mod.rs) 原先以可选 System 区分后端。电池、通知、播放器各有重复副本。菜单中模拟设备在 [menus](../../src/ui/menus.rs)，真实设备在 [services](../../src/ui/services.rs)。仅模拟路径执行 Disconnect。
 - 原先通知默认配置和实际名称申请条件不同，功耗模式嵌套显示和独立调用也有不同默认值。保留通知服务显式启用的安全边界。
 - 主循环直接存储 niri，封面在配置存在时触发重建。服务设置整体比较、剪贴板退出与托盘总线过滤分别在私有会话复现和验证。
 - 现有设备与协议覆盖不等于已验证真实硬件写入。使用隔离测试，不读登录桌面的剪贴板，不申请其独占服务，不更改用户配置。长期性能与对照测试继续暂停。
 
-## 验证与继续
+### 各阶段验证范围
 
 各阶段按实测记录结果，未跑项目单列。开发环境使用 `nix develop .#test`，项目命令见[原验收入口](../phase2/VALIDATION.md)。编译缓存、日志、工作树和候选图片放在 Git 忽略目录。以 `git status -sb` 及 `git log --oneline 935baf8..HEAD` 确认最新进度。
 
@@ -72,9 +122,9 @@ M4 快照 449eccc 的工作区测试通过 154 项，保留 2 项常规忽略。
 - 切色测试扩展到全部十种预设，逐一比较顶栏、选中区和面板的实际像素与导出颜色。检查面板坐标、封面和字体重载次数不变，错误配置回退仍保持最后一个非默认主题。
 - 集成版本完整工作区 166 项通过。另两项默认忽略的私有 Pulse 与本机图标检查单独执行通过，43 个应用条目的图标均可解析。两种 Linux 架构的 flake 求值通过。只在 x86_64-linux 上实际构建。
 
-### 最终交接检查
+### M5 初次交接检查
 
 - 运行时代码为 ec6ac17，含 Nix 示例验证的提交为 6e455f0。初次 M5 构建收到终止信号。相同包的重试成功。三个阶段均通过 Nix 构建、flake check、NixOS 与 Home Manager 26.11 的模块检查。正式包和调试版均通过 27 组私有测试。100 次面板开关后线程、观察者、文件描述符和顶栏缓冲恢复。
 - 确认实际 Home Manager 生成配置与最小接口测试生成结果一致。时钟与独立面板在私有 XDG 链接切换时按需启停。原版与带 Mocha 的日用配置各自在双屏 Sway 和嵌套 niri 通过。六个应用解析器通过 60 项组合。正式包无捆绑字体或图片。
 - 正式包固定字体复验 64 张原基线与 10 张新增主题图均逐字节一致，几何表和协议快照一致。私有 Fcitx5/Rime、foot、notify-send、托盘菜单和真实 mpv 通过。未运行长测。真实设备写入、登录和休眠验证保留到 M6，集中性能分析保留到 M7。
-- 已清理本次创建的临时工作树及调试程序副本，保留历史资料、本轮测试结果和脚本。本地交接包只含分支完整历史和恢复所需文件，未推送远端。
+- 初次交接时已清理临时工作树及调试程序副本，保留历史资料、测试结果和脚本。当时的本地交接包只含分支完整历史和恢复所需文件，后续日用修复见文首。
