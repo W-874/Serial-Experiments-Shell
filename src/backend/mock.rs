@@ -270,7 +270,7 @@ impl Backend for Mock {
                 self.1.scan = Some((kind, Instant::now() + Duration::from_millis(850)));
                 return Ok(());
             }
-            Cancel(m) if matches!(m, Module::Network | Module::Bluetooth) => {
+            Cancel(Module::Network | Module::Bluetooth) => {
                 self.revoke_approval();
                 return Ok(());
             }
