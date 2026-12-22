@@ -1,16 +1,16 @@
 //! Cooperate with an existing watcher. Only provide the service if neither
 //! watcher name is taken. Every name, registration and callback is scoped
 //! to this adapter on the shared session connection.
-use super::{Address, Api, Bus, Feedback, Result, revision};
-use crate::backend::native::bus::{DBUS, DBUS_PATH, PROPS, method_call};
+use super::{Address, Api, Bus, Feedback, Result, Signals, revision};
+use crate::backend::native::bus::{self, Arg, DBUS, DBUS_PATH, PROPS, Subscription, method_call};
 use dbus::{
-    Message,
+    Message, MessageType,
     arg::{ArgType, Iter, PropMap, ReadAll, TypeMismatchError, Variant},
     channel::{MatchingReceiver, Sender, Token},
     message::MatchRule,
     strings::BusName,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use tokio::sync::mpsc;
 
 pub(super) const PATH: &str = "/StatusNotifierWatcher";
@@ -126,7 +126,10 @@ enum Role {
 pub(super) struct Watcher {
     bus: Bus,
     role: Role,
-    _names: Vec<Name>,
+    names: Vec<Name>,
+    events: Signals,
+    _host: Subscription,
+    registrations: BTreeMap<String, Subscription>,
     pub items: BTreeMap<String, Address>,
 }
 
@@ -216,6 +219,12 @@ impl ReadAll for Listing {
 
 impl Watcher {
     pub async fn start(bus: &Bus) -> Result<Self> {
+        let mut events = Signals::new(bus);
+        for api in Api::BOTH {
+            events
+                .add(bus::owners(), Some(Arg::Exact(api.watcher())))
+                .await?;
+        }
         let mut names = Vec::new();
         let mut remote = None;
         for api in Api::BOTH {
@@ -242,12 +251,23 @@ impl Watcher {
         }
         let api = remote.as_ref().map_or(Api::Kde, |(api, _)| *api);
         let host = format!("{}-{}-{}", api.host(), std::process::id(), revision());
+        let host_watch = events.owner_loss(&host).await?;
         names.push(
             Name::claim(bus, host.clone())
                 .await?
                 .ok_or(Feedback::Denied)?,
         );
         let role = if let Some((api, owner)) = remote {
+            for member in [ADDED, REMOVED] {
+                events
+                    .add(
+                        MatchRule::new_signal(api.watcher(), member)
+                            .with_path(PATH)
+                            .with_strict_sender(owner.clone()),
+                        None,
+                    )
+                    .await?;
+            }
             bus.call::<()>(
                 &owner,
                 PATH,
@@ -266,22 +286,60 @@ impl Watcher {
         let mut this = Self {
             bus: bus.clone(),
             role,
-            _names: names,
+            names,
+            events,
+            _host: host_watch,
+            registrations: BTreeMap::new(),
             items: BTreeMap::new(),
         };
-        if let Role::External { owner, api } = &this.role {
-            let Listing(list) = bus
+        if matches!(&this.role, Role::External { .. }) {
+            this.snapshot().await?;
+        } else {
+            this.signal("StatusNotifierHostRegistered", None);
+        }
+        Ok(this)
+    }
+
+    async fn snapshot(&mut self) -> Result<()> {
+        if let Role::External { owner, api } = &self.role {
+            let Listing(list) = self
+                .bus
                 .call(owner, PATH, PROPS, "Get", (api.watcher(), ITEMS))
                 .await?;
             let api = *api;
             for item in list.ok_or(Feedback::Failed)? {
                 // A client may have exited while the snapshot was in flight.
-                let _ = this.add(&item, None, api).await;
+                let _ = self.add(&item, None, api).await;
             }
-        } else {
-            this.signal("StatusNotifierHostRegistered", None);
         }
-        Ok(this)
+        Ok(())
+    }
+
+    // A registration either names a well-known alias or the caller's unique
+    // name. Watch that spelling before GetNameOwner to cover both an alias
+    // transfer and a client disconnect during registration. Multiple paths
+    // on one service and dual host/item registrations share the same rule.
+    async fn track(&mut self, name: &str, sender: Option<&str>) -> Result<String> {
+        let watch = if self.registrations.contains_key(name) {
+            None
+        } else {
+            Some(self.events.owner_loss(name).await?)
+        };
+        let owner = resolve(&self.bus, name, sender).await?;
+        if let Some(watch) = watch {
+            self.registrations.insert(name.to_owned(), watch);
+        }
+        Ok(owner)
+    }
+
+    fn prune(&mut self) {
+        self.registrations.retain(|name, _| {
+            matches!(&self.role, Role::Local { hosts, .. } if hosts.contains_key(name))
+                || self.items.keys().any(|key| {
+                    key.split_once('/')
+                        .is_some_and(|(service, _)| service == name)
+                })
+        });
     }
 
     async fn add(&mut self, raw: &str, sender: Option<&str>, api: Api) -> Result<()> {
@@ -290,12 +348,13 @@ impl Watcher {
         if self.items.len() >= LIMIT && !self.items.contains_key(&key) {
             return Err(Feedback::Denied);
         }
-        let owner = resolve(&self.bus, service, sender).await?;
+        let owner = self.track(service, sender).await?;
         if self
             .items
             .values()
             .any(|a| a.owner == owner && a.path == path)
         {
+            self.prune();
             return Ok(());
         }
         self.items.insert(
@@ -351,47 +410,115 @@ impl Watcher {
                 true
             }
         });
+        self.prune();
         for key in removed {
             self.signal(REMOVED, Some(&key));
         }
     }
 
+    fn lost(&mut self, name: &str, old: &str) {
+        if let Role::Local { hosts, .. } = &mut self.role {
+            let before = hosts.len();
+            hosts.retain(|key, owner| {
+                !((name == key || name == owner.as_str()) && old == owner.as_str())
+            });
+            if hosts.len() != before {
+                self.signal("StatusNotifierHostUnregistered", None);
+            }
+        }
+        self.remove(name, Some(old));
+    }
+
+    // An exceptional burst of relevant changes can still overflow a bounded
+    // queue. Keep the local registry and verify its identities in place.
+    async fn resync(&mut self) -> Result<bool> {
+        self.events.discard_pending();
+        for claim in &self.names {
+            if self.bus.owner(&claim.name).await?.as_deref()
+                != Some(&*self.bus.connection.unique_name())
+            {
+                return Ok(true);
+            }
+        }
+        match &self.role {
+            Role::External { owner, api } => {
+                if self.bus.owner(api.watcher()).await?.as_ref() != Some(owner) {
+                    return Ok(true);
+                }
+                self.items.clear();
+                self.registrations.clear();
+                self.snapshot().await?;
+            }
+            Role::Local { hosts, .. } => {
+                // During an alias handover a host and an item can still
+                // refer to different generations of the same spelling.
+                let mut peers: BTreeSet<_> = hosts.clone().into_iter().collect();
+                for (key, address) in &self.items {
+                    if let Some((name, _)) = key.split_once('/') {
+                        peers.insert((name.to_owned(), address.owner.clone()));
+                    }
+                }
+                for (name, old) in peers {
+                    if self.bus.owner(&name).await?.as_ref() != Some(&old) {
+                        self.lost(&name, &old);
+                    }
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    // Awaiting this in select! must be cancellation-safe. All DBus queries
+    // and method replies happen in process() after a message has been taken.
+    pub async fn receive(&mut self) -> Result<Message> {
+        match &mut self.role {
+            Role::Local { listener, .. } => tokio::select! {
+                biased;
+                event = self.events.recv() => event,
+                msg = listener.incoming.recv() => msg.ok_or(Feedback::Failed),
+            },
+            Role::External { .. } => self.events.recv().await,
+        }
+    }
+
     /// Returns true when this watcher generation has ended.
-    pub async fn event(&mut self, msg: &Message) -> bool {
+    pub async fn process(&mut self, msg: Result<Message>) -> Result<bool> {
+        let msg = match msg {
+            Err(Feedback::Stale) => return self.resync().await,
+            message => message?,
+        };
+        if msg.msg_type() == MessageType::MethodCall {
+            let reply = self
+                .method(&msg)
+                .await
+                .unwrap_or_else(|| error(&msg, "org.freedesktop.DBus.Error.InvalidArgs"));
+            if !msg.get_no_reply() {
+                let _ = self.bus.connection.send(reply);
+            }
+            return Ok(false);
+        }
         if msg.interface().as_deref() == Some(DBUS)
             && msg.member().as_deref() == Some("NameOwnerChanged")
             && msg.sender().as_deref() == Some(DBUS)
         {
             let (Some(name), Some(old), Some(new)) = msg.get3::<&str, &str, &str>() else {
-                return false;
+                return Ok(false);
             };
             if old.is_empty() || old == new {
-                return false;
+                return Ok(false);
             }
-            if self._names.iter().any(|n| n.name == name)
-                && self.bus.connection.unique_name() == old
+            if self.names.iter().any(|n| n.name == name) && self.bus.connection.unique_name() == old
             {
-                return true;
+                return Ok(true);
             }
             if let Role::External { owner, api } = &self.role
                 && old == owner
                 && name == api.watcher()
             {
-                return true;
+                return Ok(true);
             }
-            if let Role::Local { hosts, .. } = &mut self.role {
-                let before = hosts.len();
-                hosts.retain(|key, owner| {
-                    !((name == key || name == owner.as_str()) && old == owner.as_str())
-                });
-                if hosts.len() != before {
-                    self.signal("StatusNotifierHostUnregistered", None);
-                }
-            }
-            self.remove(name, Some(old));
-            return false;
-        }
-        if let Role::External { owner, api } = &self.role
+            self.lost(name, old);
+        } else if let Role::External { owner, api } = &self.role
             && msg.sender().as_deref() == Some(owner.as_str())
             && msg.path().as_deref() == Some(PATH)
             && msg.interface().as_deref() == Some(api.watcher())
@@ -405,27 +532,7 @@ impl Watcher {
                 _ => {}
             }
         }
-        false
-    }
-
-    pub async fn receive(&mut self) -> Message {
-        match &mut self.role {
-            Role::Local { listener, .. } => match listener.incoming.recv().await {
-                Some(msg) => msg,
-                None => std::future::pending().await,
-            },
-            Role::External { .. } => std::future::pending().await,
-        }
-    }
-
-    pub async fn answer(&mut self, msg: Message) {
-        let reply = self
-            .method(&msg)
-            .await
-            .unwrap_or_else(|| error(&msg, "org.freedesktop.DBus.Error.InvalidArgs"));
-        if !msg.get_no_reply() {
-            let _ = self.bus.connection.send(reply);
-        }
+        Ok(false)
     }
 
     async fn method(&mut self, msg: &Message) -> Option<Message> {
@@ -478,13 +585,14 @@ impl Watcher {
                 if raw.len() > 255 || BusName::new(raw).is_err() {
                     return None;
                 }
-                let owner = resolve(&self.bus, raw, Some(&sender)).await.ok()?;
+                if matches!(&self.role, Role::Local { hosts, .. } if hosts.len() >= LIMIT && !hosts.contains_key(raw))
+                {
+                    return None;
+                }
+                let owner = self.track(raw, Some(&sender)).await.ok()?;
                 let Role::Local { hosts, .. } = &mut self.role else {
                     return None;
                 };
-                if hosts.len() >= LIMIT && !hosts.contains_key(raw) {
-                    return None;
-                }
                 if hosts.insert(raw.to_owned(), owner).is_none() {
                     self.signal("StatusNotifierHostRegistered", None);
                 }

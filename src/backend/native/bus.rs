@@ -385,7 +385,7 @@ impl Arg {
 /// repeat that filtering locally for unicast traffic and shared connections.
 pub(super) struct Signals {
     bus: Bus,
-    rules: Vec<(Token, String)>,
+    rules: Vec<Subscription>,
     incoming: mpsc::Receiver<Message>,
     tx: mpsc::Sender<Message>,
     overflow: Arc<AtomicBool>,
@@ -410,15 +410,40 @@ impl Signals {
             Some(Arg::Exact(name)) => text.push_str(&format!(",arg0='{name}'")),
             Some(Arg::Namespace(name)) => text.push_str(&format!(",arg0namespace='{name}'")),
         }
+        let rule = self
+            .install(rule, text, move |message| {
+                arg.is_none_or(|filter| message.get1::<&str>().is_some_and(|s| filter.matches(s)))
+            })
+            .await?;
+        self.rules.push(rule);
+        Ok(())
+    }
+
+    /// Scoped dynamically discovered names. Register the exact match before
+    /// resolving the owner, including for path-only SNI registrations.
+    pub async fn owner_loss(&self, name: &str) -> Result<Subscription> {
+        let name = dbus::strings::BusName::new(name.to_owned()).map_err(|_| Feedback::Denied)?;
+        let rule = owners();
+        let text = format!("{},arg0='{name}'", rule.match_str());
+        self.install(rule, text, move |message| {
+            let (service, old, _) = message.get3::<&str, &str, &str>();
+            service == Some(&*name) && old.is_some_and(|value| !value.is_empty())
+        })
+        .await
+    }
+
+    async fn install(
+        &self,
+        rule: MatchRule<'static>,
+        text: String,
+        accepts: impl Fn(&Message) -> bool + Send + Sync + 'static,
+    ) -> Result<Subscription> {
         let tx = self.tx.clone();
         let overflow = self.overflow.clone();
         let token = self.bus.connection.start_receive(
             rule,
             Box::new(move |message, _| {
-                if arg
-                    .is_none_or(|filter| message.get1::<&str>().is_some_and(|s| filter.matches(s)))
-                    && tx.try_send(message).is_err()
-                {
+                if accepts(&message) && tx.try_send(message).is_err() {
                     overflow.store(true, Ordering::Release);
                 }
                 true
@@ -426,10 +451,15 @@ impl Signals {
         );
         // Install the guard before awaiting, even if the remote end is slow.
         self.bus.counts.matches.fetch_add(1, Ordering::Relaxed);
-        self.rules.push((token, text.clone()));
+        let registration = Subscription {
+            bus: self.bus.clone(),
+            token,
+            text,
+        };
         self.bus
-            .call(DBUS, DBUS_PATH, DBUS, "AddMatch", (text,))
-            .await
+            .call::<()>(DBUS, DBUS_PATH, DBUS, "AddMatch", (&registration.text,))
+            .await?;
+        Ok(registration)
     }
 
     /// Only for adapters about to reread the entire state from the service.
@@ -446,14 +476,23 @@ impl Signals {
     }
 }
 
-impl Drop for Signals {
+pub(super) struct Subscription {
+    bus: Bus,
+    token: Token,
+    text: String,
+}
+
+impl Drop for Subscription {
     fn drop(&mut self) {
-        for (token, text) in self.rules.drain(..) {
-            self.bus.connection.stop_receive(token);
-            self.bus.counts.matches.fetch_sub(1, Ordering::Relaxed);
-            self.bus
-                .cleanup(method_call(DBUS, DBUS_PATH, DBUS, "RemoveMatch", (text,)));
-        }
+        self.bus.connection.stop_receive(self.token);
+        self.bus.counts.matches.fetch_sub(1, Ordering::Relaxed);
+        self.bus.cleanup(method_call(
+            DBUS,
+            DBUS_PATH,
+            DBUS,
+            "RemoveMatch",
+            (&self.text,),
+        ));
     }
 }
 

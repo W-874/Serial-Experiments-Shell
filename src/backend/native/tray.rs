@@ -8,7 +8,7 @@ mod watcher;
 
 use super::{
     Bus, Request, Result, Service, Signals,
-    bus::{self, Arg, PROPS},
+    bus::{Arg, PROPS},
     radio::{Call, View},
     revision,
 };
@@ -256,6 +256,17 @@ impl Tray {
         }
     }
 
+    fn refresh(&mut self, bus: &Bus) {
+        self.menu = None;
+        if self.call.is_none() {
+            self.feedback = Feedback::Idle;
+        }
+        for (key, item) in &mut self.items {
+            item.reload_export = true;
+            item.refresh(key, bus, &mut self.jobs);
+        }
+    }
+
     fn signal(&mut self, bus: &Bus, msg: &Message) {
         let (Some(sender), Some(path), Some(member)) = (msg.sender(), msg.path(), msg.member())
         else {
@@ -496,17 +507,8 @@ impl Tray {
 }
 
 async fn subscribe(signals: &mut Signals) -> Result<()> {
-    signals.add(bus::owners(), None).await?;
     for api in Api::BOTH {
         let rule = MatchRule::new().with_type(MessageType::Signal);
-        signals
-            .add(
-                rule.clone()
-                    .with_interface(api.watcher())
-                    .with_path(watcher::PATH),
-                None,
-            )
-            .await?;
         signals.add(rule.with_interface(api.item()), None).await?;
         signals
             .add(
@@ -555,25 +557,22 @@ pub(super) async fn run(
                 changed = service.settings.changed() => {
                     if changed.is_err() { return Ok(()); }
                     let next = *service.settings.borrow_and_update();
-                    if !next.panel || next.resume != settings.resume {
-                        tray.menu = None;
-                        tray.feedback = Feedback::Idle;
-                    }
                     if next.resume != settings.resume {
                         tray.call = None;
-                        for (key,item) in &mut tray.items { item.refresh(key, bus, &mut tray.jobs); }
+                        tray.refresh(bus);
+                    } else if !next.panel {
+                        tray.menu = None;
+                        tray.feedback = Feedback::Idle;
                     }
                     settings = next;
                     if settings.read_only { break; }
                 }
-                event = signals.recv() => {
-                    let event = event?;
-                    if tray.watcher.event(&event).await {
+                event = tray.watcher.receive() => {
+                    if tray.watcher.process(event).await? {
                         service.tx.publish(revision(), Status::Loading, TraySnapshot::default(), Feedback::Idle);
                         break;
                     }
                     tray.reconcile(bus);
-                    tray.signal(bus, &event);
                 }
                 result = tray.jobs.join_next(), if !tray.jobs.is_empty() => {
                     if let Some(Ok(read)) = result { tray.update(bus, read); }
@@ -581,6 +580,16 @@ pub(super) async fn run(
                 result = tray.icons.join_next(), if !tray.icons.is_empty() => {
                     if let Some(Ok(read)) = result { tray.resolved(read); }
                 }
+                event = signals.recv() => match event {
+                    Ok(event) => tray.signal(bus, &event),
+                    // Burst of item changes. Keep the registry and claimed
+                    // names, and coalesce the refresh into one read per item.
+                    Err(Feedback::Stale) => {
+                        signals.discard_pending();
+                        tray.refresh(bus);
+                    }
+                    Err(error) => return Err(error),
+                },
                 result = menu::change(&mut tray.menu) => {
                     match result {
                         Ok(true) => tray.feedback = Feedback::Success,
@@ -595,10 +604,6 @@ pub(super) async fn run(
                 request = service.commands.recv(), if tray.call.is_none() => {
                     let Some(request) = request else { return Ok(()) };
                     tray.feedback = tray.command(bus, settings.panel, request).unwrap_or_else(|error| error);
-                }
-                message = tray.watcher.receive() => {
-                    tray.watcher.answer(message).await;
-                    tray.reconcile(bus);
                 }
             }
         }
