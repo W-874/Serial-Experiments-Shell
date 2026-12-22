@@ -39,7 +39,23 @@ struct Client {
     app_id: String,
     outputs: Vec<WlOutput>,
     activated: bool,
-    current: Option<(Vec<String>, String)>,
+    current: Option<(Vec<WlOutput>, String)>,
+}
+
+impl Client {
+    fn commit(&mut self) -> bool {
+        let current = self.activated.then(|| {
+            let name = if self.title.is_empty() {
+                &self.app_id
+            } else {
+                &self.title
+            };
+            (self.outputs.clone(), name.clone())
+        });
+        let changed = current != self.current;
+        self.current = current;
+        changed
+    }
 }
 
 #[derive(Default)]
@@ -47,7 +63,11 @@ pub(super) struct Wayland {
     manager: Option<Manager>,
     groups: Vec<GroupState>,
     spaces: Vec<SpaceState>,
-    published: Vec<(String, Vec<Workspace>)>,
+    // Protocol transactions commit independently of wl_output/xdg-output.
+    // Resolve names only when reading a committed snapshot. A late rename
+    // must neither expose in-flight state nor require a second protocol Done.
+    outputs: Vec<(WlOutput, String)>,
+    published: Vec<(WlOutput, Vec<Workspace>)>,
     list: Option<List>,
     windows: Vec<Client>,
     requested: (bool, bool, bool),
@@ -109,23 +129,53 @@ impl Wayland {
         self.requested = (workspaces, titles, focus);
     }
 
-    fn publish(&mut self, screens: &[super::super::Screen]) {
+    pub(super) fn update_output(&mut self, output: &WlOutput, name: &str) {
+        if let Some((_, old)) = self.outputs.iter_mut().find(|(o, _)| o == output) {
+            name.clone_into(old);
+        } else {
+            self.outputs.push((output.clone(), name.into()));
+        }
+    }
+
+    pub(super) fn remove_output(&mut self, output: &WlOutput) {
+        // OutputLeave is not guaranteed for an already destroyed output.
+        self.outputs.retain(|(o, _)| o != output);
+        self.published.retain(|(o, _)| o != output);
+        for group in &mut self.groups {
+            group.outputs.retain(|o| o != output);
+        }
+        for window in &mut self.windows {
+            window.outputs.retain(|o| o != output);
+            if let Some((outputs, _)) = &mut window.current {
+                outputs.retain(|o| o != output);
+            }
+        }
+    }
+
+    fn output(&self, name: &str) -> Option<&WlOutput> {
+        self.outputs.iter().find(|(_, n)| n == name).map(|(o, _)| o)
+    }
+
+    fn publish(&mut self) {
         self.published.clear();
-        for screen in screens {
+        // Group membership may arrive before the first valid mode or name.
+        for output in self.groups.iter().flat_map(|g| &g.outputs) {
+            if self.published.iter().any(|(o, _)| o == output) {
+                continue;
+            }
             let mut rows: Vec<_> = self
                 .spaces
                 .iter()
                 .filter(|space| {
                     !space.hidden
                         && self.groups.iter().any(|group| {
-                            group.outputs.contains(&screen.output)
-                                && group.members.contains(&space.handle)
+                            group.outputs.contains(output) && group.members.contains(&space.handle)
                         })
                 })
                 .collect();
             rows.sort_by_key(|r| &r.coordinates);
             self.published.push((
-                screen.name.clone(),
+                output.clone(),
                 rows.into_iter().map(|r| r.data.clone()).collect(),
             ));
         }
@@ -141,37 +191,49 @@ impl Drop for Wayland {
 
 impl Compositor for Wayland {
     fn desktop(&self, output: &str) -> Desktop {
+        let Some(output) = self.output(output) else {
+            return Desktop::default();
+        };
         let workspaces = self
             .published
             .iter()
-            .find(|(name, _)| name == output)
+            .find(|(handle, _)| handle == output)
             .map(|(_, ws)| ws.clone())
             .unwrap_or_default();
         let title = self
             .windows
             .iter()
             .filter_map(|w| w.current.as_ref())
-            .find(|(names, title)| !title.is_empty() && names.iter().any(|n| n == output))
+            .find(|(outputs, title)| !title.is_empty() && outputs.contains(output))
             .map(|(_, title)| title.clone());
         Desktop { workspaces, title }
     }
     fn focused_output(&self) -> Option<&str> {
         let mut active = self.windows.iter().filter_map(|w| w.current.as_ref());
-        let (names, _) = active.next()?;
-        if active.next().is_some() || names.len() != 1 {
+        let (outputs, _) = active.next()?;
+        if active.next().is_some() || outputs.len() != 1 {
             return None;
         }
-        Some(&names[0])
+        self.outputs
+            .iter()
+            .find(|(o, _)| o == &outputs[0])
+            .map(|(_, name)| name.as_str())
     }
     fn focus(&mut self, output: &str, id: u64) -> io::Result<()> {
-        if let Some(manager) = &self.manager
-            && self.published.iter().any(|(name, rows)| {
-                name == output && rows.iter().any(|r| r.id == id && r.can_activate)
+        if let Some(output) = self.output(output)
+            && let Some(manager) = &self.manager
+            && self.published.iter().any(|(handle, rows)| {
+                handle == output && rows.iter().any(|r| r.id == id && r.can_activate)
             })
             && let Some(row) = self
                 .spaces
                 .iter()
                 .find(|w| w.data.id == id && !w.hidden && w.data.can_activate)
+            // Reject a click on a workspace already leaving this output,
+            // even before the next manager-wide Done.
+            && self.groups.iter().any(|g| {
+                g.outputs.contains(output) && g.members.contains(&row.handle)
+            })
         {
             row.handle.activate();
             manager.commit();
@@ -232,7 +294,12 @@ impl Dispatch2<Manager, App> for Listener {
                 });
             }
             Done => {
-                feed.publish(&app.screens);
+                feed.publish();
+                for screen in &mut app.screens {
+                    if let Some(bar) = &mut screen.bar {
+                        bar.stale_targets = true;
+                    }
+                }
                 app.dirty = true;
             }
             Finished => {
@@ -395,24 +462,7 @@ impl Dispatch2<Window, App> for Listener {
                     .any(|v| u32::from_ne_bytes(*v) == window::State::Activated as u32)
             }
             Done => {
-                let current = row.activated.then(|| {
-                    let outputs = app
-                        .screens
-                        .iter()
-                        .filter(|s| row.outputs.contains(&s.output))
-                        .map(|s| s.name.clone())
-                        .collect();
-                    let name = if row.title.is_empty() {
-                        &row.app_id
-                    } else {
-                        &row.title
-                    };
-                    (outputs, name.clone())
-                });
-                if current != row.current {
-                    row.current = current;
-                    app.dirty = true;
-                }
+                app.dirty |= row.commit();
             }
             Closed => {
                 app.dirty |= row.current.is_some();
@@ -421,5 +471,104 @@ impl Dispatch2<Window, App> for Listener {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wayland::Silent;
+    use std::os::unix::net::UnixStream;
+
+    #[test]
+    fn delayed_names_resolve_only_committed_workspace_and_window_state() {
+        // Allocate distinct client proxies without ever connecting to a session.
+        let (socket, _peer) = UnixStream::pair().unwrap();
+        let conn = Connection::from_socket(socket).unwrap();
+        let qh = conn.new_event_queue::<App>().handle();
+        let registry = conn.display().get_registry(&qh, Silent);
+        let a: WlOutput = registry.bind(1, 4, &qh, Silent);
+        let b: WlOutput = registry.bind(2, 4, &qh, Silent);
+        let mut feed = Wayland::default();
+        let space: Space = registry.bind(3, 1, &qh, Silent);
+        feed.groups.push(GroupState {
+            handle: registry.bind(4, 1, &qh, Silent),
+            outputs: vec![a.clone()],
+            members: vec![space.clone()],
+        });
+        feed.spaces.push(SpaceState {
+            handle: space,
+            data: Workspace {
+                id: 1,
+                name: "one".into(),
+                active: true,
+                urgent: false,
+                can_activate: true,
+            },
+            hidden: false,
+            coordinates: vec![],
+        });
+        feed.windows.push(Client {
+            handle: registry.bind(5, 1, &qh, Silent),
+            title: "old".into(),
+            app_id: String::new(),
+            outputs: vec![a.clone()],
+            activated: true,
+            current: None,
+        });
+
+        feed.publish();
+        assert!(feed.windows[0].commit());
+        assert_eq!(feed.focused_output(), None);
+        feed.update_output(&a, "wl-1");
+        let first = feed.desktop("wl-1");
+        assert_eq!(first.title.as_deref(), Some("old"));
+        assert_eq!(first.workspaces[0].name, "one");
+
+        // The two streams may be mid-transaction when xdg-output names arrive.
+        feed.groups[0].outputs = vec![b.clone()];
+        feed.windows[0].outputs = vec![b.clone()];
+        feed.windows[0].title = "new".into();
+        feed.update_output(&a, "A");
+        feed.update_output(&b, "B");
+        assert_eq!(feed.desktop("A"), first);
+        assert_eq!(feed.desktop("wl-1"), Desktop::default());
+        assert_eq!(feed.desktop("B"), Desktop::default());
+        assert_eq!(feed.focused_output(), Some("A"));
+
+        feed.publish();
+        assert_eq!(feed.desktop("B").workspaces, first.workspaces);
+        assert_eq!(feed.focused_output(), Some("A"));
+        assert!(feed.windows[0].commit());
+        assert_eq!(feed.desktop("A"), Desktop::default());
+        assert_eq!(feed.desktop("B").title.as_deref(), Some("new"));
+        assert_eq!(feed.focused_output(), Some("B"));
+
+        // Spanning windows are ambiguous until one output disappears.
+        enter(&mut feed.windows[0].outputs, a.clone());
+        assert!(feed.windows[0].commit());
+        assert_eq!(feed.focused_output(), None);
+        feed.remove_output(&a);
+        assert_eq!(feed.focused_output(), Some("B"));
+        feed.windows[0].activated = false;
+        assert!(feed.windows[0].commit());
+        assert_eq!(feed.focused_output(), None);
+        feed.windows[0].activated = true;
+        assert!(feed.windows[0].commit());
+
+        // No OutputLeave. A new object with the same name starts empty.
+        feed.remove_output(&b);
+        let replacement: WlOutput = registry.bind(2, 4, &qh, Silent);
+        feed.update_output(&replacement, "B");
+        assert_eq!(feed.desktop("B"), Desktop::default());
+        assert_eq!(feed.focused_output(), None);
+        assert!(feed.windows[0].outputs.is_empty());
+        assert!(feed.groups[0].outputs.is_empty());
+        enter(&mut feed.groups[0].outputs, replacement.clone());
+        enter(&mut feed.windows[0].outputs, replacement);
+        feed.publish();
+        assert!(feed.windows[0].commit());
+        assert_eq!(feed.focused_output(), Some("B"));
+        assert_eq!(feed.desktop("B").workspaces, first.workspaces);
     }
 }

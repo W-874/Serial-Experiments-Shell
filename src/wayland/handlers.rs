@@ -155,8 +155,27 @@ impl OutputHandler for App {
         let Some((w, h)) = size.filter(|&(w, h)| w > 0 && h > 0) else {
             return;
         };
+        self.feed.update_output(&output, &name);
         if let Some(screen) = self.screens.iter_mut().find(|s| s.output == output) {
-            screen.name = name;
+            if screen.name != name {
+                if let Some(panel) = self
+                    .shell
+                    .panel
+                    .as_mut()
+                    .filter(|p| p.output == screen.name)
+                {
+                    panel.output.clone_from(&name);
+                }
+                if self.last_output.as_ref() == Some(&screen.name) {
+                    self.last_output = Some(name.clone());
+                }
+                self.hover = None;
+                self.drag = None;
+                screen.name = name;
+                for layer in screen.layers_mut() {
+                    layer.stale_targets = true;
+                }
+            }
             screen.w = w;
             screen.h = h;
             screen.scale = scale;
@@ -182,7 +201,12 @@ impl OutputHandler for App {
         self.dirty = true;
     }
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, output: WlOutput) {
+        self.feed.remove_output(&output);
         self.screens.retain(|s| s.output != output);
+        self.last_output = self
+            .last_output
+            .take()
+            .filter(|name| self.screens.iter().any(|s| s.name == *name));
         if self
             .shell
             .panel

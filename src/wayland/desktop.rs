@@ -55,6 +55,16 @@ impl Feed {
         };
         Self { requested, source }
     }
+    pub(super) fn update_output(&mut self, output: &super::WlOutput, name: &str) {
+        if let Source::Wayland(w) = &mut self.source {
+            w.update_output(output, name);
+        }
+    }
+    pub(super) fn remove_output(&mut self, output: &super::WlOutput) {
+        if let Source::Wayland(w) = &mut self.source {
+            w.remove_output(output);
+        }
+    }
     pub fn deadline(&self) -> Option<Instant> {
         match &self.source {
             Source::Niri(ipc) => ipc.deadline,
@@ -112,6 +122,9 @@ impl App {
                 ipc.stop(&handle);
             }
             self.feed = Feed::new(self.shell.state().is_mock(), cfg.compositor.adapter);
+            for screen in &self.screens {
+                self.feed.update_output(&screen.output, &screen.name);
+            }
             self.dirty = true;
         }
         if matches!(self.feed.source, Source::Mock(_)) {
@@ -145,6 +158,9 @@ impl App {
                 && ipc.deadline.is_some()
             {
                 self.feed.source = Source::Wayland(Wayland::default());
+                for screen in &self.screens {
+                    self.feed.update_output(&screen.output, &screen.name);
+                }
                 self.dirty = true;
             }
         }

@@ -47,7 +47,13 @@ def sway(s):
     until(lambda: entry(s, "HEADLESS-2")["workspaces"] > 0,
           message="workspace membership on hotplug")
     assert entry(s, "HEADLESS-2")["activeWorkspace"] != first
+    s.swaymsg("focus output HEADLESS-1")
+    s.swaymsg("move container to output HEADLESS-2")
+    s.swaymsg("focus output HEADLESS-2")
+    until(lambda: entry(s, "HEADLESS-2")["hasTitle"] and not entry(s)["hasTitle"],
+          message="activated window moved to second screen")
     s.unplug()
+    until(lambda: entry(s)["hasTitle"], message="window reassigned after unplug")
     s.change(GENERIC + "left=['workspaces']\n")
     lean = s.wait(lambda st: not st["compositor"]["toplevels"] and
                   not st["outputs"][0]["hasTitle"], "drop title subscription")
