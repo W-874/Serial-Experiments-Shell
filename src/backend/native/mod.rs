@@ -59,6 +59,57 @@ struct Settings {
     resume: u64,
 }
 
+impl Settings {
+    // Include only inputs the adapter consumes. Unrelated configuration
+    // edits must not invalidate a service's identities or in-flight work.
+    fn for_provider(
+        kind: Provider,
+        panel: bool,
+        demand: &Demand,
+        agent: Option<Provider>,
+        resume: u64,
+    ) -> Self {
+        let mut settings = Self {
+            read_only: demand.services.read_only && kind != Provider::Battery,
+            resume,
+            ..Self::default()
+        };
+        match kind {
+            Provider::Audio => {
+                settings.panel = panel;
+                settings.volume_limit = demand.services.volume_limit;
+            }
+            Provider::Network | Provider::Bluetooth => {
+                settings.panel = panel;
+                settings.external_agents = demand.services.external_agents && !settings.read_only;
+                settings.native_agent = agent == Some(kind);
+            }
+            Provider::Tray => {
+                settings.panel = panel;
+                settings.tray_limit = demand.tray_limit.min(64);
+            }
+            Provider::Notifications => settings.notifications = demand.notifications,
+            Provider::Battery
+            | Provider::Backlight
+            | Provider::Session
+            | Provider::Profiles
+            | Provider::Media => {}
+        }
+        settings
+    }
+
+    fn can_update(self, kind: Provider, next: Self) -> bool {
+        // Both name-owning adapters can reconfigure and resume in place.
+        // Going read-only detaches them before planning. Other adapters
+        // retire old requests on permission, limit and identity changes.
+        matches!(kind, Provider::Notifications | Provider::Tray)
+            || Self {
+                panel: next.panel,
+                ..self
+            } == next
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Plan {
     epoch: u64,
@@ -301,31 +352,10 @@ impl Native {
                 continue;
             };
             let sender = driver.endpoints[index].plan.clone();
-            let settings = Settings {
-                panel,
-                tray_limit: if kind == Provider::Tray {
-                    demand.tray_limit.min(64)
-                } else {
-                    6
-                },
-                notifications: if kind == Provider::Notifications {
-                    demand.notifications
-                } else {
-                    Default::default()
-                },
-                read_only: config.read_only,
-                volume_limit: config.volume_limit,
-                external_agents: self.state.external_agents,
-                native_agent: allowed == Some(kind),
-                resume: self.resume,
-            };
+            let settings = Settings::for_provider(kind, panel, &demand, allowed, self.resume);
             let old = *sender.borrow();
             let epoch = if let Some(plan) = old
-                && (matches!(kind, Provider::Notifications | Provider::Tray)
-                    || (Settings {
-                        panel,
-                        ..plan.settings
-                    }) == settings)
+                && plan.settings.can_update(kind, settings)
             {
                 plan.epoch
             } else {

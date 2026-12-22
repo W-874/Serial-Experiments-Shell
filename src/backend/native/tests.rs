@@ -225,3 +225,88 @@ fn shortcut_acknowledgement_survives_newer_device_data_but_not_reconfiguration()
     assert_eq!(native.shortcut(Shortcut::Mute, 100), Err("read-only"));
     assert!(requests.try_recv().is_err());
 }
+
+#[test]
+fn configuration_changes_retire_only_affected_subscriptions() {
+    use Provider::*;
+    let (mut native, _) = isolated(Audio, false);
+    let mut demand = native.demand.clone();
+    demand.modules.fill(Some(false));
+    native.demand(demand.clone());
+    // Inspect plans as well as epochs. An unrelated watch update would
+    // otherwise wake an adapter even if it did not restart.
+    let plans = |native: &Native| {
+        Provider::ALL.map(|kind| {
+            *native.driver.as_ref().unwrap().endpoints[kind as usize]
+                .plan
+                .borrow()
+        })
+    };
+    let mut check = |demand: &Demand, updates: &[Provider], restarts: &[Provider]| {
+        let before = plans(&native);
+        native.demand(demand.clone());
+        let after = plans(&native);
+        for kind in Provider::ALL {
+            let old = before[kind as usize];
+            let new = after[kind as usize];
+            assert_eq!(old != new, updates.contains(&kind), "{kind:?} plan");
+            assert_eq!(
+                old.map(|p| p.epoch) != new.map(|p| p.epoch),
+                restarts.contains(&kind),
+                "{kind:?} epoch"
+            );
+        }
+    };
+    demand.services.volume_limit = 44;
+    check(&demand, &[Audio], &[Audio]);
+    demand.services.external_agents = true;
+    check(&demand, &[Network, Bluetooth], &[Network, Bluetooth]);
+    demand.services.bluetooth_agent = true;
+    demand.services.network_agent = true;
+    check(&demand, &[], &[]);
+    demand.approval = Some(Network);
+    check(&demand, &[Network], &[Network]);
+    demand.notifications.quiet = true;
+    demand.tray_limit = 3;
+    check(&demand, &[Notifications, Tray], &[]);
+    demand.modules.fill(Some(true));
+    check(&demand, &[Audio, Bluetooth, Network, Tray], &[]);
+    demand.services.read_only = true;
+    let writable = [
+        Audio,
+        Bluetooth,
+        Network,
+        Backlight,
+        Media,
+        Profiles,
+        Session,
+        Notifications,
+        Tray,
+    ];
+    check(&demand, &writable, &writable);
+    demand.services.external_agents = false;
+    check(&demand, &[], &[]);
+}
+
+#[test]
+fn lowering_audio_limit_discards_old_level_and_preserves_radio_revision() {
+    let (mut native, mut requests) = isolated(Provider::Audio, false);
+    let mut demand = native.demand.clone();
+    demand.request(Module::Network, true);
+    native.demand(demand.clone());
+    let old_radio = native.state().health(Provider::Network).revision;
+    publisher(&native).publish(1, Status::Ready, audio(35), Feedback::Idle);
+    native.drain();
+    let at = Instant::now() + Duration::from_secs(1);
+    native.next_level = at;
+    native.send(Command::Set(Slider::Volume, 61)).unwrap();
+    demand.services.volume_limit = 30;
+    native.demand(demand);
+    native.expire(at);
+    assert!(requests.try_recv().is_err());
+    assert!(native.deadline().is_none());
+    assert_eq!(
+        old_radio,
+        native.state().health(Provider::Network).revision
+    );
+}
