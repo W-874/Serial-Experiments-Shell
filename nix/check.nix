@@ -197,7 +197,7 @@ pkgs.runCommand "ses-nix-modules"
     cmp actual.json ${palette}
     grep -F 'catppuccin-mocha' ${palette}
     grep -F -- '--ses-accent:' ${css}
-    grep -F '[colors]' ${foot}
+    grep -F '[colors-dark]' ${foot}
     if grep -F '{{' ${foot}; then exit 1; fi
     python3 -I - ${file} ${dailyFile} ${../examples/daily.toml} <<'PY'
     import json, os, sys, tomllib
