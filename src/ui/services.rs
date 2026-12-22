@@ -5,7 +5,7 @@ use super::{
     components::{Leading, ROW, Row, device_icon},
 };
 use crate::{
-    backend::{Command as Cmd, Feedback, Provider, Slider, State, Status},
+    backend::{Command as Cmd, Feedback, Provider, SessionAction, Slider, State, Status},
     config::Module::{self, *},
     render::Icon,
 };
@@ -772,5 +772,107 @@ impl View<'_> {
         };
         self.choice(y, Action::ConfirmDevice(cmd, revision), label, d.connected);
         y + 30
+    }
+}
+
+// Recheck capabilities and identity at the action boundary. A previously
+// rendered row is never sufficient authority to change a live device.
+impl Shell {
+    pub(super) fn accepts_device(&self, output: &str, cmd: Cmd, revision: u64) -> bool {
+        let Some(panel) = self.panel.as_ref() else {
+            return false;
+        };
+        let Some(kind) = crate::backend::provider(cmd) else {
+            return false;
+        };
+        let s = self.state();
+        let health = s.health(kind);
+        if panel.output != output
+            || s.read_only()
+            || health.status != Status::Ready
+            || health.revision != revision
+            || health.feedback.busy()
+            || (Provider::of(panel.section()) != Some(kind)
+                && !(panel.section() == Battery && kind == Provider::Profiles))
+        {
+            return false;
+        }
+        match (&panel.location.page, cmd) {
+            (Page::Main(Battery | PowerProfiles), Cmd::Profile(mode)) => {
+                self.cfg.enabled(PowerProfiles) && s.profiles.modes.contains(&mode)
+            }
+            (Page::Confirm(a), Cmd::Session(b)) => {
+                *a == b
+                    && self.available(if b == SessionAction::Lock {
+                        Lock
+                    } else {
+                        Power
+                    })
+                    && s.session.supports(b)
+            }
+            (Page::RadioPower(Network), Cmd::Wifi)
+            | (Page::RadioPower(Bluetooth), Cmd::Bluetooth) => true,
+            (Page::Disconnect(i, origin), Cmd::Disconnect) => {
+                kind == Provider::Network
+                    && *origin == revision
+                    && s.wifi.connected == Some(*i)
+                    && s.network().is_some()
+                    && s.wifi.network_details.can_disconnect
+            }
+            (Page::Remove(Network, i, origin), Cmd::Forget(j)) => {
+                *origin == revision
+                    && *i == j
+                    && s.wifi.connected != Some(j)
+                    && s.wifi.network_details.removable.contains(&j)
+            }
+            (Page::Trust(i, origin), Cmd::Trust(j)) => {
+                *origin == revision
+                    && *i == j
+                    && kind == Provider::Bluetooth
+                    && s.bluetooth.bluetooth_on
+                    && s.bluetooth.devices.get(j).is_some_and(|d| d.paired)
+                    && s.bluetooth.details.can_set_trust.contains(&j)
+            }
+            (Page::Remove(Bluetooth, i, origin), Cmd::Remove(j)) => {
+                *origin == revision
+                    && *i == j
+                    && s.bluetooth.bluetooth_on
+                    && s.bluetooth.details.can_remove.contains(&j)
+                    && s.bluetooth
+                        .devices
+                        .get(j)
+                        .is_some_and(|d| d.paired && !d.connected)
+            }
+            (Page::Network(i), Cmd::AutoConnect(j)) => {
+                *i == j && s.wifi.network_details.editable.contains(&j)
+            }
+            (Page::Network(i), Cmd::Connect(j) | Cmd::ConnectNew(j)) => {
+                *i == j
+                    && s.wifi.connected != Some(j)
+                    && (matches!(cmd, Cmd::Connect(_))
+                        || s.is_mock()
+                        || s.external_agents
+                        || s.agent == Some(kind))
+                    && s.wifi
+                        .networks
+                        .get(j)
+                        .is_some_and(|network| network.saved == matches!(cmd, Cmd::Connect(_)))
+                    && !s.wifi.network_details.unavailable.contains(&j)
+            }
+            (Page::Device(i), Cmd::Pair(j) | Cmd::ToggleDevice(j)) => {
+                *i == j
+                    && s.bluetooth.bluetooth_on
+                    && s.bluetooth.devices.get(j).is_some_and(|d| {
+                        if d.paired {
+                            matches!(cmd, Cmd::ToggleDevice(_))
+                        } else {
+                            !d.connected
+                                && matches!(cmd, Cmd::Pair(_))
+                                && (s.is_mock() || s.external_agents || s.agent == Some(kind))
+                        }
+                    })
+            }
+            _ => false,
+        }
     }
 }

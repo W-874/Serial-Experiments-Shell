@@ -372,6 +372,22 @@ impl Shell {
         }
     }
     pub fn command(&mut self, cmd: Command) {
+        // Targeted writes can enter dispatch only through a live confirmation.
+        if matches!(cmd, Command::Wifi | Command::Bluetooth | Command::Disconnect |
+            Command::Connect(_) | Command::ConnectNew(_) | Command::Forget(_) |
+            Command::AutoConnect(_) | Command::Pair(_) | Command::ToggleDevice(_) |
+            Command::Trust(_) | Command::Remove(_) | Command::Profile(_)) {
+            return;
+        }
+        let module = match cmd {
+            Command::Night => Some(Night),
+            Command::Mic | Command::SelectInput(_) => Some(Mic),
+            Command::Session(SessionAction::Lock) => Some(Lock),
+            _ => crate::backend::provider(cmd).map(Provider::module),
+        };
+        if module.is_some_and(|m| !self.available(m)) {
+            return;
+        }
         if let Command::Session(action) = cmd {
             if self.cfg.enabled(if action == SessionAction::Lock {
                 Lock
@@ -515,100 +531,7 @@ impl Shell {
                 }
             }
             Action::ConfirmDevice(cmd, revision) => {
-                let Some(panel) = self.panel.as_ref() else {
-                    return;
-                };
-                let Some(kind) = Provider::of(panel.section()) else {
-                    return;
-                };
-                let kind = if matches!(cmd, Command::Profile(_)) {
-                    Provider::Profiles
-                } else {
-                    kind
-                };
-                let s = self.state();
-                let matches_page = match (&panel.location.page, cmd) {
-                    (Page::Main(Battery | PowerProfiles), Command::Profile(mode)) => {
-                        self.cfg.enabled(PowerProfiles) && s.profiles.modes.contains(&mode)
-                    }
-                    (Page::Confirm(a), Command::Session(b)) => {
-                        *a == b
-                            && self.available(if b == SessionAction::Lock {
-                                Lock
-                            } else {
-                                Power
-                            })
-                            && !self.state().read_only()
-                            && s.session.supports(b)
-                    }
-                    (Page::RadioPower(Network), Command::Wifi)
-                    | (Page::RadioPower(Bluetooth), Command::Bluetooth) => true,
-                    (Page::Disconnect(i, origin), Command::Disconnect) => {
-                        kind == Provider::Network
-                            && *origin == revision
-                            && self.state().wifi.connected == Some(*i)
-                            && self.state().network().is_some()
-                            && s.wifi.network_details.can_disconnect
-                    }
-                    (Page::Remove(Network, i, origin), Command::Forget(j)) => {
-                        *origin == revision
-                            && *i == j
-                            && self.state().wifi.connected != Some(j)
-                            && s.wifi.network_details.removable.contains(&j)
-                    }
-                    (Page::Trust(i, origin), Command::Trust(j)) => {
-                        *origin == revision
-                            && *i == j
-                            && kind == Provider::Bluetooth
-                            && self.state().bluetooth.bluetooth_on
-                            && self
-                                .state()
-                                .bluetooth
-                                .devices
-                                .get(j)
-                                .is_some_and(|d| d.paired)
-                            && s.bluetooth.details.can_set_trust.contains(&j)
-                    }
-                    (Page::Remove(Bluetooth, i, origin), Command::Remove(j)) => {
-                        *origin == revision
-                            && *i == j
-                            && s.bluetooth.bluetooth_on
-                            && s.bluetooth.details.can_remove.contains(&j)
-                            && s.bluetooth
-                                .devices
-                                .get(j)
-                                .is_some_and(|d| d.paired && !d.connected)
-                    }
-                    (Page::Network(i), Command::AutoConnect(j)) => {
-                        *i == j && s.wifi.network_details.editable.contains(&j)
-                    }
-                    (Page::Network(i), Command::Connect(j) | Command::ConnectNew(j)) => {
-                        *i == j
-                            && self.state().wifi.connected != Some(j)
-                            && self.state().wifi.networks.get(j).is_some_and(|network| {
-                                network.saved == matches!(cmd, Command::Connect(_))
-                            })
-                            && !s.wifi.network_details.unavailable.contains(&j)
-                    }
-                    (Page::Device(i), Command::Pair(j) | Command::ToggleDevice(j)) => {
-                        *i == j
-                            && s.bluetooth.bluetooth_on
-                            && s.bluetooth.devices.get(j).is_some_and(|d| {
-                                if d.paired {
-                                    matches!(cmd, Command::ToggleDevice(_))
-                                } else {
-                                    !d.connected && matches!(cmd, Command::Pair(_))
-                                }
-                            })
-                    }
-                    _ => false,
-                };
-                if matches_page && !self.state().read_only() && panel.output == output && {
-                    let health = s.health(kind);
-                    health.status == Status::Ready
-                        && health.revision == revision
-                        && !health.feedback.busy()
-                } {
+                if self.accepts_device(output, cmd, revision) {
                     self.dispatch(cmd);
                 }
             }

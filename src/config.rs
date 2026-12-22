@@ -47,8 +47,19 @@ pub(crate) fn local_bytes(path: &Path, limit: usize) -> Result<Vec<u8>, String> 
     read().map_err(|e| format!("{}: {e}", path.display()))
 }
 
+// Ownership and geometry are independent. A module may have several
+// consumers even when its icon is absent from every output.
+#[derive(Default)]
+pub(crate) struct ModuleInfo {
+    pub panel: bool,
+    pub opt_in: bool,
+    pub background: bool,
+    pub bar_data: bool,
+    pub observable: bool,
+}
+
 macro_rules! modules {
-    ($( $name:ident => $key:literal ),+ $(,)?) => {
+    ($( $name:ident => $key:literal, $label:literal $(, $flag:ident)*; )+) => {
         #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Ord, PartialOrd)]
         pub enum Module {
             $(#[serde(rename = $key)] $name),+
@@ -59,21 +70,45 @@ macro_rules! modules {
             pub fn id(self) -> &'static str {
                 match self { $(Self::$name => $key),+ }
             }
+            pub fn label(self) -> &'static str {
+                match self { $(Self::$name => $label),+ }
+            }
             pub fn parse(id: &str) -> Option<Self> {
                 match id { $($key => Some(Self::$name)),+, _ => None }
+            }
+            pub(crate) fn info(self)->ModuleInfo {
+                match self { $(Self::$name => ModuleInfo { $($flag:true,)* ..Default::default() }),+ }
             }
         }
     }
 }
 
 modules! {
-    Launcher => "launcher", Workspaces => "workspaces", Title => "window-title",
-    Clock => "clock", Bluetooth => "bluetooth", Network => "network", Audio => "audio",
-    Brightness => "brightness", Battery => "battery", Controls => "control-center",
-    Power => "power", Mic => "microphone", Night => "night-light", Display => "display",
-    Keyboard => "keyboard", Lock => "lock", Nearby => "nearby", Calendar => "calendar",
-    Media => "media", Notifications => "notifications", Clipboard => "clipboard",
-    Tray => "tray", Osd => "osd", Wallpaper => "wallpaper", PowerProfiles => "power-profiles",
+    Launcher => "launcher", "启动器", panel;
+    Workspaces => "workspaces", "工作区";
+    Title => "window-title", "窗口标题";
+    Clock => "clock", "信息中心", panel;
+    Bluetooth => "bluetooth", "Bluetooth", panel, bar_data, observable;
+    Network => "network", "Wi-Fi", panel, bar_data, observable;
+    Audio => "audio", "音量", panel, bar_data, observable;
+    Brightness => "brightness", "亮度", panel, bar_data, observable;
+    Battery => "battery", "电池", panel, bar_data, observable;
+    Controls => "control-center", "控制中心", panel;
+    Power => "power", "电源", panel, observable;
+    Mic => "microphone", "麦克风", panel, bar_data, observable;
+    Night => "night-light", "夜间色温";
+    Display => "display", "显示";
+    Keyboard => "keyboard", "键盘";
+    Lock => "lock", "锁定", panel;
+    Nearby => "nearby", "附近分享", panel;
+    Calendar => "calendar", "日历", panel;
+    Media => "media", "媒体", panel, observable;
+    Notifications => "notifications", "通知", panel, opt_in, background, observable;
+    Clipboard => "clipboard", "剪贴板", panel, opt_in;
+    Tray => "tray", "系统托盘", panel, opt_in, background, observable;
+    Osd => "osd", "屏幕提示", opt_in;
+    Wallpaper => "wallpaper", "壁纸", opt_in;
+    PowerProfiles => "power-profiles", "电源模式", panel, opt_in, observable;
 }
 
 use Module::*;
@@ -90,56 +125,7 @@ impl Module {
         Self::COLLECT.contains(&self)
     }
     pub fn panel(self) -> bool {
-        matches!(
-            self,
-            Clock
-                | Calendar
-                | Media
-                | Mic
-                | Bluetooth
-                | Network
-                | Audio
-                | Brightness
-                | Battery
-                | Controls
-                | Power
-                | Nearby
-                | Lock
-                | Notifications
-                | Launcher
-                | Tray
-                | Clipboard
-                | PowerProfiles
-        )
-    }
-    pub fn label(self) -> &'static str {
-        match self {
-            Launcher => "启动器",
-            Workspaces => "工作区",
-            Title => "窗口标题",
-            Clock => "信息中心",
-            Bluetooth => "Bluetooth",
-            Network => "Wi-Fi",
-            Audio => "音量",
-            Brightness => "亮度",
-            Battery => "电池",
-            Controls => "控制中心",
-            Power => "电源",
-            Mic => "麦克风",
-            Night => "夜间色温",
-            Display => "显示",
-            Keyboard => "键盘",
-            Lock => "锁定",
-            Nearby => "附近分享",
-            Calendar => "日历",
-            Media => "媒体",
-            Notifications => "通知",
-            Clipboard => "剪贴板",
-            Tray => "系统托盘",
-            Osd => "屏幕提示",
-            Wallpaper => "壁纸",
-            PowerProfiles => "电源模式",
-        }
+        self.info().panel
     }
     const PANEL_ALIASES: &[(&str, Self)] = &[("session", Power), ("hub", Clock)];
     pub fn panel_names() -> impl Iterator<Item = &'static str> {
@@ -463,10 +449,7 @@ impl Config {
         if m == Nearby && !self.extensions.nearby.enable {
             return false;
         }
-        self.modules.get(&m).copied().unwrap_or(!matches!(
-            m,
-            Tray | Clipboard | Wallpaper | Osd | PowerProfiles | Notifications
-        ))
+        self.modules.get(&m).copied().unwrap_or(!m.info().opt_in)
     }
     pub fn bar_for(&self, name: &str) -> Bar {
         let mut bar = self.bar.clone();
@@ -604,6 +587,20 @@ impl Bar {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn module_metadata_drives_public_consumers() {
+        for &module in Module::ALL {
+            let info = module.info();
+            assert_eq!(Module::parse(module.id()),Some(module));
+            assert_eq!(Module::from_panel(module.id()).is_some(),info.panel);
+            if info.observable || info.bar_data || info.background {
+                assert!(crate::backend::Provider::of(module).is_some(), "{module:?}");
+            }
+            if info.background {
+                assert!(info.opt_in);
+            }
+        }
+    }
     #[test]
     fn original_example_and_defaults() {
         let c = Config::parse(include_str!("../example.toml")).unwrap();

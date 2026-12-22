@@ -228,12 +228,7 @@ impl App {
             let bar = self.shell.cfg.bar_for(name);
             if bar.enable {
                 for m in bar.right {
-                    if self.shell.cfg.enabled(m)
-                        && !matches!(
-                            m,
-                            Module::Power | Module::Lock | Module::Tray | Module::Notifications
-                        )
-                    {
+                    if m.info().bar_data && self.shell.cfg.enabled(m) {
                         demand.request(m, false);
                     }
                 }
@@ -249,8 +244,8 @@ impl App {
             }
         }
         // Exclusive names are opt-in, even when the bar is disabled.
-        for module in [Module::Notifications, Module::Tray] {
-            if self.shell.cfg.enabled(module) {
+        for &module in Module::ALL {
+            if module.info().background && self.shell.cfg.enabled(module) {
                 demand.request(module, false);
             }
         }

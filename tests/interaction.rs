@@ -267,6 +267,10 @@ fn paired_devices_and_audio_share_only_confirmed_mock_state() {
     keys(&mut s, &confirm, now);
     assert!(!s.state().bluetooth.devices[1].paired);
     s.command(Command::Bluetooth);
+    assert!(s.state().bluetooth.bluetooth_on, "unconfirmed writes are inert");
+    s.activate(SCREEN,Action::Page(Page::RadioPower(Bluetooth)),None,now);
+    keys(&mut s,&confirm,now);
+    assert!(!s.state().bluetooth.bluetooth_on);
     assert_eq!(s.state().audio.output, Some(0));
     assert_eq!(s.state().audio.outputs, ["内置扬声器"]);
     s.open(SCREEN, Audio, false);

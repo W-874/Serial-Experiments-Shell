@@ -45,22 +45,20 @@ impl Query {
 }
 
 fn readable() -> impl Iterator<Item = (&'static str, Module)> {
-    use Module::*;
-    [
-        Audio,
-        Mic,
-        Battery,
-        PowerProfiles,
-        Brightness,
-        Network,
-        Bluetooth,
-        Media,
-        Notifications,
-        Tray,
-    ]
-    .into_iter()
-    .map(|module| (module.id(), module))
-    .chain([("session", Power)])
+    Module::ALL
+        .iter()
+        .copied()
+        .filter(|m| m.info().observable)
+        .map(|m| {
+            (
+                if m == Module::Power {
+                    "session"
+                } else {
+                    m.id()
+                },
+                m,
+            )
+        })
 }
 
 pub fn topics() -> impl Iterator<Item = &'static str> {

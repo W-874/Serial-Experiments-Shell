@@ -138,7 +138,7 @@ pub enum Command {
     Session(SessionAction),
 }
 
-fn provider(command: Command) -> Option<Provider> {
+pub(crate) fn provider(command: Command) -> Option<Provider> {
     use Command::*;
     match command {
         Mute | Mic | SelectOutput(_) | SelectInput(_) | Set(Slider::Volume | Slider::App(_), _) => {

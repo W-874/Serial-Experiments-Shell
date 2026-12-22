@@ -51,7 +51,7 @@ fn restriction(shell: &Shell, kind: Module) -> Option<&'static str> {
     if !shell.cfg.enabled(kind) {
         return Some("disabled");
     }
-    if matches!(kind, Module::Notifications | Module::Tray) {
+    if kind.info().background {
         if shell.state().read_only() {
             return Some("read-only");
         }
