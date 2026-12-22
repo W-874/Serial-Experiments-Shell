@@ -95,7 +95,14 @@ ses theme export --config examples/daily.toml --template examples/themes/niri.kd
 | [GTK CSS](../../examples/themes/gtk.css.tmpl) | 通过 `@import url("ses.css");` 导入 [GTK 4 样式](https://docs.gtk.org/gtk4/css-properties.html)，只针对窗口底色和特定选区，应用可以自行覆盖 |
 | [niri](../../examples/themes/niri.kdl.tmpl) | 在 [窗口边框规则](https://github.com/niri-wm/niri/wiki/Configuration%3A-Layout) 后 `include "ses-colors.kdl"`，仅设置两种边框色。边框是否开启、宽度和布局仍由合成器配置决定 |
 
-以生成文件核对时，十套预设都通过了 foot 1.28 和 Fuzzel 1.15 的 `--check-config`、niri 26.04 的 `niri validate -c`、GTK 4.24 的 CSS 解析器以及 Alacritty 0.17 的 `migrate --dry-run --skip-imports` TOML 回读。Kitty 未安装，只核对了模板键和输出色值。上述检查都没有修改登录会话，也不代表每个应用都能实时刷新。
+十套预设全部通过 foot 1.28 和 Fuzzel 1.15 的 `--check-config`、niri 26.04 的 `niri validate -c`、GTK 4.24 CSS 解析器、Alacritty 0.17 的 `migrate --dry-run --skip-imports` TOML 回读，以及 Kitty 0.51 的内置解析器。Kitty 还逐项核对了六个颜色字段。解析成功不代表目标应用会自动刷新。
+
+[复验脚本](../../scripts/test-theme-apps.py)在临时 HOME 里逐一读取仓库模板，不连接真实图形会话。工具仅加入可选测试环境，不进入 SES 安装包。
+
+```sh
+nix build
+nix develop .#theme-test -c python3 scripts/test-theme-apps.py --binary result/bin/ses
+```
 
 ## Home Manager 构建期导出
 

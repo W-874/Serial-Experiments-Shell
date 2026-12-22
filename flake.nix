@@ -26,6 +26,16 @@
           };
         in {
           default = shell [ ];
+          # Optional real configuration parsers. None of these are installed
+          # with SES or needed by the regular build, daemon or offline CLI.
+          theme-test = pkgs.mkShellNoCC {
+            packages = with pkgs; [
+              (python3.withPackages (p: [ p.pygobject3 ]))
+              alacritty foot fuzzel kitty niri
+            ];
+            nativeBuildInputs = [ pkgs.gobject-introspection ];
+            buildInputs = [ pkgs.gtk4 ];
+          };
           test = (shell (with pkgs; [
             (python3.withPackages (p: [ p.pillow p.dbus-next ]))
             sway-unwrapped swaybg wtype foot grim niri wayland-utils wl-clipboard bubblewrap
