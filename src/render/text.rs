@@ -1,14 +1,14 @@
 //! One font database, one glyph mask cache and a bounded set of shaped labels
 //! for the entire process. Colors are deliberately absent from all cache keys.
 use super::{Align, Icon};
+use crate::cache::Cache;
 use crate::config::{Color, Theme};
 use crate::layout::{INDICATOR_GAP, INDICATOR_ICON, Rect};
 use cosmic_text::{
-    Attrs, Buffer, CacheKeyFlags, Family, FontSystem, Metrics, PhysicalGlyph, Shaping, SwashCache,
-    SwashContent, Wrap, fontdb,
+    Attrs, Buffer, CacheKey, CacheKeyFlags, Family, FontSystem, Metrics, PhysicalGlyph, Shaping,
+    SwashCache, SwashContent, SwashImage, Wrap, fontdb,
 };
 use std::{
-    collections::HashMap,
     io::Read,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -35,10 +35,34 @@ struct Line {
     width: i32,
     baseline: i32,
 }
+
+struct Masks {
+    scaler: SwashCache,
+    images: Cache<CacheKey, Option<SwashImage>>,
+}
+impl Masks {
+    fn get_image(
+        &mut self,
+        system: &mut FontSystem,
+        key: CacheKey,
+    ) -> std::borrow::Cow<'_, Option<SwashImage>> {
+        use std::borrow::Cow;
+        if self.images.peek(&key).is_some() {
+            return Cow::Borrowed(self.images.get(&key));
+        }
+        let image = self.scaler.get_image_uncached(system, key);
+        let bytes = image.as_ref().map_or(0, |i| i.data.capacity());
+        match self.images.insert(key, image, bytes) {
+            Ok(img) => Cow::Borrowed(img),
+            Err(img) => Cow::Owned(img),
+        }
+    }
+}
+
 pub struct Fonts {
     system: FontSystem,
-    masks: SwashCache,
-    lines: HashMap<Key, Line>,
+    masks: Masks,
+    lines: Cache<Key, Line>,
     family: String,
     symbols: Option<String>,
 }
@@ -183,34 +207,21 @@ impl Fonts {
         let system = FontSystem::new_with_locale_and_db("zh-CN".into(), db);
         Ok(Self {
             system,
-            masks: SwashCache::new(),
-            lines: HashMap::new(),
+            masks: Masks {
+                scaler: SwashCache::new(),
+                images: Cache::new(2048, 4 * 1024 * 1024),
+            },
+            lines: Cache::new(512, 1024 * 1024),
             family,
             symbols,
         })
     }
     // Payload only. Excludes font files, shaper internals and hash buckets.
     pub fn cache_bytes(&self) -> usize {
-        self.lines
-            .iter()
-            .map(|(key, line)| {
-                line.glyphs.capacity() * size_of::<PhysicalGlyph>()
-                    + match key {
-                        Key::Text(text, ..) => text.capacity(),
-                        _ => 0,
-                    }
-            })
-            .sum::<usize>()
-            + self
-                .masks
-                .image_cache
-                .values()
-                .flatten()
-                .map(|mask| mask.data.capacity())
-                .sum::<usize>()
+        self.lines.bytes() + self.masks.images.bytes()
     }
     pub fn glyphs(&self) -> usize {
-        self.masks.image_cache.len()
+        self.masks.images.len()
     }
 
     pub(super) fn measure(&mut self, text: &str, size: u8) -> i32 {
@@ -283,7 +294,8 @@ impl Fonts {
                 if g.cache_key.glyph_id == 0 {
                     break;
                 }
-                let Some(mask) = self.masks.get_image(&mut self.system, g.cache_key) else {
+                let image = self.masks.get_image(&mut self.system, g.cache_key);
+                let Some(mask) = image.as_ref() else {
                     break;
                 };
                 let p = mask.placement;
@@ -315,6 +327,7 @@ impl Fonts {
                 let p = self
                     .masks
                     .get_image(&mut self.system, g.cache_key)
+                    .as_ref()
                     .as_ref()?
                     .placement;
                 (p.width > 0 && p.height > 0)
@@ -354,12 +367,6 @@ impl Fonts {
         color: Color,
         private: bool,
     ) {
-        if self.lines.len() >= 512 {
-            self.lines.clear();
-        }
-        if self.masks.image_cache.len() >= 2048 {
-            self.masks = SwashCache::new();
-        }
         // Clipboard previews and private search queries must not outlive
         // their display list as string keys in the shared glyph-line cache.
         let temporary;
@@ -374,15 +381,26 @@ impl Fonts {
                     (Key::Indicator(i, n, px.to_bits(), rect.w), Align::Center)
                 }
             };
-            let line = if self.lines.contains_key(&key) {
-                &self.lines[&key]
+            let line = if self.lines.peek(&key).is_some() {
+                self.lines.get(&key)
             } else {
                 let line = match label {
                     Label::Text(s, _) => self.fit(s, px, rect.w),
                     Label::Icon(icon) => self.icon_line(icon, px),
                     Label::Indicator(i, n) => self.indicator(i, n, px, rect.w),
                 };
-                self.lines.entry(key).or_insert(line)
+                let bytes = line.glyphs.capacity() * size_of::<PhysicalGlyph>()
+                    + match &key {
+                        Key::Text(s, ..) => s.capacity(),
+                        _ => 0,
+                    };
+                match self.lines.insert(key, line, bytes) {
+                    Ok(line) => line,
+                    Err(line) => {
+                        temporary = line;
+                        &temporary
+                    }
+                }
             };
             (line, align)
         };
@@ -401,7 +419,8 @@ impl Fonts {
         let pixels = image.data_mut();
         let rgb = color.rgb();
         for g in &line.glyphs {
-            let Some(mask) = self.masks.get_image(&mut self.system, g.cache_key) else {
+            let image = self.masks.get_image(&mut self.system, g.cache_key);
+            let Some(mask) = image.as_ref() else {
                 continue;
             };
             let p = mask.placement;
@@ -506,11 +525,8 @@ mod tests {
                 assert_ne!(key.glyph_id, 0, "{icon:?}");
                 let family = &fonts.system.db().face(key.font_id).unwrap().families[0].0;
                 assert_eq!(family, "JetBrainsMono Nerd Font", "{icon:?}");
-                let mask = fonts
-                    .masks
-                    .get_image(&mut fonts.system, key)
-                    .as_ref()
-                    .unwrap();
+                let image = fonts.masks.get_image(&mut fonts.system, key);
+                let mask = image.as_ref().as_ref().unwrap();
                 let d = mask.placement.width.max(mask.placement.height) as f32;
                 assert!((d - size).abs() <= 2., "{icon:?} {d} vs {size}");
             }
@@ -560,7 +576,7 @@ mod tests {
                 assert!((physical - width * scale).abs() <= 2.);
             }
         }
-        assert!(f.lines.is_empty());
+        assert_eq!(f.lines.len(), 0);
         let mixed = f.shape("a中b", 14., false);
         assert_eq!(mixed.glyphs.len(), 3);
         assert_ne!(mixed.glyphs[1].cache_key.glyph_id, 0);

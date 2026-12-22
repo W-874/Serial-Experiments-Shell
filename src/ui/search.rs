@@ -140,7 +140,7 @@ pub(super) struct Programs {
     pending: Option<Receiver<Completion>>,
     error: Option<&'static str>,
     wake: Ping,
-    icons: std::collections::BTreeMap<String, Option<crate::backend::Artwork>>,
+    icons: crate::cache::Cache<String, Option<crate::backend::Artwork>>,
     images: Option<Receiver<IconBatch>>,
 }
 type IconBatch = Vec<(String, Option<crate::backend::Artwork>)>;
@@ -154,7 +154,7 @@ impl Programs {
             pending: None,
             error: None,
             wake: wake.clone(),
-            icons: Default::default(),
+            icons: crate::cache::Cache::new(48, 512 * 1024),
             images: None,
         };
         // A rapid open/close sequence cannot create unbounded concurrent walks.
@@ -247,7 +247,7 @@ impl Shell {
             return;
         };
         let start = self.search.selected.saturating_sub(ROWS - 1);
-        let missing: Vec<_> = (start..(start + ROWS).min(p.count()))
+        let missing: std::collections::BTreeSet<_> = (start..(start + ROWS).min(p.count()))
             .filter_map(|pos| {
                 let name = if let Some(i) = p.actions {
                     index.entries[i]
@@ -259,7 +259,7 @@ impl Shell {
                 } else {
                     index.entries[*p.matches.get(pos)?].icon.as_ref()?
                 };
-                (!p.icons.contains_key(name)).then(|| name.clone())
+                p.icons.touch(name).is_none().then(|| name.clone())
             })
             .collect();
         if missing.is_empty() {
@@ -294,10 +294,11 @@ impl Shell {
         if let Some(rx) = &programs.images
             && let Ok(icons) = rx.try_recv()
         {
-            if programs.icons.len() > 48 {
-                programs.icons.clear();
+            for (name, image) in icons {
+                let bytes =
+                    name.capacity() + image.as_ref().map_or(0, |art| art.pixels().data().len());
+                let _ = programs.icons.insert(name, image, bytes);
             }
-            programs.icons.extend(icons);
             programs.images = None;
             updated = true;
         }
@@ -532,7 +533,7 @@ impl View<'_> {
                 index.entries[i].icon.as_ref()
             };
             if let Some(name) = icon
-                && let Some(Some(art)) = p.icons.get(name)
+                && let Some(Some(art)) = p.icons.peek(name)
             {
                 self.frame
                     .scene
