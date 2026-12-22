@@ -440,7 +440,7 @@ print(os.environ['SES_FONT'], end='')
 
 def external_files(s):
     """A bad file or font change must leave a running panel usable."""
-    from PIL import Image
+    from PIL import Image, ImageColor
 
     cover = s.root / "user.png"
     check = s.root / "probe.png"
@@ -456,10 +456,16 @@ snapshot = "snapshot.json"
 mediaCover = "user.png"
 """
 
-    def color_at_center():
+    def color_at_center(preset=None):
         s.shot(check)
         with Image.open(check) as image:
-            return image.convert("RGB").getpixel((377, 81))
+            pixels = image.convert("RGB")
+        if preset:
+            data = json.loads(s.run(s.binary, "theme", "export", "--preset", preset))
+            for role, point in [("background", (0, 0)), ("accent", (683, 0)),
+                                ("surface", (323, 26))]:
+                assert pixels.getpixel(point) == ImageColor.getrgb(data["colors"][role]), (preset, role)
+        return pixels.getpixel((377, 81))
 
     s.seat()
     first, second = (22, 135, 68), (190, 58, 140)
@@ -490,22 +496,24 @@ mediaCover = "user.png"
     assert panel(s, "clock", 300)["outputs"][0]["panel"] == old["outputs"][0]["panel"]
     assert color_at_center() == second
 
-    for preset in ("catppuccin-latte", "tokyo-night-moon", "material-3", "ses"):
+    presets = s.run(s.binary, "theme", "list").splitlines()
+    assert len(set(presets)) >= 10 and presets[0] == "ses"
+    for preset in presets:
         st = s.change(base + f'preset = "{preset}"\n')
         assert st["fontReloads"] == 0 and st["coverChanges"] == 1
         assert panel(s, "clock", 300)["outputs"][0]["panel"] == old["outputs"][0]["panel"]
-        assert color_at_center() == second
+        assert color_at_center(preset) == second
     previous = s.ses("stats")
     s.config.write_text(base + 'preset = "missing-preset"\n')
     s.wait(lambda st: st["rejected"] > previous["rejected"], "invalid palette rollback")
     assert panel(s, "clock", 300)["reloads"] == previous["reloads"]
-    assert color_at_center() == second
+    assert color_at_center(presets[-1]) == second
 
     s.config.write_text(base + 'accent = "SYNTHETIC_VALUE" # PRIVATE_COMMENT\n')
     error = s.run(s.binary, "reload", success=False)
     assert "accent" in error and "SYNTHETIC_VALUE" not in error and "PRIVATE_COMMENT" not in error
     assert panel(s, "clock", 300)["reloads"] == previous["reloads"]
-    assert color_at_center() == second
+    assert color_at_center(presets[-1]) == second
     old = s.ses("stats")
     s.config.write_text(base + 'iconFont = "/no/such/SES-font.ttf"\n')
     s.wait(lambda st: st["rejected"] > old["rejected"], "unreadable icon font")
@@ -527,7 +535,7 @@ mediaCover = "user.png"
     panel(s, "nearby", 182)
     s.key("Escape")
     panel(s, None)
-    print("Live external cover, font and snapshot validation, rollback and recovery OK")
+    print("All preset colors, stable geometry, external cover, font and snapshot rollback OK")
 
 
 def labels_and_reconfiguration(s):
