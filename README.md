@@ -1,5 +1,6 @@
 # Serial Experiments Shell
-[当前文档与版本说明](docs/README.md) · [合成器适配](docs/next/COMPOSITOR.md) · [模块开发](docs/next/MODULES.md)
+
+[当前文档](docs/README.md) · [M3.5 至 M5 交付与验证](docs/next/DELIVERY.md) · [合成器适配](docs/next/COMPOSITOR.md) · [模块开发](docs/next/MODULES.md)
 
 SES 是面向 Wayland 的模块化桌面 Shell。默认顶栏高 26 个逻辑像素，点击时钟打开信息中心。通知和电源模式需显式启用。音量、亮度和无线设备可直接操作，也可把入口移到控制中心。单独的面板可以与 niri、DMS 等现有桌面组件共用。
 
@@ -7,7 +8,7 @@ SES 是面向 Wayland 的模块化桌面 Shell。默认顶栏高 26 个逻辑像
 
 上图来自隔离 Wayland 会话，使用合成应用与设备。另见 [X280 实际电池读数](docs/screenshots/native/x280-battery-120.png)、[真实 mpv 播放器](docs/screenshots/native/mpv-playing.png)和[真实 Fcitx5 中文输入](docs/screenshots/native/fcitx-candidates.png)。所有截图都来自程序运行或离屏绘制。
 
-[使用手册](docs/USAGE.md) · [NixOS / Home Manager](docs/phase3/NIX.md) · [实际验收](docs/phase2/VALIDATION.md) · [硬件报告](docs/phase2/X280.md) · [范围和限制](docs/phase2/KNOWN_ISSUES.md) · [开发交接](docs/phase2/PROGRESS.md)
+[使用手册](docs/USAGE.md) · [NixOS / Home Manager](docs/phase3/NIX.md) · [M2/M3 验收](docs/phase2/VALIDATION.md) · [硬件报告](docs/phase2/X280.md) · [范围和限制](docs/phase2/KNOWN_ISSUES.md) · [开发交接](docs/phase2/PROGRESS.md)
 
 ## 保留现有桌面试用
 
