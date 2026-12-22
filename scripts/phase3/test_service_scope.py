@@ -90,7 +90,7 @@ def resume_fds(proc):
 
 
 async def exercise(s, sysfs):
-    private_system_bus(s)
+    system_bus = private_system_bus(s)
     media.private_session_bus(s)
     pulse.start(s)
     pulse.add_devices(s)
@@ -210,6 +210,33 @@ async def exercise(s, sysfs):
             await stable(s, 7, 2)
             assert player.reads > before[5]
             assert [owner] == await tray.owners(item.bus) == await notices.owners(notifier.bus)
+
+            # Take down the private daemon itself. Other services must
+            # remain connected while the system link is in backoff.
+            clients = (battery, network, bluetooth, login)
+            private_audio = audio_client(s)
+            for peer in clients:
+                await peer.close()
+            await expect(s, "battery", status="unavailable")
+            await fallback(1)
+            system_bus.terminate()
+            system_bus.wait(timeout=4)
+            await asyncio.to_thread(s.wait, lambda st: (
+                st["services"]["connections"] == 1 and st["services"]["reconnects"] == 1
+            ), "private system bus reconnect scheduled")
+            assert [owner] == await tray.owners(item.bus) == await notices.owners(notifier.bus)
+            await expect(s, "media", hasTrack=True)
+            private_system_bus(s)
+            for peer in clients:
+                await peer.start(s)
+            await expect(s, "battery", status="ready", percent=87)
+            await expect(s, "network", status="ready")
+            await expect(s, "bluetooth", status="ready")
+            await stable(s, 7, 2)
+            await fallback(0)
+            assert audio_client(s) == private_audio
+            assert [owner] == await tray.owners(item.bus) == await notices.owners(notifier.bus)
+            print("Private system services and bus recovered without renewing Pulse or session names")
             await asyncio.to_thread(s.unplug)
             await change("tray", roles=True)
             await stable(s, 3, 1)
@@ -219,7 +246,8 @@ async def exercise(s, sysfs):
             assert not await has_extra_connection(battery, network, bluetooth, login)
             await change()
             await stable(s, 1, 1)
-            assert not await tray.owners(item.bus) and not await notices.owners(notifier.bus)
+            for name in (tray.WATCH, tray.FDO + "Watcher", notices.NAME):
+                await tray.wait_owner(item.bus, name, present=False)
             print("System bus detached without dropping the media observer or leaking names")
         await stable(s, 0, 0)
         await asyncio.to_thread(until, no_driver, message="final service worker teardown")

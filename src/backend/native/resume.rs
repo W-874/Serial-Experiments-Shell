@@ -125,6 +125,7 @@ async fn watch_sleep(bus: &Bus, login: &watch::Sender<Option<Login>>, inbox: &In
             let _owner = Active(login);
             loop {
                 tokio::select! {
+                    biased;
                     change = owner_changes.recv() => { change?; break; }
                     msg = events.recv() => {
                         if msg?.get1::<bool>() == Some(false) { inbox.resume(); }
