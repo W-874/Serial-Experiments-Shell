@@ -26,7 +26,7 @@ impl Slider {
         let next = if delta > 0 {
             requested.min(i32::from(max)).max(i32::from(current))
         } else {
-            requested.max(i32::from(min)).min(i32::from(current))
+            requested.max(min).min(i32::from(current))
         } as u8;
         (next != current).then_some(if next > max {
             Command::Lower(self, next)

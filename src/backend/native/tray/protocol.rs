@@ -192,11 +192,13 @@ impl Item {
             return None;
         }
         let attention = status == "NeedsAttention";
-        let icon_name = crate::icons::tray_name(if attention && !attention_name.is_empty() {
-            attention_name
-        } else {
-            name
-        })
+        let icon_name = crate::icons::tray_name(
+            if attention && (!attention_name.is_empty() || attention_icon.is_some()) {
+                attention_name
+            } else {
+                name
+            },
+        )
         .unwrap_or_default()
         .to_owned();
         let icon = if attention {
@@ -219,10 +221,7 @@ impl Item {
         }
         Some(Self {
             sources: crate::icons::TraySources {
-                theme: (theme.len() <= 4096)
-                    .then_some(theme)
-                    .unwrap_or_default()
-                    .to_owned(),
+                theme: if theme.len() <= 4096 { theme } else { "" }.to_owned(),
                 id: crate::icons::theme_name(id).unwrap_or_default().to_owned(),
                 normal: crate::icons::tray_name(name).unwrap_or_default().to_owned(),
                 overlay: overlay.and_then(Icon::decode),
