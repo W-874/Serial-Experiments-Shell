@@ -1,77 +1,114 @@
 # Troubleshooting
 
-[简体中文](troubleshooting.zh-CN.md) · [Installation](README.md) · [Configuration](../configuration/README.md) · [CLI](../integration/cli.md)
+[简体中文](troubleshooting.zh-CN.md) · [Manual](../README.md) · [Getting started](README.md) · [Cookbook](../configuration/cookbook.md) · [CLI](../integration/cli.md)
 
-Run checks as the user who started SES, on the same Wayland display. Substitute the path to the built binary for `ses`. Utilities such as `wayland-info`, `busctl`, `fc-match` and `pactl` are optional diagnostic tools. If a tool is missing, that alone says nothing about the feature.
+[Startup and IPC](#startup-and-ipc) · [Bar and configuration](#bar-and-configuration) · [Text and applications](#text-and-applications) · [Devices](#devices) · [Desktop services](#desktop-services) · [Displays and resume](#displays-and-resume) · [Deployment](#deployment) · [Resource use](#resource-use)
 
-Start with `ses stats`. Compare its `outputs`, `panel` and `services` with the symptom. Services run on demand, so an idle service may have no current reading. Request a specific topic, for example `ses get battery --json`. Look at the returned `status`, even when the command succeeds. A disabled module can also reject the request outright.
+## Start here
 
-**Keep diagnostics private.** Before sharing an error, remove usernames, paths, network and device names, addresses, tokens, window titles, notification text and clipboard data. Use a minimal example with invented values. Avoid posting full logs, environment dumps or screenshots of working sessions.
+Use the same user, Wayland display and SES version as the daemon. Replace `ses` with the full path if necessary. Run checks locally. Missing optional tools such as `wayland-info`, `busctl`, `fc-match`, `pactl` or `pidstat` tell you only about the tools.
 
-## Startup and configuration
+```sh
+command -v ses
+ses --version
+printenv WAYLAND_DISPLAY XDG_RUNTIME_DIR
+ses stats
+```
+
+- Check `outputs`, `panel` and `services.mode` first. `mock` simulates data. `readOnly` observes native services with restrictions. `native` permits real changes subject to system policy.
+- Services run on demand. An idle provider in `ses stats` may have no reading. Ask for one with, for example, `ses get audio --json`. A successful query reports `ready`. Individual fields can still be `null`. On failure check stderr for `disabled`, `read-only`, `unsupported`, `unavailable`, `error` or `timeout`. Avoid replaying a timed-out action until you know its outcome.
+- Opening a panel temporarily takes keyboard focus. Press Esc to return to your terminal. If a check requires a particular module, use an instance where it is enabled.
+- **Before [sharing a report](../security.md)**, redact usernames, paths, addresses, network and device names, tokens, window titles, notification text and clipboard data. Include a minimal configuration with invented values, versions, the exact failing step and the relevant counters. Keep full logs, environment dumps and live desktop screenshots private.
+
+## Startup and IPC
 
 ### Build cannot find a library
 
-Check `rustc --version` and `pkg-config --modversion xkbcommon dbus-1 libpulse`. Upgrade to Rust 1.92 or later and install missing development files for the target architecture, or enter `nix develop`. Retry `cargo build --release --locked`. Audio and D-Bus libraries remain link dependencies with all modules off.
+- **Check** `rustc --version` and `pkg-config --modversion xkbcommon dbus-1 libpulse`.
+- **Cause** The toolchain may be too old or development files may be missing. Audio and D-Bus libraries are link dependencies even with those modules disabled.
+- **Fix** Use Rust 1.92 or newer, a C linker and the [build dependencies](README.md) for the target architecture, or enter `nix develop`.
+- **Verify** Run `cargo build --release --locked` and `target/release/ses --version` from the checkout.
 
-### Wayland connection failed
+### SES exits at startup
 
-Run `printenv WAYLAND_DISPLAY XDG_RUNTIME_DIR` and `wayland-info` in the graphical session. A terminal outside that login or a supervisor with stale variables may point at an inaccessible socket. Start SES from a terminal inside the intended compositor. Avoid guessing the socket name or changing socket permissions. For offline use, try `ses render hub --out hub.png`.
+- **Check** Inspect the first error in the foreground terminal or the user unit journal. Run `ses --help` and `ses check-config`. For an explicit file, check that same path, for example `ses check-config --config examples/standalone.toml`.
+- **Cause** Running `ses` alone prints help and exits. A missing runtime library, invalid configuration, unusable font, busy display lock or missing Wayland protocol can prevent `daemon` from starting.
+- **Fix** Correct the first error. On a free, compatible test display, try `ses daemon --read-only --config examples/standalone.toml` from the checkout. The sample intentionally has no bar.
+- **Verify** The process stays in the foreground and `ses stats` in another terminal lists an output. End only your own trial with `ses quit`.
 
-### The compositor lacks a required protocol
+### Wayland variables are missing or the connection fails
 
 ```sh
+printenv WAYLAND_DISPLAY XDG_RUNTIME_DIR
 wayland-info | grep -E 'wl_compositor|wl_shm|zwlr_layer_shell_v1|wl_output'
 ```
 
-Check for the exact global names. A missing layer-shell interface prevents even a mock daemon from drawing. Select a [compatible session](../integration/compositors.md) or use offline rendering. Changing the desktop adapter cannot supply a missing layer protocol.
+- **Check** Run both commands inside the graphical session. Compare the environment inherited by the launcher or service.
+- **Cause** A remote terminal, console login or stale user manager can point at another display. An X11-only session has no Wayland compositor. Even a mock daemon needs layer-shell.
+- **Fix** Launch from a terminal in the intended [compatible session](../integration/compositors.md). Have its startup mechanism supply the real display and absolute runtime directory. Avoid guessing socket names or changing permissions. For an offline preview use [recipe 17](../configuration/cookbook.md#17-try-ses-without-touching-the-desktop).
+- **Verify** `wayland-info` connects and lists the required globals, and the daemon reports the expected output. Changing `compositor.adapter` cannot supply missing layer-shell support.
 
-### CLI cannot connect, or SES is already running
+### SES reports that a daemon is already running
 
-Compare `printenv WAYLAND_DISPLAY XDG_RUNTIME_DIR` in both terminals. Run `ses stats` before starting a second daemon. If it fails, inspect the first terminal for startup errors. For a managed instance check `systemctl --user status ses.service`. Use one instance per display and the matching CLI version. SES expects a private, user-owned runtime subdirectory (0700). Never delete a live socket or share the directory. If the compositor itself was restarted, start SES in the new session.
+- **Check** Run `ses stats`. If you use systemd, also inspect `systemctl --user status ses.service` and the compositor's startup commands.
+- **Cause** One instance holds the lock for this display. A user service and compositor autostart can both try to start it.
+- **Fix** Use the running instance or choose a separate test display. Keep one startup route for each display. Leave the socket directory intact.
+- **Verify** The intended instance answers `ses stats` and the next normal session start has no duplicate startup error.
 
-### No bar appears
+### CLI cannot connect to IPC
 
-Use `ses stats` to see if there is an output and whether its `bar` has dimensions. The standalone configuration deliberately creates no bar. Try `ses open audio`. For a visible bar, check `bar.enable`, the matching output's `enable`, module switches and region arrays. A named output can override the global settings. A battery may disappear on machines without one.
+- **Check** Compare `printenv WAYLAND_DISPLAY XDG_RUNTIME_DIR`, `command -v ses` and `ses --version` in both terminals. Inspect the daemon's first error if it exited.
+- **Cause** Different display names or runtime directories select different sockets. An unsafe runtime directory, mismatched versions or a stopped daemon can also cause failure.
+- **Fix** Use the matching client from the same login. The [IPC directory](../integration/cli.md) under `$XDG_RUNTIME_DIR` must be private to the current user (0700). Let SES create it. Never remove live sockets. If the compositor restarted, start SES in the new session.
+- **Verify** `ses stats` returns JSON. For the event socket, `ses get audio` should return a reading or a service-specific error such as `disabled`.
+
+## Bar and configuration
+
+### The bar is missing or blank
+
+- **Check** Inspect `outputs[].bar` and `outputs[].name` in `ses stats`. Try `ses open audio` if enabled.
+- **Cause** Standalone panels deliberately omit the bar. A named output may override `bar.enable`. Empty regions, disabled modules or unavailable hardware can leave a bar blank.
+- **Fix** Enable the bar on the intended output. Add `center = ["clock"]` to `[bar]`, enable `modules.clock` and check that output's `center` override. Compare with [clock.toml](../../examples/configs/clock.toml).
+- **Verify** The intended output has a bar with nonzero dimensions and a visible time after reload.
 
 ### A panel will not open
 
-Run `ses --help`, then `ses open hub`. Check for `invalid-panel`, `disabled`, `unavailable`, `no-output` or `output-unavailable`. Use the exact panel name and try without `--output`. An empty hub needs a calendar, media or notifications section. Tray and clipboard need native writable mode. A disabled bar alone does not disable its panels. Repeating `toggle` will close the same panel.
+- **Check** Compare the name with `ses --help`, then try `ses open hub` without `--output`. Read the exact error.
+- **Cause** `invalid-panel` means an unknown name. `disabled` points to a module switch. `no-output` and `output-unavailable` concern display selection. `unavailable` can indicate an empty hub, absent battery, empty tray or restricted mode.
+- **Fix** Use an enabled panel. The [hub](../modules/panels.md) needs the clock and at least one of calendar, media or available notifications. Tray and clipboard require native writable mode. Use `open` for a repeatable request. Repeating `toggle` can close it.
+- **Verify** Check the response and the displayed panel. The alias `hub` returns `"panel":"clock"`. Successful opening can still show an unavailable device.
 
-### Changes do not take effect
+### Editing the configuration has no effect
 
-Run `ses check-config` for XDG lookup or `ses check-config --config examples/daily.toml` with your actual path. Fix the reported line and field, then use `ses reload` and check `reloads` and `rejected` in `ses stats`. SES reloads the startup path. A newly created, higher-priority file elsewhere needs a restart. Check `systemctl --user cat ses.service` for an explicit path. Edit managed files at their source. A CLI `--read-only` setting persists until exit.
+- **Check** Compare the file printed by `ses check-config` with the daemon's startup arguments. With systemd inspect `systemctl --user cat ses.service`. Check output-specific overrides and `services.mode`.
+- **Cause** An explicit `--config` wins. Otherwise the first user or system XDG match wins. With no match, built-in defaults can pass validation at a path with no file. Reload stays on the original path. The startup flag `--read-only` persists.
+- **Fix** Edit the selected file or its generating Nix settings. Restart just SES through its original startup method to change path, environment or flags. Check [configuration precedence](../configuration/README.md).
+- **Verify** Change a visible setting in a trial, for example the bar height from 26 to 30, and check `outputs[].bar.height` on an output without an override.
 
-### Multiple monitors, wrong focus or blurry output
+### Hot reload fails or an old image remains
 
-```sh
-ses stats
-wayland-info | grep -E 'wl_output|xdg_output|fractional_scale|viewporter|ext_workspace|foreign_toplevel'
-```
+- **Check** Check the active file with `ses check-config --config examples/daily.toml`, substituting its actual path. Compare `reloads`, `rejected` and `reloading` in `ses stats` before and after `ses reload`.
+- **Cause** A missing file, duplicate TOML table, unknown key, invalid layout, poor contrast or unreadable asset can reject the update. The previous configuration remains active. Editing an image alone may leave the watched TOML unchanged.
+- **Fix** Correct the reported line or restore the last good file. Use a real file for reload even if startup used defaults. Check readable font paths separately. Request an explicit reload after replacing a wallpaper in place.
+- **Verify** `reloads` advances without a new rejection. Check the visible change too. Wallpaper decoding may finish later. A theme-only change can leave the panel open, while other changes may close it.
 
-Match the exact output name and case from `outputs` when testing `ses open audio --output DP-1`. Check `panelOutput`, `compositor` and layer `scale120` (150 means 1.25×). Without confirmed focus, panels can land on the first known output. Fractional scaling depends on compositor support. Restore layout and scale in the compositor. Missing workspace or title protocols can leave just those entries empty. On niri, check that `printenv NIRI_SOCKET` matches the current session.
+## Text and applications
 
-### Wallpaper is stale or the screen shows only a color
+### A font is missing or the renderer fails
 
-Run `ses check-config --config examples/daily.toml` with your path and then `ses reload`. Inspect `wallpaper` in `ses stats` after decoding finishes. Check `modules.wallpaper`, the output override and the image mode. `solid` ignores images. Use a local PNG or JPEG relative to the configuration file or by absolute path. Stop assigning another wallpaper provider to the same output. A failed decode can leave the previous image visible.
+- **Check** Run `fc-match 'JetBrains Mono'` and check the actual family. Inspect `theme.font` and any absolute font paths in use.
+- **Cause** Fontconfig may substitute a different family. A missing text face or invalid explicit file path can stop renderer creation. `check-config` does not load fonts.
+- **Fix** Select an installed family or a readable absolute font file. For managed services make sure the same fonts and Fontconfig tools are available. Restart SES when replacing a font at the same path.
+- **Verify** In a fresh directory run `ses render hub --out hub.png` for the defaults, then repeat with `--config` and your selected file using a different output name. Check the actual text in both images.
 
-## Fonts, input and applications
+### Chinese labels appear as boxes or broken characters
 
-### Missing font or unreadable characters
+- **Check** Compare `fc-match 'Noto Sans CJK SC'` and `fc-match 'Source Han Sans SC'` with `theme.cjkFont`. Check whether the built-in Chinese labels and text from one particular application are both affected.
+- **Cause** A Latin font may lack Chinese glyphs. A fallback returned by Fontconfig may have the wrong family. Garbled text from a single source may already be incorrectly encoded.
+- **Fix** Install a CJK face, set its exact family or an absolute path and use UTF-8 for configuration and desktop entries. See [zh-CN.toml](../../examples/configs/zh-CN.toml). SES also tries Source Han Sans SC after a family lookup fails.
+- **Verify** Read the calendar and device labels in a hub preview. If built-in labels are correct, inspect the affected application's source text. Emoji coverage varies by font.
 
-```sh
-fc-match 'JetBrains Mono'
-fc-match 'Noto Sans CJK SC'
-fc-match 'Source Han Sans SC'
-```
-
-Check which families actually matched. Install a text face with the required coverage and set `theme.font` and `theme.cjkFont` accordingly. A valid absolute font path bypasses Fontconfig. A bad explicit path can block startup. Restart after replacing a font file at the same path. Config validation alone does not load fonts. Coverage of every emoji is not guaranteed.
-
-### Icons are missing
-
-Compare `fc-match 'JetBrainsMono Nerd Font'` with `theme.iconFont` and run `ses render hub --no-icons --out labels.png` for the label fallback. Use an exact Nerd Font family name or a readable font file and remove `--no-icons` from startup. Application and tray icons also depend on desktop entries, local icon themes or app-provided bitmaps. Remote images and unsupported SVG resources are skipped.
-
-### Chinese input does not work
+### The input method does not work
 
 ```sh
 wayland-info | grep zwp_text_input_manager_v3
@@ -79,56 +116,142 @@ fcitx5-remote
 ses open launcher
 ```
 
-Use the second check for Fcitx5. Check keyboard focus, the Wayland input method frontend and your Rime scheme. Use a native launcher with `modules.launcher = true`, including in read-only mode. The mock launcher is a placeholder. Candidate selection commits the search text. SES does not enable this protocol on credentials pages, or supply clipboard search context. Without text-input-v3, ordinary keyboard input remains available.
+- **Check** The second command applies to Fcitx5. Check keyboard focus and the selected input scheme.
+- **Cause** Missing text-input-v3, a disabled Wayland frontend or the mock launcher prevents real composition. SES restricts IME use to search fields. Credential pages are excluded and clipboard search withholds surrounding text.
+- **Fix** Use native SES with `modules.launcher = true`, including read-only mode. Start the input method in the same session and select a Rime scheme if using Rime. Ordinary keyboard entry remains available without the protocol.
+- **Verify** Type a harmless Chinese query. Select a candidate and check that committed text updates the query. Preedit alone leaves the results unchanged.
+
+### Icons are missing or replaced by short labels
+
+- **Check** Compare `fc-match 'JetBrainsMono Nerd Font'` with `theme.iconFont`. Check startup for `--no-icons`. In a fresh directory run `ses render hub --no-icons --out labels.png` for comparison.
+- **Cause** The chosen icon family or glyph may be missing. Application and tray icons also depend on desktop entries, local themes or application-provided bitmaps. Unsupported SVG resources and remote images are skipped.
+- **Fix** Select the exact installed Nerd Font family or a readable font file. Restart without `--no-icons` if needed. For an individual application check its local icon and theme.
+- **Verify** Compare with a normal hub render. Check the affected launcher or tray item separately.
 
 ### An application is missing or fails to launch
 
-Run `ses open launcher`, `ses stats` and `printenv XDG_DATA_HOME XDG_DATA_DIRS XDG_CURRENT_DESKTOP`. Check the desktop entry's visibility, ownership, executable and working directory. For terminal entries verify `command -v foot` or configure a working terminal prefix. Read-only mode permits search but rejects launch. A failed D-Bus activation is not retried via Exec.
+- **Check** Run `ses open launcher` and inspect `launcher` in `ses stats` while open. Check `printenv XDG_DATA_HOME XDG_DATA_DIRS XDG_CURRENT_DESKTOP`, desktop entry visibility, ownership, executable and working directory.
+- **Cause** Read-only mode allows search but blocks launch. A terminal entry may lack a working terminal. Failed D-Bus activation has no automatic Exec retry. A managed direct launch can fail if the transient service runner is unavailable.
+- **Fix** Check `command -v foot` or configure `launcher.terminal` for an installed terminal. For [systemd-managed launches](../modules/launcher.md) check `systemd-run --version`, `systemd-run --help` and the unit's trusted absolute `SES_SYSTEMD_RUN` path. Use systemd 254 or newer with `--expand-environment=no`, transient user services and `ExitType=cgroup`. See [application lifetime](../integration/nix.md).
+- **Verify** Search for a trusted entry. In a writable test session, launch a harmless application once. Check the result before retrying. A separate process group under a different supervisor may still end when its whole cgroup stops.
 
-Managed direct launches require systemd 254 or newer. Inspect `systemd-run --version`, `command -v systemd-run`, `systemd-run --help` and `systemctl --user status ses.service`. Ensure the unit points at a trusted absolute runner path and that the runner and manager support transient user services, `--expand-environment=no` and `ExitType=cgroup`. A failed managed launch is not replayed inside the SES service. Without a systemd user service SES can spawn directly in a separate process group. An external supervisor that kills a whole cgroup can still terminate those children.
+## Devices
 
-## Devices and desktop services
+### Volume is wrong or the slider is unavailable
 
-### Wi-Fi is unavailable
+- **Check** Compare `ses get audio`, `pactl info` and `pactl list short sinks`. Look at `outputs`, `volume`, `muted` and `mode`.
+- **Cause** A missing Pulse server, missing default sink, mute state, per-application volume or `services.volumeLimit` can explain the symptom. Read-only mode blocks changes.
+- **Fix** Use the session's PulseAudio server or PipeWire Pulse compatibility service. Inspect the selected output and streams with `ses open audio`. Correct the default route in the normal audio settings if needed. Keep a comfortable volume limit.
+- **Verify** Compare `ses get audio` with `pactl get-sink-volume @DEFAULT_SINK@` and `pactl get-sink-mute @DEFAULT_SINK@`. SES reports the loudest channel. [Individual streams](../modules/audio.md) can have different levels.
 
-Check `ses get network` and `busctl --system list | grep org.freedesktop.NetworkManager`. Verify the adapter, radio state, NetworkManager and authentication agent. Check `modules.network` and read-only mode. Keep a working connection during diagnosis. For enterprise setup, hidden networks or VPN editing, use the system network tools. Newly created temporary connections do not persist after disconnect.
+### The microphone is missing or its mute state seems wrong
 
-### Bluetooth shows only a link, or no devices
+- **Check** Run `ses get microphone`, `pactl list short sources` and `pactl get-source-mute @DEFAULT_SOURCE@`. Look at `inputs`, `micOn` and `micVolume`.
+- **Cause** `modules.microphone` has its own switch. Playback monitors are excluded. A missing default input can yield null readings. A hardware switch or an application's own mute can differ from the server state.
+- **Fix** Inspect the input with `ses open microphone` and check it against system audio settings. You can do this without unmuting or recording.
+- **Verify** With a real default input, `micOn` should be false when the server reports muted. This flag alone cannot establish whether an application is recording.
 
-Use `ses get bluetooth` and `busctl --system list | grep org.bluez`. Check BlueZ, adapter power, permissions and the pairing agent. SES uses one adapter. A paired device with a radio link may still be resolving services. Allow discovery to finish, then inspect the device again before retrying connection. For a headset also check the selected audio output. Avoid removing a working pairing as a diagnostic step.
+### Media controls or cover art are missing
 
-### Volume, microphone or media controls fail
+- **Check** Run `ses get media` and `busctl --user --acquired list | grep -F org.mpris.MediaPlayer2`.
+- **Cause** The player may lack MPRIS support, track metadata or a specific control. SES skips remote cover URLs.
+- **Fix** Enable `modules.media` and use a player exposing MPRIS on the same session bus. For optional fallback artwork use a valid local PNG in `theme.mediaCover`.
+- **Verify** Run `ses open media`. Compare the player and available controls with `count`, `hasTrack` and `canSeek` in the query result.
 
-Try `ses get audio`, `ses get microphone` and `pactl info`. Ensure the user session has PulseAudio or PipeWire's Pulse compatibility service, then inspect the default device in `ses open audio`. Check the configured volume limit and read-only mode. For playback check `ses get media`. Only MPRIS actions exposed by the selected player are available. A missing remote cover is expected.
+### NetworkManager or Wi-Fi is unavailable
 
-### Brightness, battery or power profiles are missing
+- **Check** Run `ses get network` and `busctl --system --acquired list | grep -F org.freedesktop.NetworkManager`. Inspect `available`, `powered`, `wired` and `connected`.
+- **Cause** NetworkManager may be absent, the Wi-Fi adapter unavailable or the radio off. A wired connection can work without a Wi-Fi connection. An authentication agent or policy can block changes.
+- **Fix** Keep your working connection. Check `modules.network`, the system's network manager, adapter and trusted authentication agent. Use the system's tools for enterprise setup, hidden networks or VPN editing. Newly created temporary connections are discarded after disconnect.
+- **Verify** Compare `ses get network` with the current network settings without disconnecting or requesting a new connection.
 
-Run `ls /sys/class/backlight`, `ses get brightness`, `ses get battery` and `ses get power-profiles`. Check for an internal backlight, logind permission, UPower and a power profiles service. Enable `modules.power-profiles` explicitly. External monitor DDC controls are outside SES.
+### Bluetooth is unavailable or a headset shows only a link
 
-### No notifications or duplicate alerts
+- **Check** Run `ses get bluetooth` and `busctl --system --acquired list | grep -F org.bluez`. Check `powered`, `count`, `paired` and `connected`.
+- **Cause** BlueZ, adapter power, permissions or a pairing agent may be missing. SES uses one adapter. A connected radio link can precede service discovery and audio profile readiness.
+- **Fix** Check `modules.bluetooth`, the selected adapter in system settings and [agent policy](../modules/radios.md). Let discovery settle. Keep existing pairings intact.
+- **Verify** Inspect an already connected device in `ses open bluetooth`. For a headset, check the output list in `ses open audio` as well.
 
-Check `ses get notifications` and `busctl --user list | grep org.freedesktop.Notifications`. Inspect the active owner, `modules.notifications`, `notifications.popups` and quiet mode. SES waits if another server owns the name. Keep one owner. Only the same sender connection can replace an active notification. Identical text alone does not request replacement. External history cannot be imported.
+### Battery data or power profiles are missing
 
-### Empty or duplicate tray
+- **Check** Run `ses get battery`, `ses get power-profiles` and `busctl --system --acquired list | grep -E 'UPower|PowerProfiles'`.
+- **Cause** SES uses UPower for system batteries. No battery can yield `unsupported` and hide the entry. Health or time estimates can be absent even with a valid percentage. Profiles require a separate provider.
+- **Fix** Check `modules.battery` and UPower. Enable `modules.power-profiles` only if wanted and backed by a [compatible service](../modules/power.md). On a desktop without a battery, omit the battery entry.
+- **Verify** Compare charge and AC state with the system's battery indicator. Check `active` and `count` for profiles without switching modes.
 
-Check `ses get tray` and `busctl --user list | grep StatusNotifierWatcher`. Enable the module, include `"tray"` in the bar and use native writable mode. Compare `trayVisible` with the item count and open the overflow arrow. SES can use an existing watcher. Keep only one visible host per intended location. Passive items are hidden and XEmbed requires a bridge.
+### Brightness is visible but cannot be changed
 
-### Clipboard history is empty
+- **Check** Run `ls /sys/class/backlight`, `ses get brightness` and `loginctl show-session auto -p Active`. Inspect `writable`, `current` and `maximum`.
+- **Cause** SES reads Linux backlight devices and asks logind to write. Read-only mode, missing hardware or session policy can prevent changes. External DDC/CI monitors need a different tool.
+- **Fix** Check `modules.brightness`, logind and session ownership. Keep device permissions intact. Use your existing monitor tool for external screens.
+- **Verify** Compare the reported percentage with the internal display's normal indicator. In a writable session `writable` indicates a write path is available. The system still authorizes each request. SES has a 5% lower limit for adjustments.
+
+## Desktop services
+
+### Tray icons disappear or appear twice
+
+- **Check** Run `ses get tray` and `busctl --user --acquired list | grep StatusNotifierWatcher`. Compare `count` with `outputs[].trayVisible` in `ses stats`.
+- **Cause** The tray needs native writable mode. Narrow bars and `tray.maxItems` fold items into overflow. Passive items are hidden. Two visible hosts can duplicate icons. Legacy XEmbed items need a bridge.
+- **Fix** Enable `modules.tray` and include `"tray"` in `bar.right` for the intended output. Keep one visible host at that location. SES can use an [existing watcher](../modules/tray.md).
+- **Verify** With a known active StatusNotifierItem, check the bar and expand the overflow arrow. A running watcher can legitimately have zero items.
+
+### Notifications are missing, duplicated or claimed by another shell
+
+- **Check** Run `ses get notifications` and `busctl --user --acquired list | grep -F org.freedesktop.Notifications`. Inspect the actual owner, `quiet` and `notifications.popups`.
+- **Cause** SES waits while another server owns the name. It may acquire it after release. Quiet mode hides popups. Repeated text alone does not replace an active notification. Replacement requires the same sender connection and a replacement ID.
+- **Fix** Choose one server. Keep `modules.notifications = false` if another shell owns notifications. To hand over, use [the notification recipe](../configuration/cookbook.md#14-let-ses-manage-notifications) in native writable mode. External history stays with its server.
+- **Verify** Check the chosen owner again. If using SES, compare the next ordinary alert with `ses open notifications` and the history count.
+
+### Clipboard history is empty or stops updating
 
 ```sh
 ses stats
-wayland-info | grep data_control_manager
+wayland-info | grep -E 'ext_data_control_manager_v1|zwlr_data_control_manager_v1'
 ```
 
-Check the `clipboard` object's status, listening and privacy flags. Capture requires opt-in, a named Wayland display and either ext or wlr data control. It skips the current selection when starting or resuming. After opting in, test only with a fresh, harmless phrase. Sensitive hints, short numeric codes, unsupported formats and oversized entries can be filtered. Restarting or losing the capture connection clears memory. No protocol means no capture.
+- **Check** Inspect `clipboard.status`, `listening`, `privacy` and `count`. Avoid dumping the clipboard.
+- **Cause** Capture needs `modules.clipboard`, native writable mode, a named Wayland display and a data-control protocol. Privacy mode pauses it. The initial selection is skipped. Sensitive markers, short codes, oversized or unsupported items may be filtered. Disconnect or restart clears history.
+- **Fix** Keep [privacy mode](../modules/clipboard.md) on unless you intend to collect future copies. Only in a disposable session, opt in and use F2 in the clipboard panel to resume a paused listener. SES tracks the first seat's regular clipboard.
+- **Verify** In that test session copy a new, harmless phrase and check the count. Avoid overwriting a working clipboard. Entering privacy mode clears the history and stops listening.
 
-### Lock screen unavailable
+### A lock request appears ineffective
 
-Check `ses get session` and `loginctl show-session self -p Active -p LockedHint` in the graphical login. Verify logind, `modules.lock`, session ownership and a trusted external locker listening for lock requests. A hint or successful request cannot establish that the screen is secure. Keep the previous locker until unlocking and resume have been verified in a recoverable session.
+- **Check** Run `ses get session` with the power module enabled and `loginctl show-session auto -p Active -p LockedHint`. Check the external locker and `modules.lock`.
+- **Cause** SES requests a lock through logind. A trusted locker must actually secure the display. Inactive sessions, read-only mode and missing listeners can prevent operation.
+- **Fix** Keep the known working locker and its existing bindings. Check session ownership and the locker's integration with logind. Avoid issuing a lock or sleep request as a diagnostic shortcut.
+- **Verify** Confirm the locker is running in the intended session. A hint or accepted request cannot prove protection. Verify [locking](../modules/session.md), unlocking and resume separately in a recoverable test environment before relying on the setup.
 
-## Themes and deployment
+## Displays and resume
 
-### Theme export failed
+### Wallpaper is missing, stale or only a solid color
+
+- **Check** Validate the active config and inspect `wallpaper.loading`, `wallpaper.error` and `outputs[].wallpaper` in `ses stats`. Check `modules.wallpaper`, `wallpaper.enable` and per-output overrides.
+- **Cause** `solid` ignores images. Other modes need a readable local PNG or JPEG. Missing files reject the config. A later decode failure can leave an earlier image or the base color visible. Competing background layers can obscure one another.
+- **Fix** Use a supported mode such as `fit` and a path relative to the TOML file or an absolute path. Check [image size limits](../configuration/README.md). Assign one provider per output. Run `ses reload` after changing an image in place.
+- **Verify** Wait until `loading` is false. Check `error` is false and the intended screen shows the correct picture.
+
+### Panels land on the wrong monitor or the image is blurry
+
+```sh
+ses stats
+wayland-info | grep -E 'wl_output|xdg_output|fractional_scale|viewporter|ext_workspace|foreign_toplevel'
+```
+
+- **Check** Compare `outputs[].name`, `panelOutput`, `compositor` and each layer's `scale120`. A value of 150 means 1.25×. On niri, check that `printenv NIRI_SOCKET` belongs to this session.
+- **Cause** Output names are case-sensitive. Without confirmed focus a panel can land on the first known output. Fractional scaling needs compositor support. Workspace and title protocols can be missing independently.
+- **Fix** Use exact output names in [display overrides](../../examples/configs/displays.toml) and explicitly target the panel if needed. Adjust layout and scale in the compositor.
+- **Verify** Substitute a real name in `ses open audio --output DP-1`. Check the selected screen visually and compare `panelOutput` and the panel scale while open.
+
+### Readings or displays are stale after resume
+
+- **Check** After an affected wake, inspect `ses stats`, `ses get session` if enabled, and the affected topic, for example `ses get audio`. Check `loginctl show-session auto -p Active -p LockedHint` and compare outputs with the compositor.
+- **Cause** Devices, bus owners or display connections can change across sleep. Native services watch logind wake events and use a Linux clock fallback when needed. A lost Wayland connection can end the daemon.
+- **Fix** Allow providers to reconnect, then reopen the affected panel. If the daemon exited, start just SES through its normal route in the current session. Keep the existing locker. Avoid forcing another suspend or replaying previous actions.
+- **Verify** Compare fresh readings with system tools. Check output names, focus and service status again. Record persistent differences and the affected service. Physical suspend and resume behavior still needs hardware-specific verification.
+
+## Deployment
+
+### Theme export fails or uses unexpected colors
 
 ```sh
 ses theme list
@@ -136,19 +259,62 @@ ses theme check --config examples/daily.toml
 ses theme export --preset ses --format css
 ```
 
-Substitute your file for the example. Check preset spelling, contrast, `#RRGGBB` colors and [template keys](../integration/themes.md). Supply only one of `--preset` and `--config`, and one of `--format` and `--template`. Output goes to stdout. Validate before redirecting over a working file.
+- **Check** Substitute your actual path for the example. Inspect `ses theme show --config examples/daily.toml` with that path.
+- **Cause** Export defaults to the built-in preset unless given an explicit source. Direct `theme` colors override palette entries. Invalid contrast, malformed colors or unknown template keys can fail validation.
+- **Fix** Use `#RRGGBB` and [supported template keys](../integration/themes.md). Choose one of `--preset` and `--config`, and one of `--format` and `--template`.
+- **Verify** Inspect stdout and validate a temporary export with the receiving application before replacing any working file.
 
-### User service fails or is skipped
+### The systemd user service fails or is skipped
 
 ```sh
 systemctl --user status ses.service
+systemctl --user cat ses.service
 systemctl --user is-active graphical-session.target
 systemctl --user show-environment | grep -E '^(WAYLAND_DISPLAY|NIRI_SOCKET)='
 journalctl --user -u ses.service -b -n 30
 ```
 
-Check the selected session target, paths to SES and fonts, and whether the manager received the display environment before startup. Remove duplicate startup entries. The NixOS service defers when a user configuration exists. Use the Home Manager unit or manual startup in that case. If your compositor does not start a session target, use its startup command.
+- **Check** Substitute the configured target if different. Compare the unit's executable, config and display with the working terminal.
+- **Cause** The target may be inactive or the manager may lack `WAYLAND_DISPLAY` at startup. The supplied NixOS unit defers when a user configuration exists. Duplicate startup paths can also conflict.
+- **Fix** Use one startup mechanism. Ensure the session supplies the required variables before the target starts. Use the Home Manager unit or manual startup with a user config. For a compositor without a session target, use its startup command.
+- **Verify** Check `systemctl --user is-active ses.service` for a managed instance and run `ses stats` on the intended display.
 
-### Nix evaluation or module checks fail
+### Nix evaluation or builds fail
 
-In the checkout, run `nix flake show .`, `nix build .#default` and `nix flake check --show-trace` separately. Check flake support, access to locked inputs, target system and [module imports](../integration/nix.md). Verify settings against the TOML parser and check that asset files are part of the flake source. A working package build does not validate a separate host configuration. Validate that configuration with its own build before activation.
+```sh
+nix flake show --no-write-lock-file --show-trace .
+nix build --no-link --no-write-lock-file .#default
+nix flake check --no-write-lock-file --show-trace
+```
+
+- **Check** Run these separately in the SES checkout to distinguish evaluation, package build and checks. Inspect the first failure and the log of the failed derivation. These commands can fetch locked inputs and build packages without activating them.
+- **Cause** Missing flake support, inaccessible inputs, unsupported architecture, a misplaced module import, invalid TOML settings or an asset omitted from the flake source can fail different stages.
+- **Fix** Check [module imports and platform support](../integration/nix.md). Correct the source settings or input pin and include required public assets in the source. Keep private files out of the store.
+- **Verify** Repeat the failing stage. Separately build your own Home Manager activation package or NixOS toplevel before deployment. A successful SES package build covers only that package.
+
+## Resource use
+
+### Memory seems high or grows after opening panels
+
+```sh
+ps -u "$(id -u)" -o pid,etime,rss,comm | awk 'NR == 1 || $NF == "ses"'
+```
+
+- **Check** Pick the long-running daemon for this display. For a managed instance check `systemctl --user show ses.service -p MainPID`. Enter its numeric PID at the `read` line below. Use Linux's per-process rollup where permitted.
+
+```sh
+read -r pid
+grep -E '^(Rss|Pss|Private_Clean|Private_Dirty):' "/proc/$pid/smaps_rollup"
+ses stats
+```
+
+- **Cause** RSS counts shared mappings in full. PSS apportions them. Fonts, image buffers, output scale, history, artwork and warmed caches cost memory. `cacheBytes` covers only part of the process.
+- **Fix** Warm up the daemon, close the panels and compare idle samples under the same conditions. Inspect per-output `shmBytes`, `surfaces`, `slots`, `cacheBytes` and active readers. Compare a [low-memory setup](../../examples/configs/low-memory.toml) in a separate trial. Disabling clipboard or notification history can discard entries. Test changes in a separate session.
+- **Verify** Repeat the same panel cycle several times and sample at matching idle points. Report the trend if PSS, surface or descriptor counts keep rising. Include scale, output count and enabled features. See [measurements and limitations](../performance/README.md).
+
+### CPU stays high while idle
+
+- **Check** Use the daemon PID selected above. With `pidstat` installed, run `pidstat -p "$pid" 1 10` for ten one-second samples. Compare two `ses stats` snapshots over a quiet interval. Each probe can itself wake SES.
+- **Cause** Pointer movement, playing media, recurring service reconnections, a rapidly rewritten config or frequent IPC polling can keep work active. A lifetime CPU average hides short bursts.
+- **Fix** Close the test panel, move the pointer off SES and end any test readers. Check changes in `frames`, `wakeups`, `pointerMotions`, `reloads`, `rejected`, `services.reconnects` and `timers`. For supported topics, replace tight polling with a subscription such as `ses subscribe audio --json`. Isolate one feature at a time in a trial.
+- **Verify** Repeat the same timed sample. Record whether the increase follows interaction, provider retries or idle operation. Compare with a clock-only trial on the same hardware before filing a report.

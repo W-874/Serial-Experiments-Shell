@@ -1,62 +1,96 @@
-# Moving one feature at a time
+# Migrate from Waybar, DMS or separate desktop tools
 
-[简体中文](migration.zh-CN.md) · [Installation](README.md) · [Troubleshooting](troubleshooting.md)
+[简体中文](migration.zh-CN.md) · [Manual](../README.md) · [Installation](README.md) · [First session](tutorial.md) · [Troubleshooting](troubleshooting.md)
 
-Keep a copy of your working configuration, the original login option and a terminal shortcut you can use without any shell UI. Record which compositor command or user unit starts each component. Change just one provider at a time in a separate test login. Use a separate user when the test needs its own session bus or systemd user manager. A second Wayland display under the same account can still share both.
+You can keep the existing desktop and use just one SES panel. Move a role only when you know how to start the previous provider again. In particular, **keep a working terminal shortcut, locker, authentication agents and fallback login** throughout the trial.
 
-## Start with panels
+## Before changing startup
 
-Keep your current bar, launcher, locker and services running. In one terminal run `ses daemon --read-only --config examples/standalone.toml`. In another run `ses toggle audio` or `ses toggle hub`. This example disables the bar, launcher and notifications. A media-only alternative is `ses daemon --read-only --config examples/media.toml` followed by `ses open media`. Quit the trial with `ses quit` before changing examples.
+1. Back up the compositor configuration, startup commands, key bindings and any user units or declarative configuration you plan to change. Record which program starts each component and whether it restarts automatically. Keep [private settings](../security.md) out of public reports.
+2. Identify the notification server, tray watcher and visible tray host, wallpaper per output, clipboard listeners, OSD and programs behind hardware keys. A nested Wayland display under the same account may share the session bus, systemd user manager and launcher history. For independent service ownership, use a separate test account and login.
+3. Check `ses stats` from the intended display. A successful response means there is already an instance there. Leave it running and choose a different display for the trial. For the terminal setup and expected first-run IPC error, see [your first session](tutorial.md).
 
-For a bar with the original tools still in charge, save this as `trial.toml` and run `ses check-config --config trial.toml`. Try `ses daemon --config trial.toml` in the test login without starting the original bar. Two bars can reserve screen space at once.
+On systems with `busctl`, these optional checks show registered session bus names and owners. A line with no running process can represent an activatable service. Check the original startup configuration too. No matching lines do not rule out future activation.
+
+```sh
+busctl --user list | grep -E 'org.freedesktop.Notifications|StatusNotifierWatcher|StatusNotifierHost'
+```
+
+## Start with panels or a bar
+
+Run one of the following daemon commands in the foreground from the [source tree](README.md). Use a second terminal on the same display for the checks. Press Esc after opening a panel to return to the terminal. End **only the trial you started** with `ses quit` before switching.
+
+| Goal | Start | Verify |
+| --- | --- | --- |
+| Keep the existing shell | `ses daemon --read-only --config examples/standalone.toml` | No new bar. Try `ses toggle audio` and `ses toggle hub`. |
+| Keep the existing player and open an SES media panel | `ses daemon --read-only --config examples/media.toml` | `ses open media` shows available MPRIS information. An empty state is possible. |
+| Try a bar in a test login | `ses daemon --read-only --config examples/configs/coexist.toml` | A clock with workspace and device entries where supported. Two bars can both reserve screen space. |
+
+The [coexistence example](../../examples/configs/coexist.toml) leaves the launcher, notifications, tray, clipboard, wallpaper, OSD, power menu and lock off. The CLI flag supplies read-only mode. Removing the flag on restart enables native device controls unless `services.readOnly` is true. Read-only mode alone does not suppress a configured bar, wallpaper or OSD.
+
+## Rebuild a Waybar layout
+
+Use [TOML](../configuration/README.md) to describe the layout. SES has no importer for Waybar JSONC or CSS and no generic script widget. Keep specialized scripts and menus available independently.
+
+| Existing role | SES equivalent | Check before switching |
+| --- | --- | --- |
+| Workspaces and focused window | `workspaces` and `window-title` in `bar.left` | Check the [compositor adapter](../integration/compositors.md) for both capabilities. Either can be absent. |
+| Clock and calendar | `bar.center = ["clock"]` and `ses toggle hub` | The clock opens enabled calendar, media and notification sections. |
+| Audio, backlight, Wi-Fi and battery | `audio`, `brightness`, `network`, `battery` in `bar.right` | Compare readings with `ses get audio` or another [observation topic](../integration/cli.md). Keep an external monitor brightness tool. |
+| Tray | `modules.tray = true` and `"tray"` in `bar.right` | Requires writable native mode. See the watcher and host distinction below. |
+| Click actions and custom menus | Bind a compositor key to `ses toggle control-center` or an individual panel | Keep arbitrary commands in the compositor or standalone tools. |
+
+Removing an entry from a bar can move it into the control center. Disable the module itself to remove its panel. Check every output in `ses stats` before changing the old bar's startup. Per-output overrides can change the layout on one display.
+
+## Move individual DMS or desktop functions
+
+Keep the compositor's window rules, monitor configuration, input settings and global keys. Check which programs supply idle handling, login, locking, credentials, authorization prompts and the input method. If any are tied to the shell you are replacing, arrange and test independent equivalents first. A logind lock request alone cannot secure the display. See [session management](../modules/session.md).
+
+**Launcher.** To search real desktop entries without launching them, save this separate profile as `launcher-trial.toml` in a new location. It disables launch history and leaves background roles off.
 
 ```toml
 [bar]
-left = ["workspaces", "window-title"]
-center = ["clock"]
-right = ["audio", "battery", "control-center"]
+enable = false
 
 [modules]
-notifications = false
-launcher = false
-tray = false
-clipboard = false
-wallpaper = false
-osd = false
-power = false
-lock = false
+launcher = true
+
+[launcher]
+history = false
 
 [services]
 readOnly = true
 ```
 
-## Starting from Waybar
+In the directory containing that file, start the trial after the previous instance exits.
 
-Recreate the layout in TOML. SES does not import JSONC, CSS or custom script modules. Leave scripts, watchers and specialized widgets in separate tools if you depend on them.
+```sh
+ses check-config --config launcher-trial.toml &&
+  ses daemon --read-only --config launcher-trial.toml
+```
 
-| Existing role | SES equivalent | Check before switching |
+In another terminal, run `ses toggle launcher`. Search by name and test input method composition. Use Tab to inspect Desktop Actions and Esc to back out. Use `ses quit` to end the trial. For actual launches, first review trusted desktop entries and [terminal settings](../modules/launcher.md), set `services.readOnly` to false in a copy and restart without `--read-only`. Try a spare key before moving the original binding.
+
+**Hardware keys.** Choose one command per press. Either retain existing volume and brightness commands and use `modules.osd` for feedback on observed changes, or switch to bindings such as `ses key volume-up` and `ses key brightness-up`. Keep only one OSD. Use `ses key play-pause` if you want SES to select an MPRIS player. See [compositor bindings](../integration/compositors.md) for complete examples.
+
+**Connectivity and session actions.** Keep a working connection and external agents. [daily.toml](../../examples/daily.toml) allows external agents, relies on an external Wi-Fi agent and enables temporary SES authorization for explicit Bluetooth operations. Leave VPN editing, night color, idle inhibition, display layout and keyboard settings to independent tools. Test the trusted locker and unlock path in a recoverable session before relying on them.
+
+## Hand over background roles one at a time
+
+Use a private copy of a working profile. Save the previous version before each change. For a candidate named `trial.toml`, run `ses check-config --config trial.toml`. Once it passes, replace the startup file and use `ses reload`. Restart when changing paths or removing the CLI restriction. Notification, tray and clipboard checks below require native writable mode.
+
+| Role | How to avoid a conflict | Verify the handover |
 | --- | --- | --- |
-| Workspace list and focused window | `bar.left` with `workspaces`, `window-title` | The [adapter](../integration/compositors.md) must receive the corresponding data. Some compositors expose only one of the two. |
-| Clock and calendar | `bar.center = ["clock"]` and `ses toggle hub` | The clock opens available calendar, media and notification sections. |
-| Audio, backlight, Wi-Fi and battery | `audio`, `brightness`, `network`, `battery` in `bar.right` | Check readings with `ses get audio`, for example. Keep external monitor brightness tools. |
-| Tray | `modules.tray = true` and `"tray"` in `bar.right` | Requires native, writable mode. An existing watcher can stay. Two hosts can show duplicate icons. |
-| Click actions and custom menus | Compositor bindings to `ses toggle control-center` or a specific panel | Keep arbitrary commands in compositor bindings or standalone programs. |
+| [Notifications](../modules/notifications.md) | Keep `modules.notifications = false` while the old server is in charge. When enabled, SES waits for the session bus name `org.freedesktop.Notifications` to become free. It can take over later if that owner exits. Check automatic reactivation. | `ses get notifications` should reach `ready` after handover. Use `ses open notifications` for new history. Old history is not imported. |
+| [Tray](../modules/tray.md) | A watcher tracks items. A host displays them. SES can share an existing watcher and can supply one when neither supported watcher name is owned. Two visible hosts may duplicate icons. | Check `ses get tray` and `outputs[].trayVisible` in `ses stats`. A ready watcher can have zero items. Legacy XEmbed needs a separate bridge. |
+| [Wallpaper and OSD](../modules/display.md) | Keep `modules.wallpaper` and `modules.osd` off until their previous providers are out of the test layout. Multiple surfaces can overlap. Choose one wallpaper per output. | Check `outputs[].wallpaper` and `outputs[].osd` in `ses stats`. OSD rectangles appear only while an indicator is visible. |
+| [Clipboard history](../modules/clipboard.md) | Keep `modules.clipboard = false` if another listener records copies. Several managers can capture the same copy. SES privacy mode cannot pause or clear other tools. Review existing on-disk history separately. | After opt-in, check `clipboard.listening` in `ses stats`. SES skips the initial selection. Test only a new harmless copy in the test session. In `ses open clipboard`, F2 clears and pauses SES capture or resumes it. |
 
-Removing a bar entry can move it to the control center. Disable the corresponding module to remove its panel too. See the [configuration guide](../configuration/README.md) for output overrides, grouping and exclusions.
-
-## Starting from DMS or standalone tools
-
-Before changing a session-wide shell, identify the programs that provide the lock screen, idle handling, login greeter, credentials, authorization prompts, input method and hardware keys. Keep these working independently. In particular, test your trusted locker, authentication and resume path in a recoverable session. A logind lock request alone cannot secure the display.
-
-1. Keep the compositor's existing window rules, output arrangement and global keys. Start the trial configuration above. Enable real controls only after reviewing `services.readOnly` and restarting without `--read-only` if you used that flag.
-2. To move the application shortcut from a standalone launcher, enable `modules.launcher` and bind an unused key to `ses toggle launcher`. Test names, IME, terminal applications and Desktop Actions. Keep the original binding until the new one works. To retain the existing launcher, leave the module off.
-3. Choose one volume or brightness adjustment per key. Keep the existing commands and enable only `modules.osd` for feedback, or replace those commands with `ses key volume-up` and `ses key brightness-up` and their down variants. Disable any duplicate OSD. Bind `ses key play-pause` only if you want SES to select the MPRIS player. See [key examples](../integration/compositors.md).
-4. Use only one wallpaper provider per output. For notifications, keep `modules.notifications = false` with mako or another server. When you hand over that role, allow the old service to release its name and review any automatic reactivation before enabling SES. SES cannot import the old history. Check `ses get notifications` and `ses get tray` after enabling each.
-5. If a tool such as cliphist already keeps history, leave `modules.clipboard = false`. To opt in later, review any old capture commands and stored history separately. SES captures subsequent copies in memory. Its privacy toggle has no effect on other tools.
-6. Review [daily.toml](../../examples/daily.toml) as a complete example. It expects an external Wi-Fi agent and enables temporary SES Bluetooth authorization. Keep trusted agents for every role still delegated. Keep external tools for VPN editing, night color, idle inhibition, monitor layout and keyboard settings.
-
-Once the chosen roles work, select one startup route for SES. Avoid starting it through both the compositor and a user unit. Keep a tested fallback login.
+Once each chosen role works, select [one startup route](README.md#configuration-and-startup). Keep the fallback login while checking a normal login, all outputs, keyboard shortcuts and any externally supplied prompts. The [full desktop trial](tutorial.md#7-optional-full-desktop) combines the roles above.
 
 ## Roll back
 
-Close the trial with `ses quit`, or stop the managed test instance with `systemctl --user stop ses.service`. Disable its startup route using the same method that enabled it. Restore the saved startup entries and shortcuts, then restore the previous bar, notification server, tray host, OSD, wallpaper and history manager as needed. Check your locker and authorization agents. A [Nix deployment](../integration/nix.md) can instead restore the previous generation. Verify the restored session before removing the trial files. Exiting SES releases its roles but does not undo device changes, recreate discarded history or restore another application's configuration.
+1. Stop only your foreground trial with `ses quit`. For a managed test unit, verify it is the intended instance before using `systemctl --user stop ses.service`. Undo the startup change through the same manager so the process does not return unexpectedly. A [Nix deployment](../integration/nix.md) can restore the previous generation.
+2. Restore saved startup entries, key bindings and configuration files. Restart the original shell or the specific bar, notification server, tray host, wallpaper, OSD and history manager that you moved. Avoid starting services twice if the shell already starts them.
+3. Verify the original terminal shortcut, locker, authorization agents and display layout. Recheck notification and tray owners, then test a harmless notification in the test login. If two bars or indicators remain, check both the compositor startup and user units.
+4. Keep trial files until the restored setup works. Exiting SES releases its roles. It cannot undo device changes already applied, recover discarded history or reconstruct another application's settings. For an executable downgrade, follow [update and rollback](README.md#update-and-roll-back).
