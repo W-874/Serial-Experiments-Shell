@@ -357,6 +357,7 @@ impl Shell {
         self.panel = Some(Panel {
             output: output.into(),
             root: module,
+            keyboard_open: false,
             location: Location::new(page),
             month: self.now.date().with_day(1).unwrap(),
             notification_offset: 0,
@@ -938,8 +939,6 @@ impl Shell {
                 if let Some(i) = current {
                     let output = p.output.clone();
                     self.activate(&output, frame.targets[i].action.clone(), None, now);
-                } else {
-                    p.location.focus = Some(frame.targets[0].action.clone());
                 }
                 return;
             }

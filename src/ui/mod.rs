@@ -171,6 +171,7 @@ impl Location {
 pub struct Panel {
     pub output: String,
     pub root: Module,
+    pub(crate) keyboard_open: bool,
     pub location: Location,
     pub month: NaiveDate,
     pub notification_offset: usize,

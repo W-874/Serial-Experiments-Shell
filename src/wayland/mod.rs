@@ -73,7 +73,6 @@ struct Screen {
     h: i32,
     scale: i32,
     bar: Option<Surface>,
-    outside: Option<Surface>,
     panel: Option<Surface>,
     tooltip: Option<Surface>,
     popup: Option<Surface>,
@@ -85,7 +84,6 @@ impl Screen {
         self.bar
             .iter_mut()
             .chain(&mut self.panel)
-            .chain(&mut self.outside)
             .chain(&mut self.tooltip)
             .chain(&mut self.popup)
             .chain(&mut self.osd)
@@ -95,7 +93,6 @@ impl Screen {
         let slot = match role {
             Role::Bar => &mut self.bar,
             Role::Panel => &mut self.panel,
-            Role::Outside => &mut self.outside,
             Role::Tooltip => &mut self.tooltip,
             Role::Popup => &mut self.popup,
             Role::Osd => &mut self.osd,
@@ -110,7 +107,6 @@ impl Screen {
         self.bar
             .iter()
             .chain(&self.panel)
-            .chain(&self.outside)
             .chain(&self.tooltip)
             .chain(&self.popup)
             .chain(&self.osd)
@@ -154,6 +150,9 @@ struct App {
     pointer: Option<(WlSeat, ThemedPointer)>,
     keyboard: Option<(WlSeat, WlKeyboard)>,
     keyboard_focus: bool,
+    settled_focus: bool,
+    modifiers: smithay_client_toolkit::seat::keyboard::Modifiers,
+    panel_workspace: Option<(String, u64)>,
     named_display: bool,
     ime: Option<ime::Editor>,
     hover: Option<Hover>,
@@ -319,6 +318,26 @@ impl App {
             // compositors cannot deliver a late deactivate to the input method.
             self.ime = None;
             self.keyboard_focus = false;
+            self.modifiers = Default::default();
+            self.panel_workspace = None;
+        }
+        if let Some(p) = &self.shell.panel
+            && let Some(ws) = self
+                .desktop(&p.output)
+                .workspaces
+                .into_iter()
+                .find(|ws| ws.active)
+            && let Some((output, old)) = self.panel_workspace.replace((p.output.clone(), ws.id))
+            && old != ws.id
+            && output == p.output
+            && !self.shell.external_prompt()
+            && self.shell.approval().is_none()
+        {
+            self.shell.close();
+            self.clear_input();
+            self.ime = None;
+            self.keyboard_focus = false;
+            self.panel_workspace = None;
         }
         for i in 0..self.screens.len() {
             let screen = &self.screens[i];
@@ -373,15 +392,6 @@ impl App {
                     (rect.h <= h - bar && bounds.and_then(|r| r.intersect(rect)).is_none())
                         .then_some((rect, frame))
                 });
-            if open.is_some() && h > bar && !self.shell.external_prompt() {
-                let r = Rect::new(0, bar, w, h - bar);
-                let outside = self.screens[i].layer(&self.wl, Role::Outside, r)?;
-                if outside.outside(&self.wl, r, [bounds, popup.as_ref().map(|(rect, _)| *rect)])? {
-                    self.stats.auxiliary += 1;
-                }
-            } else {
-                self.screens[i].outside = None;
-            }
             // Titles and device labels can change under a stationary pointer.
             // Retire the old tooltip even if Wayland never sends a leave.
             if let Some(hover) = &self.hover
@@ -408,7 +418,19 @@ impl App {
             if let Some((r, frame)) = panel {
                 self.show(i, Role::Panel, r, frame.scene, frame.targets)?;
                 if let Some(surface) = &mut self.screens[i].panel {
-                    surface.keyboard(!self.shell.external_prompt());
+                    use smithay_client_toolkit::shell::wlr_layer::KeyboardInteractivity as Keyboard;
+                    // OnDemand does not grant focus to a newly mapped layer.
+                    // Only an explicit keyboard invocation or editor needs it.
+                    surface.keyboard(if self.shell.external_prompt() || self.keyboard.is_none() {
+                        Keyboard::None
+                    } else if self.shell.panel.as_ref().is_some_and(|p| p.keyboard_open)
+                        || self.shell.search_text().is_some()
+                        || self.shell.approval().is_some()
+                    {
+                        Keyboard::Exclusive
+                    } else {
+                        Keyboard::OnDemand
+                    });
                 }
             } else {
                 self.screens[i].panel = None;
@@ -541,6 +563,9 @@ impl App {
                 } else {
                     self.shell.open(&screen.name, module, req.op == Op::Toggle)
                 };
+                if opened && let Some(panel) = &mut self.shell.panel {
+                    panel.keyboard_open = true;
+                }
                 if !opened {
                     return Err("unavailable".into());
                 }
@@ -802,6 +827,9 @@ pub fn run(options: Options) -> Result<()> {
         pointer: None,
         keyboard: None,
         keyboard_focus: false,
+        settled_focus: false,
+        modifiers: Default::default(),
+        panel_workspace: None,
         named_display,
         ime: None,
         hover: None,
@@ -890,10 +918,12 @@ pub fn run(options: Options) -> Result<()> {
         // Never attribute a later clock tick or frame callback to an idle motion.
         app.stats.pointer_start = None;
         app.sync_ime(painted);
+        app.settled_focus = app.keyboard_focus;
         let timeout = app.timeout();
         event_loop
             .dispatch(timeout, &mut app)
             .map_err(|e| format!("dispatch failed: {e}"))?;
+        app.settle_focus();
         app.stats.wakeups += 1;
     }
 }

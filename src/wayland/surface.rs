@@ -1,5 +1,4 @@
-//! Layer lifetime and buffer-age aware software damage. Auxiliary input layers
-//! are transparent 1×1 buffers stretched by wp_viewporter while a panel exists.
+//! Layer lifetime and buffer-age aware software damage.
 use super::{App, Platform};
 use crate::{
     layout::Rect,
@@ -31,7 +30,6 @@ use wayland_protocols::wp::{
 pub(super) enum Role {
     Bar,
     Panel,
-    Outside,
     Tooltip,
     Popup,
     Osd,
@@ -42,7 +40,6 @@ impl Role {
         match self {
             Self::Bar => "ses-bar",
             Self::Panel => "ses-panel",
-            Self::Outside => "ses-outside",
             Self::Tooltip => "ses-tooltip",
             Self::Popup => "ses-notification",
             Self::Osd => "ses-osd",
@@ -227,8 +224,7 @@ pub(super) struct Surface {
     viewport: Option<WpViewport>,
     fractional: Option<WpFractionalScaleV1>,
     buffers: Option<Buffers>,
-    cutout: [Option<Rect>; 2],
-    keyboard: bool,
+    keyboard: KeyboardInteractivity,
 }
 
 impl Surface {
@@ -245,7 +241,7 @@ impl Surface {
             .viewporter
             .as_ref()
             .map(|vp| vp.get_viewport(&surface, qh, Silent));
-        let fractional = if viewport.is_some() && role != Role::Outside {
+        let fractional = if viewport.is_some() {
             wl.fractional
                 .as_ref()
                 .map(|mgr| mgr.get_fractional_scale(&surface, qh, Scale(surface.clone())))
@@ -276,21 +272,17 @@ impl Surface {
             stale_targets: false,
             targets: Vec::new(),
             buffers: None,
-            cutout: [None; 2],
-            keyboard: role == Role::Panel,
+            keyboard: KeyboardInteractivity::None,
         };
+        if role == Role::Panel {
+            result.keyboard = KeyboardInteractivity::OnDemand;
+            result.layer.set_keyboard_interactivity(result.keyboard);
+        }
         result.layer.set_anchor(if role == Role::Bar {
             Anchor::TOP | Anchor::LEFT | Anchor::RIGHT
         } else {
             Anchor::TOP | Anchor::LEFT
         });
-        result
-            .layer
-            .set_keyboard_interactivity(if role == Role::Panel {
-                KeyboardInteractivity::Exclusive
-            } else {
-                KeyboardInteractivity::None
-            });
         if matches!(role, Role::Tooltip | Role::Wallpaper | Role::Osd) {
             let empty = Region::new(&wl.compositor).map_err(|e| e.to_string())?;
             result.surface().set_input_region(Some(empty.wl_region()));
@@ -300,15 +292,10 @@ impl Surface {
         result.layer.commit();
         Ok(result)
     }
-    /// An external system agent needs normal keyboard and pointer routing.
-    pub fn keyboard(&mut self, enabled: bool) {
-        if self.keyboard != enabled {
-            self.keyboard = enabled;
-            self.layer.set_keyboard_interactivity(if enabled {
-                KeyboardInteractivity::Exclusive
-            } else {
-                KeyboardInteractivity::None
-            });
+    pub fn keyboard(&mut self, mode: KeyboardInteractivity) {
+        if self.keyboard != mode {
+            self.keyboard = mode;
+            self.layer.set_keyboard_interactivity(mode);
             self.layer.commit();
         }
     }
@@ -317,7 +304,7 @@ impl Surface {
         self.layer.wl_surface()
     }
     pub fn integer_scale(&mut self, scale: i32) {
-        if self.fractional.is_none() && self.role != Role::Outside {
+        if self.fractional.is_none() {
             let factor = scale.clamp(1, 8) as u32 * 120;
             if self.scale != factor {
                 self.scale = factor;
@@ -409,49 +396,6 @@ impl Surface {
         self.targets = targets;
         self.stale_targets = false;
         Ok(damage)
-    }
-    pub fn outside(
-        &mut self,
-        wl: &Platform,
-        rect: Rect,
-        cutout: [Option<Rect>; 2],
-    ) -> Result<bool, String> {
-        if !self.configured {
-            return Ok(false);
-        }
-        let size = if self.viewport.is_some() {
-            Rect::new(0, 0, 1, 1)
-        } else {
-            Rect::new(0, 0, rect.w, rect.h)
-        };
-        let changed = self.rect != rect;
-        if !changed && self.cutout == cutout && self.buffers.is_some() {
-            return Ok(false);
-        }
-        self.cutout = cutout;
-        if changed {
-            self.place(rect);
-        }
-        let region = Region::new(&wl.compositor).map_err(|e| e.to_string())?;
-        region.add(0, 0, rect.w, rect.h);
-        for p in cutout.into_iter().flatten() {
-            region.subtract(p.x - rect.x, p.y - rect.y, p.w, p.h);
-        }
-        self.surface().set_input_region(Some(region.wl_region()));
-        let first = self.buffers.as_ref().is_none_or(|b| b.size != size);
-        if first {
-            let mut pool = Buffers::new(&wl.shm, size)?;
-            let i = pool.free_slot(Format::Argb8888)?;
-            // Fresh wl_shm pages are zero initialized.
-            pool.slots[i]
-                .buffer
-                .attach_to(self.surface())
-                .map_err(|e| e.to_string())?;
-            self.surface().damage_buffer(0, 0, size.w, size.h);
-            self.buffers = Some(pool);
-        }
-        self.layer.commit();
-        Ok(first)
     }
 }
 impl Drop for Surface {

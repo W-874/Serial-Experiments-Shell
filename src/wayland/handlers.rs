@@ -113,7 +113,6 @@ impl LayerShellHandler for App {
             for slot in [
                 &mut screen.bar,
                 &mut screen.panel,
-                &mut screen.outside,
                 &mut screen.tooltip,
                 &mut screen.popup,
                 &mut screen.osd,
@@ -191,7 +190,6 @@ impl OutputHandler for App {
                 scale,
                 bar: None,
                 panel: None,
-                outside: None,
                 tooltip: None,
                 popup: None,
                 osd: None,

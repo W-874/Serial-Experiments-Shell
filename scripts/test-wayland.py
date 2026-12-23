@@ -56,8 +56,11 @@ def navigate(s, label):
     panel(s, None)
     s.click(1038, 12)
     panel(s, "bluetooth")
+    # Empty wallpaper has no focusable client. No desktop-wide click grab.
     s.click(400, 500)
-    panel(s, None)
+    assert s.ses("stats")["auxiliary"] == 0
+    s.ses("close")
+    panel(s,None)
     print(label, "single-click switching, repeated click, outside click and Escape OK")
 
 
@@ -112,8 +115,10 @@ def hotplug(s):
     grab(s, "sway-two-outputs")
     s.ses("open", "control-center", "--output", "HEADLESS-1")
     panel(s, "control-center", 72, 0)
+    assert s.ses("stats")["outputs"][1]["surfaces"] == 1
     s.click(1500, 360)
-    panel(s, None)
+    s.ses("close")
+    panel(s,None)
     s.ses("open", "bluetooth", "--output", "HEADLESS-2")
     panel(s, "bluetooth", 224, 1)
     s.unplug()

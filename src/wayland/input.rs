@@ -46,6 +46,7 @@ impl Dispatch2<WlKeyboard, App> for Keyboard {
             app.keyboard_focus = app
                 .surface_mut(surface)
                 .is_some_and(|s| s.role == Role::Panel);
+            app.dirty |= app.keyboard_focus;
         }
         self.0.event(app, keyboard, event, conn, qh);
     }
@@ -53,12 +54,22 @@ impl Dispatch2<WlKeyboard, App> for Keyboard {
 
 impl App {
     fn keyboard_left(&mut self) {
+        self.modifiers = Modifiers::default();
+        // Sway can grant and revoke OnDemand in the initial mapping batch.
+        // That transient enter never became a usable keyboard focus.
         self.keyboard_focus = false;
-        if self.shell.approval().is_some() {
-            self.shell.reject_approval();
+    }
+    pub(super) fn settle_focus(&mut self) {
+        if self.settled_focus && !self.keyboard_focus && !self.shell.external_prompt() {
+            if self.shell.approval().is_some() {
+                self.shell.reject_approval();
+            } else if !self.shell.composing() {
+                self.shell.close();
+            }
             self.clear_input();
             self.dirty = true;
         }
+        self.settled_focus = self.keyboard_focus;
     }
 }
 
@@ -78,6 +89,7 @@ impl SeatHandler for App {
             Capability::Keyboard if self.keyboard.is_none() => {
                 let keyboard = seat.get_keyboard(qh, Keyboard(KeyboardData::new(seat.clone(), ())));
                 self.keyboard = Some((seat, keyboard));
+                self.dirty = true;
             }
             Capability::Pointer if self.pointer.is_none() => {
                 let surface = self.wl.compositor.create_surface(qh);
@@ -171,6 +183,13 @@ impl KeyboardHandler for App {
         let Some(index) = self.screens.iter().position(|s| s.name == panel.output) else {
             return;
         };
+        if self.modifiers.logo
+            || self.modifiers.alt
+            || self.modifiers.ctrl
+            || self.shell.composing()
+        {
+            return;
+        }
         let token = self.shell.approval().map(|a| (a.token, a.editable));
         if let Some((id, true)) = token
             && !matches!(
@@ -216,7 +235,13 @@ impl KeyboardHandler for App {
             Keysym::Home => Key::Home,
             Keysym::End => Key::End,
             Keysym::Return | Keysym::KP_Enter => Key::Enter,
-            Keysym::space => Key::Enter,
+            Keysym::space
+                if panel.focused().is_some_and(|a| {
+                    !matches!(a, Action::Adjust(_) | Action::Seek | Action::Hint)
+                }) =>
+            {
+                Key::Enter
+            }
             Keysym::BackSpace => Key::Backspace,
             Keysym::Delete => Key::Delete,
             Keysym::Page_Up => Key::PageUp,
@@ -265,10 +290,11 @@ impl KeyboardHandler for App {
         _: &QueueHandle<Self>,
         _: &WlKeyboard,
         _: u32,
-        _: Modifiers,
+        modifiers: Modifiers,
         _: RawModifiers,
         _: u32,
     ) {
+        self.modifiers = modifiers;
     }
 }
 
@@ -464,12 +490,6 @@ impl PointerHandler for App {
                 self.dirty = true;
                 continue;
             }
-            if role == Role::Outside && matches!(ev.kind, Press { .. }) {
-                self.shell.close();
-                self.clear_input();
-                self.dirty = true;
-                continue;
-            }
             if matches!(ev.kind, Enter { .. }) {
                 self.motion(index, role, x, y);
                 continue;
@@ -481,7 +501,15 @@ impl PointerHandler for App {
             match ev.kind {
                 Press { button, .. } => {
                     if let Some(t) = target {
+                        let old = self.shell.editor_epoch;
                         self.clicked(&name, t, x, button);
+                        // A bar switch can arrive with leave for the previous
+                        // menu. Remap the new one with a fresh focus lifetime.
+                        if role == Role::Bar && old != self.shell.editor_epoch {
+                            self.screens[index].panel = None;
+                            self.settled_focus = false;
+                            self.keyboard_focus = false;
+                        }
                         if matches!(t.action, Action::Approval(..))
                             && self.shell.approval().is_none()
                             && let Some(layer) = self.screens[index].panel.as_mut()

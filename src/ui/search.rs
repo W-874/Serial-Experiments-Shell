@@ -332,6 +332,9 @@ impl Shell {
         drop(Zeroizing::new(text));
         cursor.unwrap_or(18)
     }
+    pub(crate) fn composing(&self) -> bool {
+        !self.search.preedit.is_empty()
+    }
     pub(crate) fn search_text(&self) -> Option<&str> {
         if self.approval().is_some() {
             return None;
