@@ -60,7 +60,7 @@ SES 先验证 PNG、JPEG 或静态 WebP，再原子替换 `$XDG_DATA_HOME/ses/wa
 
 ### 图片如何铺放
 
-`mode` 只管图片的显示方式，不能填 `false`。默认的 `solid` 会忽略图片，所以只写 `image` 时看到的仍是纯色。壁纸层 `ses-wallpaper` 不接收鼠标和键盘输入，没有独立面板或 IPC 订阅主题。
+`mode` 只管图片的显示方式。指定 `image` 或只开启壁纸功能时默认用 `fill`。显式选择 `solid` 会忽略图片。要关闭背景，用 `enable = false`。壁纸层 `ses-wallpaper` 不接收鼠标和键盘输入。
 
 | 模式 | 效果 |
 | --- | --- |

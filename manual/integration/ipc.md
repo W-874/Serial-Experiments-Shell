@@ -64,6 +64,8 @@ SES locks the directory exclusively, creates it with mode `0700` and rejects sym
 
 Bind a reply address and send one Unix datagram per request to `v1.sock`. Unnamed senders are ignored. `open` and `toggle` take `panel` and optionally `output`. Omit both or set them to `null` for `close`, `reload`, `stats` and `quit`. Each line below is a separate datagram. The CLI catches invalid panel names locally.
 
+`wallpaperinfo` queries the policy for an optional `output`. `wallpaper` also requests a refresh. These requests carry no picture contents or source path. Use `ses wallpaper set` to validate and store the file before refreshing.
+
 ```text
 {"v":1,"requestId":7,"op":"open","panel":"hub","output":null}
 {"ok":true,"requestId":7,"result":{"panel":"clock"},"v":1}

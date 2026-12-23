@@ -16,7 +16,7 @@ You can use SES without NixOS or a systemd user service. The [session menu](modu
 
 ### Can I use the panels without a bar?
 
-Yes. Set `enable = false` under `[bar]`. Start SES and run `ses toggle audio` or `ses toggle hub`. To remove a feature entirely, use its [module switch](configuration/README.md). New installations leave notifications, the tray, clipboard history, wallpaper, on-screen indicators and power profiles off.
+Yes. Use `modules.audio.enable = true` with `layout.enable = false` and bind `ses toggle audio`. To add a clock panel, add `modules.clock.enable = true` and use `ses toggle hub`. See [configuration](configuration/README.md).
 
 ### Can I move my Waybar or Quickshell configuration over?
 
@@ -28,7 +28,7 @@ Start `ses daemon --read-only`. The bar still shows live readings. You can brows
 
 ### Why is the sun gray on my desktop PC?
 
-The brightness control has no reading, often because there is no kernel backlight. [External monitor brightness](modules/power.md) over DDC/CI is unsupported. To remove the button, set `brightness = false` under `[modules]` or use the [workstation layout](../examples/configs/workstation.toml). A confirmed absence of a battery hides its indicator automatically.
+A dimmed sun indicates a missing reading, often because there is no kernel backlight. SES does not control external monitors via DDC/CI. Remove `brightness` from the layout or set `modules.brightness.enable = false`.
 
 ### Can I start two copies?
 

@@ -60,7 +60,7 @@ To follow a specific file, set `modules.wallpaper.image`. Changes, replacements 
 
 ### How the picture fits
 
-`mode` selects a drawing method and doesn't accept `false`. Its default, `solid`, ignores the picture even when `image` is set. The `ses-wallpaper` layer takes no pointer or keyboard input and has no separate panel or IPC topic.
+`mode` selects how to draw a picture. Specifying `image` or enabling wallpaper on its own selects `fill`. Choose `solid` to ignore images. To turn the background off use `enable = false`. The `ses-wallpaper` layer takes no pointer or keyboard input.
 
 | Mode | What you see |
 | --- | --- |

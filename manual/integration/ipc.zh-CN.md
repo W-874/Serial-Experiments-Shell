@@ -64,6 +64,8 @@ SES 以 `0700` 权限创建目录并独占加锁。目录为符号链接、属�
 
 先绑定回复地址，再向 `v1.sock` 发送 Unix 数据报，每个请求一条。没有回复地址的发送方会被忽略。`open` 和 `toggle` 接受 `panel` 和可选的 `output`。`close`、`reload`、`stats` 和 `quit` 省略这两个字段，或将其设为 `null`。下面每行是一条数据报。命令行客户端会在本地拦截无效面板名。
 
+`wallpaperinfo` 查询壁纸策略，可带 `output`。`wallpaper` 还会请求刷新。数据报不携带图片内容或原图路径。使用 `ses wallpaper set` 会先校验、保存图片，再通知刷新。
+
 ```text
 {"v":1,"requestId":7,"op":"open","panel":"hub","output":null}
 {"ok":true,"requestId":7,"result":{"panel":"clock"},"v":1}

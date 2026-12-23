@@ -22,7 +22,7 @@ outputs.DP-1.layout.right = ["audio", "control-center"]
 outputs.DP-1.layout.control-center = ["tray"]
 ```
 
-`maxItems` counts application icons, from 1 to 64, with 64 as the default. A fifth application in this example adds a **更多应用** arrow on a wide screen. Each cell takes 28 logical pixels. On a narrower screen SES may fold more icons, leave only the arrow or hide the tray. The control center can collect a hidden tray unless excluded. It skips a visible tray even if pinned.
+`maxItems` accepts 1–64 and defaults to 64. In this example a fifth application adds a **更多应用** arrow. Each cell takes 28 logical pixels. On a narrow screen, more icons fold into the menu. To put the tray in the control center, include `tray` in `layout.control-center`.
 
 ## Use icons and menus
 

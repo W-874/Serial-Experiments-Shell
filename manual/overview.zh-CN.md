@@ -16,7 +16,7 @@ SES 运行在支持 layer-shell 的 Wayland 合成器上。目前测试最多的
 
 ### 能只用面板，不用顶栏吗？
 
-可以。在 `[bar]` 下设置 `enable = false`，启动 SES 后运行 `ses toggle audio` 或 `ses toggle hub`。彻底关闭某项功能用[模块开关](configuration/README.zh-CN.md)。通知、系统托盘、剪贴板历史、壁纸、屏幕提示和电源模式默认关闭。
+可以。写 `modules.audio.enable = true` 和 `layout.enable = false`，然后绑定 `ses toggle audio`。需要信息中心时再写 `modules.clock.enable = true`，用 `ses toggle hub` 打开。详见[配置手册](configuration/README.zh-CN.md)。
 
 ### 原来写的 Waybar 或 Quickshell 配置还能用吗？
 
@@ -28,7 +28,7 @@ SES 运行在支持 layer-shell 的 Wayland 合成器上。目前测试最多的
 
 ### 台式机上的太阳图标为什么是灰色的？
 
-灰色表示读不到亮度，常见原因是系统没有提供内核背光设备。SES 暂不支持通过 DDC/CI [调节外接显示器亮度](modules/power.zh-CN.md)。想隐藏图标，在 `[modules]` 里设置 `brightness = false`，或参考[台式机布局](../examples/configs/workstation.toml)。系统明确报告没有电池时，电池图标会自动隐藏。
+太阳图标变灰表示读不到亮度，常见原因是系统没有暴露内核背光设备。SES 暂不支持 DDC/CI。可以从布局中删去 `brightness`，或设置 `modules.brightness.enable = false`。
 
 ### 可以启动两个实例吗？
 

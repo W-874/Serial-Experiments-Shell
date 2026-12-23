@@ -83,7 +83,7 @@ Each [Frame](../../src/ui/mod.rs) holds a scene, targets and scroll bounds. Scro
 
 [Config](../../src/config.rs) reads one regular UTF-8 TOML file up to 1 MiB. It applies defaults, rejects unknown keys and validates field combinations. Asset paths follow that file. `bar_for` and [display settings](../../src/config/display.rs) merge output overrides independently. [Themes](../../src/config/theme.rs) resolve the preset, palette and flat keys in order before contrast checks. [Exports](../../src/theme.rs) share those roles.
 
-[inotify](../../src/wayland/watch.rs) tracks renames and symlink changes. The [worker](../../src/wayland/reload.rs) prepares configuration, fonts and covers off-thread. A change during a read schedules a final read before publication. On failure the previous settings remain. Palette-only changes preserve the panel. An explicit reload works without inotify and also refreshes [same-path wallpapers](../../src/wayland/wallpaper.rs) asynchronously.
+[inotify](../../src/wayland/watch.rs) tracks candidate files, renames and generation links. A [worker](../../src/wayland/reload.rs) stages changes before applying them. A later event supersedes a pending read. Invalid edits keep the prior configuration and trigger input-transparent feedback. Independent changes keep panel state. [Wallpaper jobs](../../src/wayland/wallpaper.rs) share one decode per distinct visible path. An explicit reload also refreshes assets.
 
 ## Connections and cleanup
 

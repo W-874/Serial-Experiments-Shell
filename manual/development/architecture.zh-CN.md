@@ -83,7 +83,7 @@ sequenceDiagram
 
 [Config](../../src/config.rs) 读取一个最大 1 MiB 的普通 UTF-8 TOML 文件，应用默认值，拒绝未知键，检查字段组合。资源路径以这个文件为准。`bar_for` 和[显示设置](../../src/config/display.rs)分别合并单屏覆盖。[主题](../../src/config/theme.rs)依次应用预设、调色板和直接指定的颜色，再检查对比度。[导出](../../src/theme.rs)共用这些颜色。
 
-[inotify](../../src/wayland/watch.rs) 监听改名和符号链接变化。[工作线程](../../src/wayland/reload.rs)准备配置、字体和封面。读取中又有变化时，生效前会再读一次。失败后保留旧设置，只改配色时保留面板。手动重载不依赖 inotify，还会异步刷新[原路径的壁纸](../../src/wayland/wallpaper.rs)。
+[inotify](../../src/wayland/watch.rs) 跟踪候选文件、改名和配置代际链接。[后台线程](../../src/wayland/reload.rs)准备候选配置。读取中再次变更时，旧结果会被丢弃。无效配置会保留旧状态，给出不拦截输入的提示。无关更新会保留当前面板状态。[壁纸任务](../../src/wayland/wallpaper.rs)按可见路径共享解码结果。显式重载也会刷新资源。
 
 ## 连接和资源回收
 
