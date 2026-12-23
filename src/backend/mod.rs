@@ -1,6 +1,14 @@
+use crate::config::Module;
 pub mod compositor;
 mod mock;
+mod model;
+mod native;
+mod shortcut;
+pub use native::Native;
+pub use shortcut::Shortcut;
+
 pub use mock::Mock;
+pub use model::*;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Network {
@@ -14,6 +22,7 @@ pub struct Network {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeviceKind {
     Headphones,
+    Speaker,
     Phone,
     Keyboard,
     Other,
@@ -43,6 +52,13 @@ pub enum PowerMode {
     Performance,
 }
 impl PowerMode {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Saver => "power-saver",
+            Self::Balanced => "balanced",
+            Self::Performance => "performance",
+        }
+    }
     pub fn label(self) -> &'static str {
         match self {
             Self::Saver => "节能",
@@ -56,6 +72,7 @@ impl PowerMode {
 pub enum SessionAction {
     Lock,
     Sleep,
+    Hibernate,
     Logout,
     Reboot,
     Shutdown,
@@ -65,6 +82,7 @@ impl SessionAction {
         match self {
             Self::Lock => "锁定",
             Self::Sleep => "睡眠",
+            Self::Hibernate => "休眠",
             Self::Logout => "注销",
             Self::Reboot => "重启",
             Self::Shutdown => "关机",
@@ -72,56 +90,12 @@ impl SessionAction {
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Notification {
-    pub app: String,
-    pub message: String,
-    pub time: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Track {
     pub name: String,
     pub artist: String,
     pub position: u32,
     pub duration: u32,
     pub playing: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct State {
-    pub wifi_on: bool,
-    pub networks: Vec<Network>,
-    pub connected: Option<usize>,
-    pub bluetooth_on: bool,
-    pub devices: Vec<Device>,
-    pub volume: u8,
-    pub muted: bool,
-    pub mic_on: bool,
-    pub outputs: Vec<String>,
-    pub output: usize,
-    pub apps: Vec<(String, u8)>,
-    pub brightness: u8,
-    pub night: bool,
-    pub battery: Option<u8>,
-    pub charging: bool,
-    pub mode: PowerMode,
-    pub notifications: Vec<Notification>,
-    pub quiet: bool,
-    pub track: Option<Track>,
-}
-impl State {
-    pub fn network(&self) -> Option<&Network> {
-        self.connected
-            .and_then(|i| self.networks.get(i))
-            .filter(|_| self.wifi_on)
-    }
-    pub fn level(&self, slider: Slider) -> Option<u8> {
-        match slider {
-            Slider::Volume => Some(self.volume),
-            Slider::Brightness => Some(self.brightness),
-            Slider::App(i) => self.apps.get(i).map(|a| a.1),
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,27 +107,124 @@ pub enum Command {
     Forget(usize),
     Bluetooth,
     Pair(usize),
+    PairAndConnect(usize),
     Trust(usize),
-    ToggleDevice(usize),
+    SetDeviceConnected(usize, bool),
     Remove(usize),
     Set(Slider, u8),
     Mute,
     Mic,
     SelectOutput(usize),
+    SelectInput(usize),
+    CyclePlayer,
+    Scan(Module),
+    Cancel(Module),
+    ConnectNew(usize),
     Night,
     Profile(PowerMode),
     Quiet,
     Clear,
     Dismiss(usize),
+    InvokeNotice(usize, Option<usize>),
+    TrayActivate(u64),
+    TraySecondary(u64),
+    TrayMenu(u64),
+    TrayScroll(u64, i32),
+    TraySelect(usize),
+    TrayBack,
+    TrayClose,
     PlayPause,
     Skip(i32),
     Seek(u8),
     Session(SessionAction),
 }
 
+pub(crate) fn provider(command: Command) -> Option<Provider> {
+    use Command::*;
+    match command {
+        Mute | Mic | SelectOutput(_) | SelectInput(_) | Set(Slider::Volume | Slider::App(_), _) => {
+            Some(Provider::Audio)
+        }
+        Session(_) => Some(Provider::Session),
+        Profile(_) => Some(Provider::Profiles),
+        TrayActivate(_)
+        | TraySecondary(_)
+        | TrayMenu(_)
+        | TrayScroll(_, _)
+        | TraySelect(_)
+        | TrayBack
+        | TrayClose => Some(Provider::Tray),
+        Quiet | Clear | Dismiss(_) | InvokeNotice(_, _) => Some(Provider::Notifications),
+        Set(Slider::Brightness, _) => Some(Provider::Backlight),
+        PlayPause | Skip(_) | Seek(_) | CyclePlayer => Some(Provider::Media),
+        Wifi
+        | Connect(_)
+        | ConnectNew(_)
+        | Disconnect
+        | AutoConnect(_)
+        | Forget(_)
+        | Scan(Module::Network)
+        | Cancel(Module::Network) => Some(Provider::Network),
+        Bluetooth
+        | Pair(_)
+        | PairAndConnect(_)
+        | SetDeviceConnected(..)
+        | Trust(_)
+        | Remove(_)
+        | Scan(Module::Bluetooth)
+        | Cancel(Module::Bluetooth) => Some(Provider::Bluetooth),
+        _ => None,
+    }
+}
+
+/// No Clone, Debug or Serialize. Even the editable view only reports a mask.
+/// Pairing numbers are received for the sole purpose of showing them locally.
+pub struct Approval<'a> {
+    pub token: u64,
+    pub provider: Provider,
+    pub target: &'a str,
+    pub title: &'static str,
+    pub detail: zeroize::Zeroizing<String>,
+    pub editable: bool,
+    pub display_only: bool,
+    pub invalid: bool,
+}
+
 pub trait Backend {
     fn state(&self) -> &State;
     fn send(&mut self, command: Command) -> Result<(), &'static str>;
-    /// Advance a simulated clock only while a subscriber needs playback progress.
+    /// A native adapter may complete asynchronously. Keep the consumer
+    /// alive until it returns the corresponding ticket, even without a Bar.
+    fn shortcut(&mut self, key: Shortcut, limit: u8) -> Result<Option<u64>, &'static str> {
+        if let Some(command) = key.command(self.state(), limit)? {
+            self.send(command)?;
+        }
+        Ok(None)
+    }
+    fn result(&self, _provider: Provider, _ticket: u64) -> Option<Feedback> {
+        None
+    }
+    fn demand(&mut self, _demand: Demand) {}
+    fn approval(&self) -> Option<Approval<'_>> {
+        None
+    }
+    fn edit_approval(&mut self, _token: u64, _text: Option<&str>) {}
+    fn revoke_approval(&mut self) {}
+    fn answer(&mut self, _token: u64, _accept: bool) {}
+    fn drain(&mut self) -> bool {
+        false
+    }
+    fn deadline(&self) -> Option<std::time::Instant> {
+        None
+    }
+    fn expire(&mut self, _now: std::time::Instant) -> bool {
+        false
+    }
+    fn diagnostics(&self) -> serde_json::Value {
+        let mut result = serde_json::json!({"mode":"mock", "subscriptions":0, "matches":0, "connections":0, "calls":0, "reconnects":0});
+        self.state().describe(&mut result);
+        result
+    }
+    /// Update progress only while a subscriber needs it.
     fn advance(&mut self, seconds: u32);
 }

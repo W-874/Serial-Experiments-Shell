@@ -1,6 +1,6 @@
 """Measure geometry in the exported 04 pages, independent of SES internals.
 
-Only reads the reference and program PNGs. Excludes wallpaper and icon
+Reads reference measurements or optional original PNGs. Excludes wallpaper and icon
 silhouettes; compares the opaque panel and active Bar slot edges instead.
 """
 from pathlib import Path
@@ -44,8 +44,8 @@ def compare_native(shots, panels):
     """Compare only like-for-like pixels. niri has its own workspace and wallpaper."""
     def read(directory, name):
         with Image.open(directory / f"{name}.png") as image:
-            # grim can truncate 614 logical rows × 1.25 to 767 on winit.
-            if image.size != (1366, 768) and not (name == "niri-150" and image.size == (1366, 767)):
+            # Fractional scaling can round the last winit row down to 767.
+            if image.size != (1366, 768) and not (name in ("niri-150", "niri-180") and image.size == (1366, 767)):
                 raise ValueError(f"unexpected output size in {name}")
             return image.convert("RGB")
 
@@ -72,7 +72,7 @@ def compare_native(shots, panels):
     # With a fixed physical output, the vertical split at 2× changes the
     # content. Fractional destination coordinates are compositor-rounded.
     for scale, box in [("120", (323, 26, 1043, 326)), ("150", (233, 33, 1133, 408)),
-                       ("240", (322, 52, 1042, 768))]:
+                       ("180", (143, 39, 1223, 489)), ("240", (322, 52, 1042, 768))]:
         screen = read(shots, "sway-" + scale)
         live = read(shots, "niri-" + scale)
         x1, y1, x2, y2 = box
@@ -99,26 +99,58 @@ def compare_native(shots, panels):
     print("Wayland pixel and output geometry checks passed", file=sys.stderr)
 
 
+def compare_goldens(reference, panels, rendered, native):
+    """Compare the complete images, including labels and every Bar slot."""
+    for part, directory in (("panels", panels), ("review", rendered),
+                            ("variants", panels.parent / "variants"), ("wayland", native)):
+        base = reference / part
+        files = sorted(base.glob("*.png"))
+        if not files or not directory or {p.name for p in files} != {p.name for p in directory.glob("*.png")}:
+            raise ValueError(f"{part} needs a complete screenshot set")
+        same = 0
+        for old in files:
+            new = directory / old.name
+            if new.read_bytes() == old.read_bytes():
+                same += 1
+                continue
+            with Image.open(old) as before, Image.open(new) as after:
+                if before.size != after.size:
+                    raise ValueError(f"resized screenshot: {new}")
+                diff = ImageChops.difference(before.convert("RGB"), after.convert("RGB")).getbbox()
+            if diff:
+                raise ValueError(f"unexpected pixel difference in {new}: {diff}")
+            print(f"{part}/{new.name} has identical pixels but a different encoding", file=sys.stderr)
+        print(f"{part}: {same}/{len(files)} byte-identical, no unexpected pixel differences", file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--reference", type=Path, default=Path("assets"))
-    parser.add_argument("--rendered", type=Path, default=Path("docs/screenshots/review"))
+    parser.add_argument("--reference", type=Path, help="optional original design directory")
+    parser.add_argument("--goldens", type=Path, help="also check all offline and Wayland baselines")
+    parser.add_argument("--rendered", type=Path, default=Path("tests/fixtures/screenshots/review"))
     parser.add_argument("--native", type=Path, help="also check the Sway and niri capture directory")
-    parser.add_argument("--panels", type=Path, default=Path("docs/screenshots/panels"))
+    parser.add_argument("--panels", type=Path, default=Path("tests/fixtures/screenshots/panels"))
     args = parser.parse_args()
+    if args.goldens:
+        compare_goldens(args.goldens, args.panels, args.rendered, args.native)
     if args.native:
         compare_native(args.native, args.panels)
     fields = ["x", "y", "width", "height", "slotX", "slotWidth"]
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow(["page", "component", *("ref_" + f for f in fields), *("ses_" + f for f in fields)])
+    baseline = Path("tests/fixtures/screenshots/geometry.csv")
+    with baseline.open() as stream:
+        saved = {(int(r["page"]),r["component"]): tuple(int(r["ref_" + f]) for f in fields)
+                 for r in csv.DictReader(stream)}
     for n, samples in enumerate(PAGES, 1):
         name = f"04-{n:02}.png"
-        ref = Image.open(args.reference / name)
+        ref = Image.open(args.reference / name) if args.reference else None
         actual = Image.open(args.rendered / ("ses-" + name))
-        if ref.size != actual.size:
+        if ref and ref.size != actual.size:
             raise ValueError(f"{name} page dimensions differ")
         for top, component in samples:
-            a, b = measure(ref, top), measure(actual, top)
+            a = measure(ref, top) if ref else saved[n, component]
+            b = measure(actual, top)
             writer.writerow([n, component, *a, *b])
             if max(abs(x - y) for x, y in zip(a, b)) > 1:
                 raise ValueError(f"{name} {component}: geometry differs by more than one export pixel")

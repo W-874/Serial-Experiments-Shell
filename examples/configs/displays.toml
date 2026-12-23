@@ -1,0 +1,27 @@
+# Show a small bar by default and expand it on DP-1.
+[bar]
+left = ["workspaces"]
+right = ["audio"]
+iconOnly = ["audio"]
+
+[outputs."DP-1"]
+height = 32
+left = ["launcher", "workspaces", "window-title"]
+right = ["network", "audio", "control-center", "power"]
+iconOnly = []
+
+[outputs."HDMI-A-1"]
+enable = false
+
+[modules]
+osd = true
+
+[osd]
+output = "all"
+
+[outputs."DP-1".osd]
+position = "top-right"
+margin = 24
+
+[outputs."HDMI-A-1".osd]
+enable = false

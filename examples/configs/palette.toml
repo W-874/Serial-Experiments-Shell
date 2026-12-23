@@ -1,0 +1,11 @@
+[theme]
+preset = "ses"
+
+[theme.palette]
+background = "#0c131c"
+surface = "#111c29"
+foreground = "#f3f5fa"
+accent = "#83e8ca"
+onAccent = "#0c131c"
+hover = "#233041"
+warning = "#ffd99e"

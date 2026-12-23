@@ -1,5 +1,6 @@
 use ses::{
-    config::Config,
+    backend::Shortcut,
+    config::{Config, Module},
     ipc::{self, Op, Request},
     preview, wayland,
 };
@@ -17,12 +18,18 @@ fn main() -> ExitCode {
 fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let cmd = args.next().unwrap_or_else(|| "help".to_string());
+    if cmd == "theme" {
+        let text = ses::theme::command(args)?;
+        return std::io::Write::write_all(&mut std::io::stdout().lock(), text.as_bytes())
+            .map_err(|e| e.to_string());
+    }
     let mut opt = preview::Options::default();
     let mut dest = None;
     let mut config = None;
     let mut subject = None;
     let mut output = None;
     let mut mock = false;
+    let mut read_only = false;
     let mut fixed = false;
     let render = cmd == "render";
     let daemon = cmd == "daemon";
@@ -41,11 +48,15 @@ fn run() -> Result<(), String> {
             "--scale" if render => opt.scale = value()?.parse().map_err(|_| "invalid scale")?,
             "--output" if render => opt.output = value()?,
             "--output" if matches!(cmd.as_str(), "open" | "toggle") => output = Some(value()?),
+            "--json" if matches!(cmd.as_str(), "get" | "subscribe" | "key") => {}
             "--mock" if daemon => mock = true,
+            "--read-only" if daemon => read_only = true,
             "--fixed-time" if daemon => fixed = true,
             "--no-icons" if render || daemon => opt.icons = false,
-            s if matches!(cmd.as_str(), "render" | "open" | "toggle")
-                && !s.starts_with('-')
+            s if matches!(
+                cmd.as_str(),
+                "render" | "open" | "toggle" | "get" | "subscribe" | "key"
+            ) && !s.starts_with('-')
                 && subject.is_none() =>
             {
                 subject = Some(flag)
@@ -54,18 +65,22 @@ fn run() -> Result<(), String> {
         }
     }
     match cmd.as_str() {
+        "key" => ipc::shortcut(subject.ok_or("missing key")?),
+        "get" | "subscribe" => ipc::observe(subject.ok_or("missing topic")?, cmd == "subscribe"),
         "daemon" => wayland::run(wayland::Options {
             config,
             mock,
+            read_only,
             fixed,
             icons: opt.icons,
         }),
-        "open" | "toggle" | "close" | "reload" | "stats" => {
+        "open" | "toggle" | "close" | "reload" | "stats" | "quit" => {
             let op = match cmd.as_str() {
                 "open" => Op::Open,
                 "toggle" => Op::Toggle,
                 "close" => Op::Close,
                 "reload" => Op::Reload,
+                "quit" => Op::Quit,
                 _ => Op::Stats,
             };
             let reply = ipc::send(Request::new(op, subject, output))?;
@@ -95,12 +110,36 @@ fn run() -> Result<(), String> {
                 .ok_or("no XDG_CONFIG_HOME or HOME")?;
             let cfg = Config::load(&path, optional)?;
             ses::render::load_cover(&cfg.theme)?;
+            cfg.check_wallpaper_images()?;
             println!("OK {}", path.display());
+            Ok(())
+        }
+        "--version" | "-V" => {
+            println!("ses {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         "help" | "-h" | "--help" => {
             println!(
-                "SES · Serial Experiments Shell\n  ses daemon [--config FILE] [--mock] [--fixed-time] [--no-icons]\n  ses open|toggle PANEL [--output NAME]\n  ses close|reload|stats\n  ses render [SCENE|all|review] [--out PATH] [--config FILE] [--width N --height N --scale N --no-icons]\n  ses check-config [--config FILE]\n{}",
+                "SES · Serial Experiments Shell
+  ses --version|-V
+  ses daemon [--config FILE] [--mock] [--read-only] [--fixed-time] [--no-icons]
+  ses open|toggle PANEL [--output NAME]
+  ses close|reload|stats|quit
+  ses get|subscribe TOPIC [--json]
+  ses key KEY [--json]
+  ses render [SCENE|all|review] [--out PATH] [--config FILE] [--output NAME] [--width N] [--height N] [--scale N] [--no-icons]
+  ses check-config [--config FILE]
+  ses theme list|licenses|show|check|export|--help
+
+PANEL  {}
+TOPIC  {}
+KEY    {}
+SCENE  {}
+
+Use --read-only to inspect native services or --mock for simulated devices.",
+                Module::panel_names().collect::<Vec<_>>().join(", "),
+                ipc::topics().collect::<Vec<_>>().join(", "),
+                Shortcut::names().collect::<Vec<_>>().join(", "),
                 preview::SCENES.join(", ")
             );
             Ok(())

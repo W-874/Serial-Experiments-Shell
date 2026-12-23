@@ -1,11 +1,16 @@
 """Native black-box tests in a throwaway wlroots session and nested niri."""
 import argparse
 import json
+import os
 from pathlib import Path
 import socket
 import time
 
 from headless import Session, until
+
+# The original hub goldens include two simulated notifications. A daemon
+# launched with empty settings now correctly starts without a provider.
+HUB_FIXTURE = "[modules]\nnotifications=true"
 
 
 def nearby_config():
@@ -78,7 +83,10 @@ def focus(s):
 
 
 def hotplug(s):
-    for scale, expected in [(1.25, 150), (2, 240), (1, 120)]:
+    assert "disabled" in s.run(s.binary, "open", "notifications", success=False)
+    s.change(HUB_FIXTURE)
+    assert s.ses("get", "notifications")["count"] == 2
+    for scale, expected in [(1.25, 150), (1.5, 180), (2, 240), (1, 120)]:
         s.swaymsg(f"output HEADLESS-1 scale {scale}")
         s.wait(lambda st: (st["outputs"][0]["bar"] or {}).get("scale120") == expected, f"scale {scale}")
         s.ses("open", "hub")
@@ -111,7 +119,7 @@ def hotplug(s):
     s.unplug()
     panel(s, None)
     assert "output-unavailable" in s.run(s.binary, "open", "network", "--output", "HEADLESS-2", success=False)
-    print("1x, 1.25x, 2x, per-output collection, cross-output close and hot-unplug OK")
+    print("1x, 1.25x, 1.5x, 2x, per-output collection, cross-output close and hot-unplug OK")
 
 
 def config(s):
@@ -157,6 +165,48 @@ def config(s):
     print("Reload, rollback, hidden vs disabled, Bar off, Nearby Share keyboard focus OK")
 
 
+def adaptive_bar(s):
+    # Exercise both edges of the five adjacent icons after a live reload.
+    modules = ["bluetooth", "network", "audio", "brightness", "battery"]
+    base = f"[bar]\niconOnly={json.dumps(modules[1:])}"
+    s.swaymsg("seat seat0 cursor set 400 500")
+    s.change(base)
+    grab(s, "sway-icon-only")
+    end = 1366 - 2 * 35  # control center and power
+    for i, root in enumerate(modules):
+        x = end - (len(modules) - i) * 35
+        s.click(x + 1, 12)
+        panel(s, root)
+        s.click(x + 33, 12)
+        panel(s, None)
+
+    # The per-output override restores the measured 58/58/58/66px cells.
+    s.change(base + "\n[outputs.HEADLESS-1]\niconOnly=[]")
+    x = end
+    for root, width in zip(reversed(modules), [66, 58, 58, 58, 35]):
+        x -= width
+        s.click(x + 1, 12)
+        panel(s, root)
+    s.key("Escape")
+    panel(s, None)
+    s.change(HUB_FIXTURE)
+    print("Icon-only, per-output percentage restoration and adjacent targets OK")
+
+
+def stable_hover(s):
+    s.swaymsg("seat seat0 cursor set 683 12")
+    s.wait(lambda st: st["outputs"][0]["surfaces"] == 2 and not st["timers"]["tooltip"],
+           "mapped clock tooltip")
+    time.sleep(.12)
+    before = s.ses("stats")
+    for i in range(40):
+        s.swaymsg(f"seat seat0 cursor set {676 + i % 15} 12")
+    after = s.wait(lambda st: st["pointerMotions"] >= before["pointerMotions"] + 40,
+                   "clock motions")
+    for key in ("frameBuilds", "sceneBuilds", "draws", "frames", "damagePixels"):
+        assert before[key] == after[key], (key, before[key], after[key])
+
+
 def socket_tests(s):
     err = s.run(s.binary, "daemon", "--mock", success=False)
     assert "already running" in err, err
@@ -179,33 +229,41 @@ def socket_tests(s):
 
 def radios_and_levels(s):
     s.click(1085, 12, 3)
-    s.click(1085, 12)
+    panel(s, "network", 142)
+    s.key("End", "Return")
     panel(s, "network", 98)
-    s.key("Tab", "Return")
+    s.key("Home", "Return")
+    panel(s, "network", 142)
+    s.key("End", "Return")
     panel(s, "network", 224)
     s.click(1100, 136)
-    panel(s, "network", 198)
+    panel(s, "network", 176)
+    s.key("End", "Return")
+    panel(s, "network", 215)
     s.key("a", "Return")
-    panel(s, "network", 198)
+    panel(s, "network", 247)
     s.key("Escape")
     panel(s, "network", 224)
     s.click(1100, 136)
-    s.key("Return")
-    panel(s, "network", 198)
+    panel(s, "network", 176)
+    s.key("End", "Return")
+    panel(s, "network", 215)
     s.run("wtype", "-s", "60", "testonly", "-k", "Return")
     panel(s, "network", 224)
     s.click(1100, 136)
-    panel(s, "network", 275)
+    panel(s, "network", 274)
     s.key("Escape", "Escape")
     panel(s, None)
     s.click(1038, 12)
     panel(s, "bluetooth")
     s.click(1100, 136)
-    panel(s, "bluetooth", 168)
+    # The extra row offers Pair and Connect alongside Pair Only.
+    before_pair = panel(s, "bluetooth", 185)["services"]["bluetooth"]["paired"]
     s.key("End", "Return")
-    panel(s, "bluetooth", 224)
+    after_pair = panel(s, "bluetooth", 224)["services"]["bluetooth"]["paired"]
+    assert after_pair == before_pair + 1
     s.click(1100, 136)
-    panel(s, "bluetooth", 181)
+    panel(s, "bluetooth", 185)
     s.key("Escape", "Escape")
     panel(s, None)
     before = s.ses("stats")
@@ -223,12 +281,36 @@ def radios_and_levels(s):
     print("Mock radio, discarded credentials, pairing, wheel, middle click and slider path OK")
 
 
+def late_keymap(s):
+    # wtype removes its transient keyboard after sending Escape. On this
+    # seat Sway can then send enter to a new client before the next keymap.
+    s.seat()
+    for _ in range(2):
+        s.start("--read-only", "--fixed-time", config="[bar]\nleft=[]\ncenter=[]\nright=['bluetooth']")
+        s.ses("open", "bluetooth")
+        panel(s, "bluetooth")
+        s.key("Escape")
+        panel(s, None)
+        s.stop()
+    print("Focus, late keymap and Escape across a same-seat daemon restart OK")
+
+
 def no_compositor_feed(s):
     s.seat()
-    state = s.start("--fixed-time")
+    state = s.start("--fixed-time", "--read-only", config="[bar]\nleft=['launcher']")
     output = state["outputs"][0]
     assert not state["niriListening"] and not state["timers"]["reconnect"]
     assert not output["hasTitle"] and output["workspaces"] == 0
+    assert state["services"]["mode"] == "readOnly"
+    for module in ("audio", "brightness"):
+        s.ses("open", module)
+        panel(s, module)
+        s.ses("close")
+        panel(s, None)
+    s.stop()
+    # Use --mock for simulated devices. Endpoint clicks
+    # must remain deterministic and unable to reach physical hardware.
+    s.start("--fixed-time", "--mock", config="[bar]\nleft=['launcher']")
     for module in ("audio", "brightness"):
         s.ses("open", module)
         panel(s, module)
@@ -268,6 +350,69 @@ def xdg_configuration(s):
     print("Late XDG config creation, panel invalidation, contrast rejection and recovery OK")
 
 
+def declarative_links(s):
+    """Install immutable generations via links, without touching the login HOME."""
+    s.config = Path(s.env["XDG_CONFIG_HOME"]) / "ses/config.toml"
+    s.config.parent.mkdir(parents=True)
+    s.env["XDG_CONFIG_DIRS"] = str(s.root / "system")
+    first, second, missing = [s.root / name for name in ("first", "second", "missing")]
+    first.write_text("[bar]\nheight=31")
+    second.write_text("[bar]\nheight=32")
+    s.daemon = s.spawn(s.binary, "daemon", "--mock", "--fixed-time")
+    s.socket("ses-*/v1.sock", s.daemon)
+
+    def height(value):
+        return s.wait(lambda st: st["firstFrameUs"] and
+                      st["outputs"][0]["bar"]["height"] == value, f"linked generation {value}")
+
+    height(26)
+    s.config.symlink_to(first)
+    old = height(31)
+    # A non-atomic unlink followed by a new symlink has no CLOSE_WRITE.
+    s.config.unlink()
+    s.wait(lambda st: st["rejected"] > old["rejected"], "keep old config during link switch")
+    s.config.symlink_to(second)
+    old = height(32)
+    alias = s.config.with_suffix(".new")
+    alias.symlink_to(missing)
+    alias.replace(s.config)
+    s.wait(lambda st: st["rejected"] > old["rejected"], "dangling XDG link rejected")
+    assert height(32)["reloads"] == old["reloads"]
+    assert s.run(s.binary, "check-config", success=False)
+    # A link to a pipe must not block the UI thread or CLI on open.
+    os.mkfifo(missing)
+    assert "regular file" in s.run(s.binary, "check-config", success=False)
+    assert "regular file" in s.run(s.binary, "reload", success=False)
+    assert height(32)["reloads"] == old["reloads"]
+    alias.symlink_to(first)
+    alias.replace(s.config)
+    height(31)
+    # A renamed directory remains alive. Changes under the former directory
+    # must no longer affect the active configuration.
+    for i, (target, size) in enumerate([(second, 32), (first, 31)] * 4):
+        stale = s.root / f"stale{i}"
+        s.config.parent.rename(stale)
+        s.config.parent.mkdir()
+        s.config.symlink_to(target)
+        height(size)
+        # Keep all previous generations on disk. The one inotify watch must
+        # refer to the new directory, even when mkdir raced re-registration.
+        watches = []
+        for fd in Path(f"/proc/{s.daemon.pid}/fdinfo").iterdir():
+            try:
+                watches.extend(line for line in fd.read_text().splitlines()
+                               if line.startswith("inotify wd:"))
+            except FileNotFoundError:
+                continue
+        assert len(watches) == 1 and f"ino:{s.config.parent.stat().st_ino:x} " in watches[0]
+    old = s.ses("stats")
+    (stale / "config.toml").unlink()
+    s.ses("reload")
+    assert height(31)["reloads"] == old["reloads"] + 1
+    s.stop()
+    print("Home Manager style symlink creation, gap, broken target and directory replacement OK")
+
+
 def standalone(s):
     s.seat()
     s.config.write_text(Path("examples/standalone.toml").read_text())
@@ -284,26 +429,87 @@ def standalone(s):
     print("Standalone launch has no Bar, reserved area or running timer")
 
 
+def asynchronous_fonts(s):
+    """A blocked resolver must not prevent unrelated IPC or Wayland input."""
+    import sys
+    font = os.environ.get("SES_FONT")
+    assert font and Path(font).is_file(), "run via scripts/with-test-fonts.sh"
+    s.seat()
+    # Install only for this subprocess in its disposable XDG_RUNTIME_DIR.
+    resolver = s.root / "fc-match"
+    resolver.write_text(f"""#!{sys.executable}
+import os, sys, time
+from pathlib import Path
+root = Path(os.environ['XDG_RUNTIME_DIR'])
+if sys.argv[-1] == "Hung Resolver":
+    (root/'hung').write_text(str(os.getpid()))
+    time.sleep(8)
+(root/'entered').touch()
+end = time.monotonic()+5
+while not (root/'continue').exists() and time.monotonic() < end:
+    time.sleep(0.02)
+print(os.environ['SES_FONT'], end='')
+""")
+    resolver.chmod(0o700)
+    s.env["PATH"] = str(s.root) + os.pathsep + s.env["PATH"]
+    before = s.start("--mock", "--fixed-time")
+    assert not (s.root / "entered").exists()
+    s.config.write_text('[theme]\nfont = "Slow Resolver"\n')
+    until(lambda: (s.root / "entered").exists(), message="private resolver reached")
+    try:
+        assert s.ses("stats")["reloading"]
+        s.ses("open", "network")
+        assert panel(s, "network", 224)["reloads"] == before["reloads"]
+        s.key("Escape")
+        panel(s, None)
+        # Only the latest generation may become visible.
+        s.config.write_text('[theme]\nfont = "Slow Resolver"\n[bar]\nheight=33\n')
+    finally:
+        (s.root / "continue").touch()
+    st = s.wait(lambda v: not v["reloading"] and v["outputs"][0]["bar"]["height"] == 33,
+                "latest font generation")
+    assert st["fontReloads"] == 1 and st["coverChanges"] == 0
+    assert st["reloads"] == before["reloads"] + 1
+    s.config.write_text('[theme]\nfont = "Hung Resolver"\n')
+    until(lambda: (s.root / "hung").exists(), message="hung private resolver reached")
+    failed = s.wait(lambda v: not v["reloading"] and v["rejected"] > st["rejected"],
+                    "reap overdue resolver")
+    assert failed["outputs"][0]["bar"]["height"] == 33
+    assert failed["reloads"] == st["reloads"]
+    assert not (Path("/proc") / (s.root / "hung").read_text()).exists()
+    s.change("[bar]\nheight=29\n")
+    s.wait(lambda v: v["outputs"][0]["bar"]["height"] == 29, "reload after resolver timeout")
+    print("Blocked fc-match leaves keyboard, panel and IPC responsive, obsolete reload skipped and overdue child reaped")
+
+
 def external_files(s):
     """A bad file or font change must leave a running panel usable."""
-    from PIL import Image
+    from PIL import Image, ImageColor
 
     cover = s.root / "user.png"
     check = s.root / "probe.png"
     data = s.root / "snapshot.json"
     seed = Path("fixtures/nearby.json").read_bytes()
     data.write_bytes(seed)
-    base = """[extensions.nearby]
+    base = """[modules]
+notifications = true
+[extensions.nearby]
 enable = true
 snapshot = "snapshot.json"
 [theme]
 mediaCover = "user.png"
 """
 
-    def color_at_center():
+    def color_at_center(preset=None):
         s.shot(check)
         with Image.open(check) as image:
-            return image.convert("RGB").getpixel((377, 81))
+            pixels = image.convert("RGB")
+        if preset:
+            data = json.loads(s.run(s.binary, "theme", "export", "--preset", preset))
+            for role, point in [("background", (0, 0)), ("accent", (683, 0)),
+                                ("surface", (323, 26))]:
+                assert pixels.getpixel(point) == ImageColor.getrgb(data["colors"][role]), (preset, role)
+        return pixels.getpixel((377, 81))
 
     s.seat()
     first, second = (22, 135, 68), (190, 58, 140)
@@ -322,7 +528,36 @@ mediaCover = "user.png"
     s.ses("reload")
     assert panel(s, "clock")["reloads"] > old["reloads"]
     assert color_at_center() == second
+    after = s.ses("stats")
+    assert after["fontReloads"] == old["fontReloads"] == 0
+    assert after["coverChanges"] == old["coverChanges"] + 1
+    s.ses("reload")
+    unchanged = panel(s, "clock", 300)
+    assert unchanged["fontReloads"] == 0 and unchanged["coverChanges"] == 1
+    # A palette-only edit retains the panel and its exact position.
+    changed = s.change(base + 'accent = "#88d0ff"\n')
+    assert changed["fontReloads"] == 0 and changed["coverChanges"] == 1
+    assert panel(s, "clock", 300)["outputs"][0]["panel"] == old["outputs"][0]["panel"]
+    assert color_at_center() == second
 
+    presets = s.run(s.binary, "theme", "list").splitlines()
+    assert len(set(presets)) >= 10 and presets[0] == "ses"
+    for preset in presets:
+        st = s.change(base + f'preset = "{preset}"\n')
+        assert st["fontReloads"] == 0 and st["coverChanges"] == 1
+        assert panel(s, "clock", 300)["outputs"][0]["panel"] == old["outputs"][0]["panel"]
+        assert color_at_center(preset) == second
+    previous = s.ses("stats")
+    s.config.write_text(base + 'preset = "missing-preset"\n')
+    s.wait(lambda st: st["rejected"] > previous["rejected"], "invalid palette rollback")
+    assert panel(s, "clock", 300)["reloads"] == previous["reloads"]
+    assert color_at_center(presets[-1]) == second
+
+    s.config.write_text(base + 'accent = "SYNTHETIC_VALUE" # PRIVATE_COMMENT\n')
+    error = s.run(s.binary, "reload", success=False)
+    assert "accent" in error and "SYNTHETIC_VALUE" not in error and "PRIVATE_COMMENT" not in error
+    assert panel(s, "clock", 300)["reloads"] == previous["reloads"]
+    assert color_at_center(presets[-1]) == second
     old = s.ses("stats")
     s.config.write_text(base + 'iconFont = "/no/such/SES-font.ttf"\n')
     s.wait(lambda st: st["rejected"] > old["rejected"], "unreadable icon font")
@@ -344,7 +579,7 @@ mediaCover = "user.png"
     panel(s, "nearby", 182)
     s.key("Escape")
     panel(s, None)
-    print("Live external cover, font and snapshot validation, rollback and recovery OK")
+    print("All preset colors, stable geometry, external cover, font and snapshot rollback OK")
 
 
 def labels_and_reconfiguration(s):
@@ -404,17 +639,58 @@ def reconnect(s):
 def nested(s):
     s.seat()
     s.nest_niri()
-    s.start("--fixed-time")
+    config = "[bar]\niconOnly=['brightness']"
+    if args.shots:
+        # The reference has an available, icon-only backlight. Hiding the
+        # percentage alone cannot make this deterministic on a desktop PC.
+        # umockdev only changes the test process's view of sysfs. It works
+        # on CI hosts that disallow unprivileged user namespaces.
+        device = s.root / "backlight.umockdev"
+        device.write_text("""P: /devices/virtual/backlight/synthetic
+E: SUBSYSTEM=backlight
+A: type=raw
+A: max_brightness=100
+A: brightness=42
+""")
+        s.config.write_text(config)
+        s.daemon = s.spawn("umockdev-run", "--device", device, "--", s.binary, "daemon",
+                           "--fixed-time", "--config", s.config)
+        s.socket("ses-*/v1.sock", s.daemon)
+        s.wait(lambda st: st["services"]["brightness"]["percent"] == 42, "fixture backlight")
+    else:
+        s.start("--fixed-time", config=config)
     s.wait(lambda st: st["niri"], "niri EventStream")
     focus(s)
     grab(s, "niri-title")
     before = s.niri_msg("workspaces")
     second = next(w["id"] for w in before if w["idx"] == 2)
+    # The first warp after keyboard use can wake the outer cursor without
+    # delivering motion to the nested bar. Move inside the second workspace
+    # until SES sees the hover, then send exactly one click.
+    x = 83
+
+    def hover(st):
+        nonlocal x
+        if st["timers"]["tooltip"] or st["outputs"][0]["surfaces"] == 2:
+            return True
+        x = 84 if x == 83 else 83
+        s.swaymsg(f"seat seat0 cursor set {x} 12")
+        return False
+
+    s.wait(hover, "pointer entered nested workspace control")
     s.click(85, 12)
     s.wait(lambda st: st["outputs"][0]["activeWorkspace"] == second and
            not st["outputs"][0]["hasTitle"], "niri workspace switch")
     assert next(w["id"] for w in s.niri_msg("workspaces") if w["is_focused"]) == second
-    navigate(s, "niri")
+    # The niri feed is live but hosts no system services. Exercise the
+    # same switching sequence with service-unavailable panels as well.
+    # Keep the two icon-only targets independent of any backlight in /sys.
+    s.change("[bar]\nright=['bluetooth','network']")
+    for x, root in [(683, "clock"), (1348, "network"), (1313, "bluetooth")]:
+        s.click(x, 12)
+        panel(s, root)
+    s.key("Escape")
+    panel(s, None)
     s.click(53, 12)
     s.wait(lambda st: st["outputs"][0]["hasTitle"], "window title restoration")
     s.change("[bar]\nleft=[]")
@@ -427,10 +703,26 @@ def nested(s):
     # stays fixed. Only the nested compositor receives these niri commands.
     s.click(85, 12)
     s.wait(lambda st: st["outputs"][0]["activeWorkspace"] == second, "empty workspace")
+    nested_scale(s, live=True)
+    s.stop()
+    # This is still a real nested niri Wayland surface. --mock must use
+    # its own desktop state and must never connect to niri IPC.
+    s.start("--fixed-time", "--mock", config=HUB_FIXTURE)
+    assert not s.ses("stats")["niriListening"]
+    navigate(s, "niri")
+    nested_scale(s, live=False)
+    assert next(w["id"] for w in s.niri_msg("workspaces") if w["is_focused"]) == second
+
+
+def nested_scale(s, live):
     s.swaymsg("seat seat0 cursor set 100 600")
     s.ses("open", "hub")
     panel(s, "clock", 300)
-    for scale, width, height in [(1.25, 720, 300), (2, 360, 358), (1, 720, 300)]:
+    for scale, width, height in [(1.25, 720, 300), (1.5, 720, 300), (2, 360, 358), (1, 720, 300)]:
+        if live:
+            # With neither a media player nor a notification provider, only
+            # the calendar is present. It must keep its logical size.
+            width, height = 360, 300
         units = round(120 * scale)
         s.run("niri", "msg", "output", "winit", "scale", str(scale))
         until(lambda: s.niri_msg("outputs")["winit"]["logical"]["scale"] == scale,
@@ -438,18 +730,19 @@ def nested(s):
         def ready(st):
             output = st["outputs"][0]
             view = output["panel"]
-            return (st["keyboardFocus"] and st["niri"] and view and output["bar"]
+            return (st["keyboardFocus"] and st["niri"] == live and view and output["bar"]
                     and output["bar"]["scale120"] == view["scale120"] == units
                     and view["y"] == 26 and view["width"] == width and view["height"] == height
                     and abs(output["width"] - (2 * view["x"] + width)) <= 1)
         s.wait(ready, "niri live panel resize")
-        grab(s, f"niri-{units}")
-        if units == 240:
+        if not live:
+            grab(s, f"niri-{units}")
+        if units == 240 and not live:
             s.key("End", *(["Page_Down"] * 7))
             grab(s, "niri-240-scroll")
     s.key("Escape")
     panel(s, None)
-    print("Nested niri keeps an open panel focused and centered across 1.25x, 2x and 1x")
+    print("Nested niri keeps an open panel focused and centered across 1.25x, 1.5x, 2x and 1x")
 
 
 if __name__ == "__main__":
@@ -461,22 +754,30 @@ if __name__ == "__main__":
     if args.suite in ("sway", "both"):
         with Session(args.binary) as s:
             s.seat()
-            s.start("--mock", "--fixed-time")
+            s.start("--mock", "--fixed-time", config=HUB_FIXTURE)
             until(lambda: s.query("get_workspaces")[0]["rect"]["y"] == 26, message="exclusive zone")
             socket_tests(s)
+            stable_hover(s)
             navigate(s, "sway")
+            adaptive_bar(s)
             radios_and_levels(s)
             config(s)
             hotplug(s)
             focus(s)
         with Session(args.binary) as s:
+            late_keymap(s)
+        with Session(args.binary) as s:
             no_compositor_feed(s)
         with Session(args.binary) as s:
             xdg_configuration(s)
         with Session(args.binary) as s:
+            declarative_links(s)
+        with Session(args.binary) as s:
             standalone(s)
         with Session(args.binary) as s:
             external_files(s)
+        with Session(args.binary) as s:
+            asynchronous_fonts(s)
         with Session(args.binary) as s:
             labels_and_reconfiguration(s)
         with Session(args.binary) as s:

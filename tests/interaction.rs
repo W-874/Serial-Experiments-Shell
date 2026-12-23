@@ -104,7 +104,7 @@ fn direct_switch_keeps_one_panel_and_keyboard_focus_is_local() {
 #[test]
 fn media_timer_has_one_owner_and_does_not_run_after_close() {
     let mut s = open("hub");
-    let position = |s: &Shell| s.state().track.as_ref().unwrap().position;
+    let position = |s: &Shell| s.state().media.track.as_ref().unwrap().position;
     assert!(s.playing());
     s.progress(2);
     assert_eq!(position(&s), 94);
@@ -115,7 +115,7 @@ fn media_timer_has_one_owner_and_does_not_run_after_close() {
     s.command(Command::PlayPause);
     s.progress(104);
     assert_eq!(position(&s), 1);
-    assert_eq!(s.state().track.as_ref().unwrap().name, "Twilight");
+    assert_eq!(s.state().media.track.as_ref().unwrap().name, "Twilight");
     s.open(SCREEN, Audio, false);
     assert!(!s.playing());
     s.close();
@@ -139,8 +139,12 @@ fn media_timer_has_one_owner_and_does_not_run_after_close() {
 fn calendar_wraps_year_and_notifications_scroll_independently() {
     let now = Instant::now();
     let mut mock = Mock::default();
-    mock.0.notifications = vec![mock.0.notifications[0].clone(); 8];
-    let mut s = Shell::new(Config::default(), mock, preview::time());
+    mock.0.notices.items = vec![mock.0.notices.items[0].clone(); 8];
+    let mut s = Shell::new(
+        Config::parse("[modules]\nnotifications=true").unwrap(),
+        mock,
+        preview::time(),
+    );
     s.open(SCREEN, Clock, false);
     keys(&mut s, &[Key::Right], now);
     assert_eq!(s.panel.as_ref().unwrap().month.year(), 2027);
@@ -191,53 +195,115 @@ fn focus_is_not_a_connection_and_credentials_do_not_survive_a_panel() {
     let now = Instant::now();
     keys(&mut s, &[Key::Next, Key::Next, Key::Next, Key::Next], now);
     assert_eq!(s.panel.as_ref().unwrap().focused(), Some(&Action::Wifi(1)));
-    assert_eq!(s.state().connected, Some(0));
-    keys(&mut s, &[Key::Enter, Key::Character(9), Key::Escape], now);
+    assert_eq!(s.state().wifi.connected, Some(0));
+    keys(&mut s, &[Key::Enter], now);
+    assert_eq!(page(&s), &Page::Network(1));
+    assert!(s.approval().is_none());
+    keys(&mut s, &[Key::Escape], now);
     assert_eq!(s.panel.as_ref().unwrap().focused(), Some(&Action::Wifi(1)));
-    keys(&mut s, &[Key::Enter, Key::Enter], now);
-    assert_eq!(page(&s), &Page::Credentials(1));
-    keys(&mut s, &[Key::Character(9)], now);
+    keys(&mut s, &[Key::Enter, Key::End, Key::Enter], now);
+    let stale = s.approval().unwrap().token;
+    s.edit_approval(stale, Some("testonly"));
     s.close();
-    s.activate(SCREEN, Action::Submit(1), None, now);
+    assert!(s.approval().is_none());
     s.open(SCREEN, Network, false);
     click(&mut s, 90., 110., now);
+    keys(&mut s, &[Key::End, Key::Enter], now);
+    let token = s.approval().unwrap().token;
+    assert_ne!(stale, token);
+    s.edit_approval(stale, Some("testonly"));
+    assert!(s.approval().unwrap().detail.is_empty());
     keys(&mut s, &[Key::Enter], now);
-    assert_eq!(page(&s), &Page::Credentials(1));
-    assert_eq!(s.state().connected, Some(0));
-    keys(&mut s, &[Key::Character(8), Key::Enter], now);
-    assert_eq!(s.state().connected, Some(1));
+    assert!(s.approval().unwrap().invalid);
+    assert_eq!(s.state().wifi.connected, Some(0));
+    s.edit_approval(token, Some("testonly"));
+    assert_eq!(*s.approval().unwrap().detail, "••••••••");
+    keys(&mut s, &[Key::Enter], now);
+    assert!(s.approval().is_none());
+    assert_eq!(s.state().wifi.connected, Some(1));
     click(&mut s, 90., 110., now);
-    click(&mut s, 90., 203., now);
-    assert_eq!(s.state().connected, None);
+    keys(&mut s, &[Key::End, Key::Enter], now);
+    assert!(matches!(page(&s), Page::Disconnect(1, _)));
+    keys(&mut s, &[Key::Escape], now);
+    assert_eq!(s.state().wifi.connected, Some(1));
+    keys(&mut s, &[Key::End, Key::Enter, Key::End, Key::Enter], now);
+    assert_eq!(s.state().wifi.connected, None);
     assert_eq!(page(&s), &Page::Main(Network));
     click(&mut s, 90., 110., now);
-    assert_eq!(s.state().connected, Some(1));
+    assert_eq!(s.state().wifi.connected, None);
+    keys(&mut s, &[Key::End, Key::Enter], now);
+    assert_eq!(s.state().wifi.connected, Some(1));
+}
+
+#[test]
+fn scanning_allows_selection_and_pair_only_does_not_connect_or_trust() {
+    let mut s = open("bluetooth");
+    let now = Instant::now();
+    s.command(Command::Scan(Bluetooth));
+    click(&mut s, 130., 110., now);
+    assert_eq!(page(&s), &Page::Device(1));
+    s.command(Command::PairAndConnect(1));
+    assert!(!s.state().bluetooth.devices[1].paired);
+    click(&mut s, 130., 112., now);
+    let d = &s.state().bluetooth.devices[1];
+    assert!(d.paired && !d.connected && !d.trusted);
+    s.command(Command::SetDeviceConnected(1, true));
+    assert!(!s.state().bluetooth.devices[1].connected);
+    click(&mut s, 130., 110., now);
+    keys(&mut s, &[Key::End, Key::Enter], now);
+    let d = &s.state().bluetooth.devices[1];
+    assert!(d.paired && d.connected && !d.trusted);
 }
 
 #[test]
 fn paired_devices_and_audio_share_only_confirmed_mock_state() {
     let mut s = open("bluetooth");
     let now = Instant::now();
+    let confirm = [Key::End, Key::Enter];
     click(&mut s, 130., 110., now);
-    assert_eq!(page(&s), &Page::Pair(1));
-    assert!(!s.state().devices[1].paired);
-    keys(&mut s, &[Key::End, Key::Enter], now);
-    assert!(s.state().devices[1].connected);
+    assert_eq!(page(&s), &Page::Device(1));
+    assert!(!s.state().bluetooth.devices[1].paired);
+    keys(&mut s, &confirm, now);
+    assert!(s.state().bluetooth.devices[1].connected);
     click(&mut s, 130., 110., now);
+    assert!(
+        !frame(&s)
+            .targets
+            .iter()
+            .any(|t| matches!(t.action, Action::Page(Page::Remove(..))))
+    );
+    click(&mut s, 130., 112., now);
+    assert!(matches!(page(&s), Page::Trust(1, _)));
+    assert!(!s.state().bluetooth.devices[1].trusted);
+    keys(&mut s, &confirm, now);
+    assert!(s.state().bluetooth.devices[1].trusted);
     click(&mut s, 130., 110., now);
-    assert!(s.state().devices[1].trusted);
-    click(&mut s, 130., 153., now);
-    assert!(!s.state().devices[1].paired);
+    keys(&mut s, &confirm, now);
+    assert!(!s.state().bluetooth.devices[1].connected);
+    click(&mut s, 130., 110., now);
+    click(&mut s, 130., 112., now);
+    assert!(matches!(page(&s), Page::Remove(Bluetooth, 1, _)));
+    assert!(s.state().bluetooth.devices[1].paired);
+    keys(&mut s, &confirm, now);
+    assert!(!s.state().bluetooth.devices[1].paired);
     s.command(Command::Bluetooth);
-    assert_eq!(s.state().output, 1);
+    assert!(
+        s.state().bluetooth.bluetooth_on,
+        "unconfirmed writes are inert"
+    );
+    s.activate(SCREEN, Action::Page(Page::RadioPower(Bluetooth)), None, now);
+    keys(&mut s, &confirm, now);
+    assert!(!s.state().bluetooth.bluetooth_on);
+    assert_eq!(s.state().audio.output, Some(0));
+    assert_eq!(s.state().audio.outputs, ["内置扬声器"]);
     s.open(SCREEN, Audio, false);
     assert!(
         frame(&s)
-            .find(&Action::Device(Command::SelectOutput(0)))
+            .find(&Action::Device(Command::SelectOutput(1)))
             .is_none()
     );
     keys(&mut s, &[Key::Home, Key::Right, Key::Right, Key::Left], now);
-    assert_eq!(s.state().volume, 66);
+    assert_eq!(s.state().audio.volume, 66);
     let f = frame(&s);
     let track = f
         .find(&Action::Adjust(Slider::Volume))
@@ -246,12 +312,12 @@ fn paired_devices_and_audio_share_only_confirmed_mock_state() {
         .unwrap();
     assert_eq!(track, Rect::new(54, 24, 238, 10));
     click(&mut s, track.cx() as f64, 29., now);
-    assert_eq!(s.state().volume, 50);
+    assert_eq!(s.state().audio.volume, 50);
     s.adjust(Slider::App(1), -90);
-    assert_eq!(s.state().apps[1].1, 0);
-    assert_eq!(s.state().apps[0].1, 64);
+    assert_eq!(s.state().audio.apps[1].1, 0);
+    assert_eq!(s.state().audio.apps[0].1, 64);
     s.adjust(Slider::Brightness, 50);
-    assert_eq!(s.state().brightness, 100);
+    assert_eq!(s.state().level(Slider::Brightness), Some(100));
 }
 
 #[test]

@@ -1,0 +1,21 @@
+// Optional SES style for niri. Include last, after any other layout rules.
+// No key bindings, autostart commands or output definitions are changed.
+include "wallpaper.kdl"
+
+layout {
+    gaps 4
+    focus-ring { off; }
+    border {
+        on
+        width 2
+        active-color "#7dcfff"
+        inactive-color "#777777"
+    }
+    shadow { off; }
+}
+
+window-rule {
+    geometry-corner-radius 0
+    clip-to-geometry true
+    draw-border-with-background false
+}

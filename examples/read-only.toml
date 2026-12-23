@@ -1,0 +1,15 @@
+# Live values without device writes or workspace changes.
+[services]
+readOnly = true
+volumeLimit = 80
+
+[bar]
+left = ["workspaces"]
+center = ["clock"]
+right = ["bluetooth", "network", "audio", "brightness", "battery", "control-center"]
+
+[modules]
+notifications = false
+power = false
+lock = false
+night-light = false

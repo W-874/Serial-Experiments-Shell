@@ -1,10 +1,15 @@
 //! Panel composition and input share a typed set of targets. A redraw never
 //! sends a device command. Only events from the host may do that.
 mod bar;
+mod clips;
 mod components;
 mod hub;
 mod interaction;
 mod menus;
+mod notices;
+mod search;
+mod services;
+mod tray;
 pub use interaction::Shell;
 
 use crate::{
@@ -19,14 +24,17 @@ use chrono::NaiveDate;
 pub enum Page {
     Main(Module),
     Network(usize),
-    Credentials(usize),
+    BatteryInfo,
+    Disconnect(usize, u64),
     Device(usize),
-    Pair(usize),
     Confirm(SessionAction),
+    SessionRequest(SessionAction),
+    RadioPower(Module),
+    Remove(Module, usize, u64),
+    Trust(usize, u64),
     Message(String),
     Share(String),
     Notice(usize),
-    BatteryInfo,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,8 +45,18 @@ pub enum Action {
     Back,
     Close,
     Device(Command),
+    ConfirmDevice(Command, u64),
+    ShowNotice(u32),
+    TrayItem(u64),
+    Launch(usize, Option<usize>),
+    ProgramOptions(usize),
+    ProgramBack,
+    ClipSelect(u64),
+    ClipRemove(u64),
+    ClipClear,
+    ClipPrivacy,
+    Approval(u64, bool),
     Wifi(usize),
-    Submit(usize),
     Scan(Module),
     Adjust(Slider),
     Seek,
@@ -67,11 +85,12 @@ pub enum Key {
     End,
     PageUp,
     PageDown,
+    TogglePrivacy,
+    ClearHistory,
     Backspace,
-    Character(usize),
     Delete,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     pub rect: Rect,
     pub name: String,
@@ -79,6 +98,10 @@ pub struct Target {
     pub track: Option<Rect>,
 }
 impl Target {
+    pub(crate) fn hit(targets: &[Self], x: f64, y: f64) -> Option<&Self> {
+        targets.iter().rev().find(|t| t.rect.contains(x, y))
+    }
+
     pub fn value(&self, x: f64) -> Option<u8> {
         let r = self.track?;
         Some(
@@ -89,6 +112,9 @@ impl Target {
     }
 }
 
+thread_local! {
+    pub(crate) static FRAMES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
 pub struct Frame {
     pub scene: Scene,
     pub targets: Vec<Target>,
@@ -99,7 +125,7 @@ pub struct Frame {
 
 impl Frame {
     pub fn hit(&self, x: f64, y: f64) -> Option<&Target> {
-        self.targets.iter().rev().find(|t| t.rect.contains(x, y))
+        Target::hit(&self.targets, x, y)
     }
     pub fn find(&self, action: &Action) -> Option<&Target> {
         self.targets.iter().find(|t| &t.action == action)
@@ -149,21 +175,29 @@ pub struct Panel {
     pub month: NaiveDate,
     pub notification_offset: usize,
     history: Vec<Location>,
-    // Simulated input keeps a count only, never the credential itself.
-    typed: usize,
     error: Option<&'static str>,
-    scan: Option<std::time::Instant>,
 }
 impl Panel {
+    fn section(&self) -> Module {
+        std::iter::once(&self.location)
+            .chain(self.history.iter().rev())
+            .find_map(|location| match location.page {
+                Page::Main(module) => Some(module),
+                Page::Confirm(SessionAction::Lock) | Page::SessionRequest(SessionAction::Lock) => {
+                    Some(Module::Lock)
+                }
+                Page::Confirm(_) | Page::SessionRequest(_) => Some(Module::Power),
+                _ => None,
+            })
+            .unwrap_or(self.root)
+    }
     fn push(&mut self, page: Page) {
         self.history
             .push(std::mem::replace(&mut self.location, Location::new(page)));
         self.reset_transient();
     }
     fn reset_transient(&mut self) {
-        self.typed = 0;
         self.error = None;
-        self.scan = None;
     }
     fn pop(&mut self) -> bool {
         self.reset_transient();
@@ -195,13 +229,14 @@ impl<'a> View<'a> {
         focus: Option<&'a Action>,
         hover: Option<&'a Action>,
     ) -> Self {
+        FRAMES.set(FRAMES.get() + 1);
         Self {
             theme,
             focus,
             hover,
             back_to_controls: false,
             frame: Frame {
-                scene: Scene::new(w, h, theme.background),
+                scene: Scene::new(w, h, theme.surface),
                 targets: vec![],
                 max_scroll: 0,
                 notification_area: None,

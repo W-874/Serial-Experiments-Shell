@@ -1,0 +1,38 @@
+# Use in a dedicated session. Includes background services.
+[bar]
+right = ["tray", "bluetooth", "network", "audio", "brightness", "battery", "control-center", "power"]
+
+[modules]
+notifications = true
+tray = true
+osd = true
+wallpaper = true
+power-profiles = true
+clipboard = true
+
+[clipboard]
+# Start paused. Press F2 in the clipboard panel to begin collecting.
+privacy = true
+historyLimit = 25
+maxBytes = 8388608
+
+[launcher]
+history = false
+
+[controlCenter]
+pinned = ["clipboard", "microphone", "lock"]
+exclude = ["keyboard", "display"]
+
+[tray]
+maxItems = 6
+
+[wallpaper]
+color = "#172033"
+
+[notifications]
+timeoutMs = 4000
+historyLimit = 30
+
+[services]
+externalAgents = true
+bluetoothAgent = true

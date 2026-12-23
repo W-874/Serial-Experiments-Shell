@@ -1,0 +1,10 @@
+# Requires foot in PATH for entries with Terminal=true.
+[launcher]
+terminal = ["foot", "--"]
+history = false
+
+[modules]
+launcher = true
+
+[services]
+externalAgents = true

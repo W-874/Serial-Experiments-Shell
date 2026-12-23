@@ -4,7 +4,7 @@ set -euo pipefail
 # The reference PNGs are never inputs to SES. All scenes use the same shaper,
 # geometry, focus targets and rasterizer as the native daemon.
 binary=${1:-target/release/ses}
-dest=${2:-docs/screenshots}
+dest=${2:-renders/screenshots}
 mkdir -p "$dest"/{review,panels,variants}
 "$binary" render review --out "$dest/review"
 "$binary" render all --out "$dest/panels"

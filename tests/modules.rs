@@ -105,15 +105,76 @@ fn replacing_volume_preserves_unrelated_device_actions_and_all_ui_paths() {
     let panel = |s: &Shell| s.panel_frame(&layout, 1366, 768, None).unwrap();
     shell.key(&panel(&shell), Key::Home, now);
     shell.key(&panel(&shell), Key::Right, now);
-    assert_eq!(shell.state().volume, 65);
+    assert_eq!(shell.state().audio.volume, 65);
 
     shell.open(OUTPUT, Module::Controls, false);
     let frame = panel(&shell);
     let volume = frame.find(&Action::Adjust(Slider::Volume)).unwrap();
     assert_eq!(volume.name, "音量 65%");
     shell.activate(OUTPUT, volume.action.clone(), Some(100), now);
-    assert_eq!(shell.state().volume, 65);
+    assert_eq!(shell.state().audio.volume, 65);
     let brightness = frame.find(&Action::Adjust(Slider::Brightness)).unwrap();
     shell.activate(OUTPUT, brightness.action.clone(), Some(100), now);
-    assert_eq!(shell.state().brightness, 100);
+    assert_eq!(shell.state().level(Slider::Brightness), Some(100));
+}
+
+#[test]
+fn independent_media_calendar_and_microphone_with_no_bar_clock_or_audio_panel() {
+    use Module::*;
+    let mut cfg = Config::default();
+    cfg.bar.enable = false;
+    cfg.modules.extend([(Clock, false), (Audio, false)]);
+    let mut shell = Shell::new(cfg, Mock::default(), preview::time());
+    let layout = shell.layout(OUTPUT, 1366, &MockDesktop::default().desktop(OUTPUT));
+    for kind in [Media, Calendar, Mic] {
+        assert!(shell.open(OUTPUT, kind, false));
+        let frame = shell.panel_frame(&layout, 1366, 768, None).unwrap();
+        assert_eq!(frame.scene.w, 360);
+        assert_eq!(frame.find(&Action::Seek).is_some(), kind == Media);
+        assert_eq!(shell.playing(), kind == Media);
+        assert_eq!(frame.find(&Action::Today).is_some(), kind == Calendar);
+        assert_eq!(
+            frame.find(&Action::Device(Command::Mic)).is_some(),
+            kind == Mic
+        );
+        assert!(frame.find(&Action::Adjust(Slider::Volume)).is_none());
+        assert!(frame.notification_area.is_none());
+    }
+}
+
+#[test]
+fn exclusive_names_and_profiles_are_opt_in_even_for_simulation() {
+    use Module::*;
+    let cfg = Config::default();
+    for module in [
+        Notifications,
+        Tray,
+        PowerProfiles,
+        Clipboard,
+        Osd,
+        Wallpaper,
+    ] {
+        assert!(!cfg.enabled(module), "{module:?}");
+    }
+    let mut shell = Shell::new(cfg, Mock::default(), preview::time());
+    assert!(!shell.open(OUTPUT, Notifications, false));
+    assert!(!shell.open(OUTPUT, PowerProfiles, false));
+    let cfg = Config::parse(
+        "[modules]\nnotifications=true\npower-profiles=true\ntray=true\nclipboard=true",
+    )
+    .unwrap();
+    shell.reload(cfg.clone());
+    assert!(shell.open(OUTPUT, Notifications, false));
+    assert!(shell.open(OUTPUT, PowerProfiles, false));
+    assert!(!shell.available(Tray) && !shell.available(Clipboard));
+    let mut limited = cfg.clone();
+    limited.services.read_only = true;
+    shell.reload(limited);
+    assert!(shell.state().read_only());
+    assert!(!shell.available(Notifications));
+    shell.reload(cfg.clone());
+    assert!(shell.available(Notifications));
+    let mut forced = Shell::new(cfg, Mock::new(true), preview::time());
+    forced.reload(Config::default());
+    assert!(forced.state().read_only());
 }

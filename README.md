@@ -1,91 +1,83 @@
 # Serial Experiments Shell
 
-**SES · Phase 1 · 原生 Wayland 桌面原型**
+[简体中文](README.zh-CN.md) · [Wiki](https://github.com/W-874/Serial-Experiments-Shell/wiki) · [Quick start](#quick-start) · [Gallery](manual/gallery.md) · [Configuration](manual/configuration/README.md) · [Releases](https://github.com/W-874/Serial-Experiments-Shell/releases)
 
-26 像素的顶栏，一次点击直达常用操作。左侧是工作区和窗口标题，中间的时钟打开媒体、通知和月历，移出顶栏的操作可以在控制中心找到。
+Serial Experiments Shell (SES) is a modular Wayland bar and desktop shell for Linux, written in Rust. Run a single clock on a top bar, invoke standalone panels from compositor shortcuts, or enable an application launcher, media controls, notifications, system tray, wallpaper, OSD and in-memory clipboard history. Window management, monitor placement and global shortcuts stay with the compositor.
 
-![信息中心，1366 × 768，来自隔离的 Wayland 会话](docs/screenshots/wayland/sway-hub.png)
+![SES on a private Sway display with the launcher, a notification and the volume indicator](assets/screenshots/desktop.png)
 
-[六页视觉对照和全部截图](docs/VALIDATION.md) · [配置与交互](docs/USAGE.md) · [性能报告](docs/PERFORMANCE.md) · [实现与限制](docs/ENGINEERING.md) · [上游及署名](docs/SOURCES.md)
+Captured on headless Sway with synthetic applications and device data. [See all panels and ten palettes](manual/gallery.md). Icon, font and logo attributions are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-## 先看效果
+## Design and scope
 
-在启用 Flakes 的 Linux 上，进入仓库运行下列命令。第一条生成单张图，第二条重建与 SES-04 附录对应的六页图，第三条生成所有单独场景。这几条命令不连接当前桌面。请先确认系统能通过 `fc-match` 找到需要的字体，或在配置里指定自己的字体文件。
+- **Modular and on-demand**: Choose a clock-only bar, bar-less panels, or a fuller desktop in TOML or Nix. Disabled modules stay inactive, and service subscriptions track enabled features and active consumers.
+- **Single foreground process**: One Rust process drives the bar, panels, overlays and local IPC across outputs using a CPU renderer. There is no graphical settings center.
+- **Compositor-independent core**: Generic Wayland layer-shell and desktop protocols work across compositors, with optional niri IPC when available. Window rules, keybindings and output arrangement remain in your compositor.
+- **Declarative and scriptable**: Edit TOML with live reload, manage hosts with NixOS or Home Manager modules, and script panels, state queries and hardware keys through `ses` CLI subcommands.
 
-```sh
-nix run . -- render hub --out hub.png
-nix run . -- render review --out renders/review
-nix run . -- render all --out renders/panels
-```
+## Quick start
 
-预览使用固定的 2026-12-21 02:41 和设备快照。月历六行的专用样本采用 2026-11-01。桌面区域用单色衬底，Bar 和面板保持不透明纯黑。`render` 默认使用项目参数，想预览自己的配置可加 `--config 路径`。附近分享预览从仓库根目录的 `fixtures/nearby.json` 读取，其他目录需通过 `--config` 指定快照。
-
-**安装包只有一个可执行文件。** SES 不附带字体、图标文件、封面、壁纸或设备快照文件。默认从系统按字体族查找 JetBrains Mono、Noto Sans CJK SC 和 **JetBrainsMono Nerd Font**。所有 42 个语义图标都使用最后一个字体族，找不到时退回到短标签。播放区没有指定封面时显示同一字体的专辑符号。可自行声明字体族、绝对文件路径及本地 PNG，详见[系统字体和素材](docs/USAGE.md#系统字体和素材)。
-
-## 构建与运行
+From a source checkout with Rust 1.92 or newer, Cargo, a C linker, `pkg-config`, Fontconfig, installed fonts and development files for `libxkbcommon`, `libdbus` and `libpulse`, build SES and verify a sample without connecting to your desktop:
 
 ```sh
-nix build
-./result/bin/ses check-config --config examples/full.toml
-./result/bin/ses daemon --mock --config examples/full.toml
-```
-
-最后一条在当前 Wayland 会话前台创建一条额外的 Bar，并在每个输出顶部保留 26 个逻辑像素。按 Ctrl+C 停止这个前台进程。想保留既有 Bar 时，用 [standalone.toml](examples/standalone.toml) 启动，通过命令打开所需面板。无需修改 NixOS、Home Manager 或登录会话。推荐先用离屏预览或下方的隔离测试。
-
-- **真实路径**包括 Wayland Layer Shell、共享内存、指针和键盘、逐屏缩放、TOML 校验和重载、本地控制套接字。去掉 `--mock` 后，若存在 `NIRI_SOCKET`，工作区和标题从 niri 获取。点击工作区会真实切换它。缺少 niri 时，相关项隐藏，其他面板仍可用。
-- **模拟路径**包括网络、蓝牙、媒体、通知、音频、亮度、电池和会话操作。即使去掉 `--mock`，这些操作仍只影响内存中的样本。请勿输入真实口令。模拟锁定不提供安全保护。日历和时钟在正常运行时使用本机时间。
-- **附近分享**默认关闭。用 [nearby.toml](examples/nearby.toml) 启用离线示例，`snapshot` 相对配置文件解析。仅验证公共组件、动作与过期处理，没有设备发现、网络监听或文件传输。
-- **留待后续**的项目包括真实系统服务、独立 `sesctl`、Home Manager 模块、Headless Service、启动器、托盘与外部插件宿主。启动器图标目前只说明尚未配置。SES 不申请通知服务名，不替换已有守护进程。
-
-另开一个同会话终端即可控制运行中的实例。输出名可从 `stats` 获取。
-
-```sh
-./result/bin/ses toggle hub
-./result/bin/ses open network
-./result/bin/ses open bluetooth --output eDP-1
-./result/bin/ses toggle control-center
-./result/bin/ses close
-./result/bin/ses stats
-```
-
-点击另一入口直接切换，重复点击或点击外部关闭。Esc 从二级页返回，在主页关闭。Tab、方向键和 Enter 可操作菜单。音量支持滚轮和中键静音。
-
-## 配置
-
-`daemon` 和 `check-config` 默认读取 `$XDG_CONFIG_HOME/ses/config.toml`，未设置 XDG 路径时用 `~/.config/ses/config.toml`。默认文件缺失时使用内置值，不创建文件。显式指定的 `--config` 必须存在。
-
-| 目标 | 示例 |
-|---|---|
-| 默认 SES-04 布局 | [full.toml](examples/full.toml) |
-| 隐藏蓝牙和亮度入口，保留控制中心操作 | [compact.toml](examples/compact.toml) |
-| 不同输出使用不同的 Bar | [multi-output.toml](examples/multi-output.toml) |
-| 保留已有顶栏 | [standalone.toml](examples/standalone.toml) |
-| 显示离线扩展 | [nearby.toml](examples/nearby.toml) |
-
-交接包的 [example.toml](example.toml) 保持原样，显式指定了早期的 Symbols Nerd Font。日常使用推荐上方 `examples/` 内的新版配置。编辑后自动重载，校验失败保留旧配置。也可手动运行 `ses reload`。
-
-## 开发与测试
-
-```sh
-nix develop
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked
 cargo build --release --locked
-bash scripts/screenshots.sh target/release/ses renders/check
+export PATH="$PWD/target/release:$PATH"
+ses --version
+ses check-config --config examples/standalone.toml
+ses render hub --out hub.png
 ```
 
-无 Nix 时需要 Linux、Rust 1.92 或更高版本、C 链接器、pkg-config 和 libxkbcommon 开发文件。构建输出在 `target/release/ses`。运行时按字体族查找需要系统 Fontconfig 工具。三个字体都使用绝对路径时，无需 `fc-match`。Flake 锁定工具链与构建依赖，不安装字体。
+Using Nix flakes? Run `nix build` and `export PATH="$PWD/result/bin:$PATH"` instead of the first two lines. Ready-to-evaluate NixOS and Home Manager flakes live under [examples/nix](examples/nix/) and are documented in [the Nix integration guide](manual/integration/nix.md). See [installation and removal](manual/getting-started/README.md) for fonts, optional system services and startup.
 
-以下测试在临时目录启动无头 Sway，再在其中启动嵌套 niri。测试程序主动清除继承的显示和 IPC 地址，只向临时会话发输入。测试工具独立于运行时包。
+For a safe live trial, use a Wayland session with layer-shell support and no other SES instance on the same display. This standalone example draws no bar and leaves notification and tray ownership untouched. Keep it running in the foreground:
 
 ```sh
-nix develop .#test
-cargo build --locked --example test-seat
-cargo build --locked --release
-bash scripts/with-test-fonts.sh cargo test --workspace --locked
-bash scripts/with-test-fonts.sh python3 scripts/test-wayland.py --binary target/release/ses --shots renders/wayland
-python3 scripts/review.py --native renders/wayland
+ses daemon --read-only --config examples/standalone.toml
 ```
 
-精确像素测试的脚本只查找并核对本机已有字体，不下载文件。普通渲染可以使用其他版本。复现长时测量前请看[测试口径](docs/PERFORMANCE.md)。已实际验证 x86_64 NixOS 和嵌套 niri。其他硬件、真实输入法与读屏器仍需验证。项目的发行许可证尚未确定。
+In a second terminal with the same `PATH` and Wayland display, open a panel, inspect the running daemon and shut it down cleanly. Panels request keyboard focus; when entering commands one at a time, press `Esc` to return focus to the terminal before continuing:
+
+```sh
+ses open audio
+ses stats
+ses close
+ses quit
+```
+
+## Minimal bar configuration
+
+Save this as `bar.toml` and run `ses daemon --config bar.toml`. Running a second bar alongside an existing one may reserve extra top screen space. Clicking the clock opens the hub. Editing the file reloads it automatically, or run `ses reload`.
+
+```toml
+[bar]
+left = []
+center = ["clock"]
+right = []
+```
+
+Next, explore the [workstation](examples/configs/workstation.toml) or [laptop](examples/configs/laptop.toml) layouts, or walk through the [first-session tutorial](manual/getting-started/tutorial.md). Read the [migration guide](manual/getting-started/migration.md) and [security and privacy notes](manual/security.md) before enabling [the daily desktop](examples/daily.toml), which turns on writable device controls, notifications, tray and in-memory clipboard history. Keep your external screen locker and authentication agents.
+
+## Status, benchmarks and known limitations
+
+SES **v0.1.0** is an early public source release. Most UI labels are in Simplified Chinese; TOML keys, CLI commands and both manuals use exact English identifiers. The default look uses an opaque black, square-edged bar with cyan selection and compact panels.
+
+- **Compositors**: Headless Sway and nested niri are verified in automated tests. Workspaces, window titles and clipboard support depend on the protocols exposed by the compositor. Hyprland and River integration are unverified. See the [protocol matrix and bindings](manual/integration/compositors.md).
+- **Hardware and services**: Audio uses PulseAudio or a PipeWire-compatible server. Battery, backlight, Wi-Fi, Bluetooth and power profiles require corresponding hardware and system services (UPower, logind, NetworkManager, BlueZ, `power-profiles-daemon`). External monitor brightness via DDC/CI is not supported.
+- **Scoped performance**: On headless Sway with simulated services (three 5-minute runs each), median idle PSS was 8.3 MiB for a clock-only bar and 11.1 MiB for the daily desktop layout. See [methodology, hardware and limits](manual/performance/README.md); numbers depend on hardware, outputs, fonts and wallpapers.
+- **Unverified areas**: Physical suspend/resume cycles, broad Bluetooth/Wi-Fi hardware interoperability, AArch64 hardware and prolonged real-session desktop replacement still require live validation. Keep a working fallback shell.
+
+## Documentation
+
+The full bilingual handbook is maintained in `manual/` and published to the [GitHub Wiki](https://github.com/W-874/Serial-Experiments-Shell/wiki) ([中文 Wiki](https://github.com/W-874/Serial-Experiments-Shell/wiki/Home-zh-CN)).
+
+| Task | Guide |
+|---|---|
+| Understand SES and start safely | [Manual home](manual/README.md) · [Overview & FAQ](manual/overview.md) · [Installation](manual/getting-started/README.md) · [First session](manual/getting-started/tutorial.md) |
+| Migrate or diagnose issues | [Migration](manual/getting-started/migration.md) · [Troubleshooting](manual/getting-started/troubleshooting.md) · [Security & privacy](manual/security.md) |
+| Configure layout, modules and themes | [Configuration](manual/configuration/README.md) · [All 108 fields](manual/configuration/fields.md) · [Modules](manual/modules/README.md) · [Themes & export](manual/integration/themes.md) |
+| Integrate with your desktop | [CLI & IPC](manual/integration/cli.md) · [Compositors](manual/integration/compositors.md) · [NixOS & Home Manager](manual/integration/nix.md) |
+| Develop, release and contribute | [Development](manual/development/README.md) · [Architecture](manual/development/architecture.md) · [Wiki maintenance](manual/wiki.md) · [Release policy](manual/release.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) |
+
+## License and notices
+
+SES source code and documentation are licensed under the **GNU General Public License v3.0 or later** ([GPL-3.0-or-later](LICENSE)). Workspace crates keep `publish = false`. Third-party palettes, icon glyphs, fonts and references retain their own terms; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [source and asset provenance](manual/development/provenance.md).

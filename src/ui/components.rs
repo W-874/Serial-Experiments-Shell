@@ -3,9 +3,24 @@
 use super::{Action, View};
 use crate::{
     backend::{DeviceKind, Slider, State},
+    config::Color,
     layout::Rect,
-    render::{Align, Icon},
+    render::{Align, Icon, Scene},
 };
+impl Scene {
+    /// SES-04 segmented track shared by interactive sliders and passive OSDs.
+    pub(crate) fn meter(&mut self, track: Rect, value: u8, on: Color, off: Color) {
+        let count = (track.w + 2) / 8;
+        let filled = (i32::from(value) * count + 50) / 100;
+        for i in 0..count {
+            self.fill(
+                Rect::new(track.x + i * 8, track.y, 6, track.h),
+                if i < filled { on } else { off },
+            );
+        }
+    }
+}
+
 pub(super) const PAD: i32 = 18;
 pub(super) const ROW: i32 = 43;
 
@@ -56,6 +71,7 @@ impl<'a> Row<'a> {
 pub(super) fn device_icon(kind: DeviceKind) -> Icon {
     match kind {
         DeviceKind::Headphones => Icon::Headphones,
+        DeviceKind::Speaker => Icon::Volume,
         DeviceKind::Keyboard => Icon::Keyboard,
         DeviceKind::Phone => Icon::Phone,
         DeviceKind::Other => Icon::Bluetooth,
@@ -133,7 +149,7 @@ impl View<'_> {
             Align::Right,
         );
         if row.checked {
-            let checked = self.color(focused, t.accent);
+            let checked = self.color(focused, t.success);
             self.frame.scene.icon(w - 25, y, Icon::Check, 12, checked);
         } else if enabled {
             self.frame.scene.icon(w - 25, y, Icon::Right, 11, dim);
@@ -208,7 +224,7 @@ impl View<'_> {
         let w = self.w();
         self.frame
             .scene
-            .fill(Rect::new(PAD, y, w - 2 * PAD, 1), self.theme.track);
+            .fill(Rect::new(PAD, y, w - 2 * PAD, 1), self.theme.border);
     }
 
     pub(super) fn slider(&mut self, y: i32, slider: Slider, leading: Leading<'_>, s: &State) {
@@ -220,15 +236,19 @@ impl View<'_> {
             Leading::Icon(_) if slider == Slider::Brightness => "亮度",
             Leading::Icon(_) => "音量",
         };
-        let focused = self.target(
-            Rect::new(0, y - 20, w, 41),
-            Action::Adjust(slider),
-            format!("{name} {value}%"),
-        );
+        let enabled = !s.read_only()
+            && s.level(slider).is_some()
+            && (slider != Slider::Brightness || s.backlight.writable);
+        let focused = enabled
+            && self.target(
+                Rect::new(0, y - 20, w, 41),
+                Action::Adjust(slider),
+                format!("{name} {value}%"),
+            );
         let accent = self.color(focused, t.accent);
         let fg = self.color(focused, t.foreground);
         let dim = self.color(focused, t.secondary);
-        let muted = slider == Slider::Volume && s.muted;
+        let muted = slider == Slider::Volume && s.audio.muted;
         let (x, max_segments, number_color, size) = match leading {
             Leading::Icon(icon) => {
                 self.frame
@@ -250,20 +270,15 @@ impl View<'_> {
         };
         let count = ((w - x - 65) / 8).clamp(1, max_segments);
         let track = Rect::new(x, y - 5, count * 8 - 2, 10);
-        self.frame.targets.last_mut().unwrap().track = Some(track);
-        let filled = (i32::from(value) * count + 50) / 100;
-        for i in 0..count {
-            let color = if i < filled && !muted {
-                accent
-            } else if focused {
-                t.secondary
-            } else {
-                t.track
-            };
-            self.frame
-                .scene
-                .fill(Rect::new(x + i * 8, track.y, 6, 10), color);
+        if enabled {
+            self.frame.targets.last_mut().unwrap().track = Some(track);
         }
+        self.frame.scene.meter(
+            track,
+            if muted { 0 } else { value },
+            accent,
+            if focused { t.secondary } else { t.track },
+        );
         self.frame.scene.text(
             Rect::new(w - 58, y - 13, 40, 26),
             format!("{value}%"),

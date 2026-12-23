@@ -4,6 +4,7 @@ use super::{App, Platform};
 use crate::{
     layout::Rect,
     render::{Renderer, Scene, scale_rect},
+    ui::Target,
 };
 use smithay_client_toolkit::{
     compositor::{FrameCallbackData, Region},
@@ -32,6 +33,9 @@ pub(super) enum Role {
     Panel,
     Outside,
     Tooltip,
+    Popup,
+    Osd,
+    Wallpaper,
 }
 impl Role {
     fn namespace(self) -> &'static str {
@@ -40,6 +44,9 @@ impl Role {
             Self::Panel => "ses-panel",
             Self::Outside => "ses-outside",
             Self::Tooltip => "ses-tooltip",
+            Self::Popup => "ses-notification",
+            Self::Osd => "ses-osd",
+            Self::Wallpaper => "ses-wallpaper",
         }
     }
 }
@@ -73,6 +80,7 @@ impl Dispatch2<WpFractionalScaleV1, App> for Scale {
 struct Slot {
     buffer: Buffer,
     contents: Option<Scene>,
+    private: bool,
 }
 struct Buffers {
     pool: SlotPool,
@@ -80,10 +88,30 @@ struct Buffers {
     front: Option<usize>,
     size: Rect,
 }
+impl Slot {
+    fn retire(&mut self, pool: &mut SlotPool) {
+        if self.private {
+            self.contents = None;
+            // Never mutate a buffer the compositor may still be reading.
+            if let Some(bytes) = self.buffer.canvas(pool) {
+                use zeroize::Zeroize;
+                bytes.zeroize();
+                self.private = false;
+            }
+        }
+    }
+}
+impl Drop for Buffers {
+    fn drop(&mut self) {
+        for slot in &mut self.slots {
+            slot.retire(&mut self.pool);
+        }
+    }
+}
 impl Buffers {
     fn new(shm: &Shm, size: Rect) -> Result<Self, String> {
         let pixels = i64::from(size.w) * i64::from(size.h);
-        if size.w <= 0 || size.h <= 0 || pixels > 32 * 1024 * 1024 {
+        if !crate::render::valid_buffer(size) {
             return Err("invalid wl_shm dimensions".into());
         }
         // SlotPool rounds slots up to 64 bytes. Starting a few bytes short
@@ -112,6 +140,7 @@ impl Buffers {
         self.slots.push(Slot {
             buffer,
             contents: None,
+            private: false,
         });
         Ok(self.slots.len() - 1)
     }
@@ -140,7 +169,7 @@ impl Buffers {
         let slot = &mut self.slots[i];
         // A released buffer may be older. Repaint relative to its own contents.
         if let Some(update) = relative(slot).filter(|r| r.w > 0 && r.h > 0) {
-            let pixmap = renderer.draw_region(&scene, scale, update)?;
+            let mut pixmap = renderer.draw_region(&scene, scale, update)?;
             let canvas = slot
                 .buffer
                 .canvas(&mut self.pool)
@@ -164,9 +193,21 @@ impl Buffers {
                     );
                 }
             }
+            if scene.private {
+                use zeroize::Zeroize;
+                pixmap.data_mut().zeroize();
+            }
         }
+        slot.private = scene.private;
         slot.contents = Some(scene);
         slot.buffer.attach_to(surface).map_err(|e| e.to_string())?;
+        // Keep the current list for incremental damage. A released older slot
+        // must not retain removed private rows or their decoded thumbnails.
+        for (index, old) in self.slots.iter_mut().enumerate() {
+            if index != i {
+                old.retire(&mut self.pool);
+            }
+        }
         self.front = Some(i);
         Ok(Some(damage))
     }
@@ -180,10 +221,14 @@ pub(super) struct Surface {
     pub scale: u32,
     pub frame_pending: bool,
     pub queued: bool,
+    pub stale_targets: bool,
+    // Only the last accepted layout. Never retain the private scene here.
+    pub targets: Vec<Target>,
     viewport: Option<WpViewport>,
     fractional: Option<WpFractionalScaleV1>,
     buffers: Option<Buffers>,
-    cutout: Option<Rect>,
+    cutout: [Option<Rect>; 2],
+    keyboard: bool,
 }
 
 impl Surface {
@@ -210,10 +255,10 @@ impl Surface {
         let layer = wl.shell.create_layer_surface(
             qh,
             surface,
-            if role == Role::Bar {
-                Layer::Top
-            } else {
-                Layer::Overlay
+            match role {
+                Role::Bar => Layer::Top,
+                Role::Wallpaper => Layer::Background,
+                _ => Layer::Overlay,
             },
             Some(role.namespace()),
             Some(output),
@@ -228,8 +273,11 @@ impl Surface {
             fractional,
             frame_pending: false,
             queued: false,
+            stale_targets: false,
+            targets: Vec::new(),
             buffers: None,
-            cutout: None,
+            cutout: [None; 2],
+            keyboard: role == Role::Panel,
         };
         result.layer.set_anchor(if role == Role::Bar {
             Anchor::TOP | Anchor::LEFT | Anchor::RIGHT
@@ -243,7 +291,7 @@ impl Surface {
             } else {
                 KeyboardInteractivity::None
             });
-        if role == Role::Tooltip {
+        if matches!(role, Role::Tooltip | Role::Wallpaper | Role::Osd) {
             let empty = Region::new(&wl.compositor).map_err(|e| e.to_string())?;
             result.surface().set_input_region(Some(empty.wl_region()));
         }
@@ -252,6 +300,19 @@ impl Surface {
         result.layer.commit();
         Ok(result)
     }
+    /// An external system agent needs normal keyboard and pointer routing.
+    pub fn keyboard(&mut self, enabled: bool) {
+        if self.keyboard != enabled {
+            self.keyboard = enabled;
+            self.layer.set_keyboard_interactivity(if enabled {
+                KeyboardInteractivity::Exclusive
+            } else {
+                KeyboardInteractivity::None
+            });
+            self.layer.commit();
+        }
+    }
+
     pub fn surface(&self) -> &WlSurface {
         self.layer.wl_surface()
     }
@@ -264,8 +325,21 @@ impl Surface {
             }
         }
     }
+    pub(super) fn invalidate_assets(&mut self, fonts: bool) {
+        if let Some(buffers) = &mut self.buffers {
+            for slot in &mut buffers.slots {
+                if fonts || slot.contents.as_ref().is_some_and(Scene::uses_fallback) {
+                    slot.contents = None;
+                }
+            }
+        }
+    }
     pub fn reset_buffers(&mut self) {
         self.buffers = None;
+    }
+    pub(super) fn front_scene(&self) -> Option<&Scene> {
+        let buffers = self.buffers.as_ref()?;
+        buffers.slots[buffers.front?].contents.as_ref()
     }
     pub fn memory(&self) -> usize {
         self.buffers.as_ref().map_or(0, |b| b.pool.len())
@@ -290,6 +364,7 @@ impl Surface {
         renderer: &mut Renderer,
         rect: Rect,
         scene: Scene,
+        targets: Vec<Target>,
     ) -> Result<Option<Rect>, String> {
         if !self.configured {
             return Ok(None);
@@ -304,7 +379,12 @@ impl Surface {
         }
         let scale = self.scale as f32 / 120.;
         let size = scale_rect(scene.bounds(), scale);
-        if self.buffers.as_ref().is_none_or(|b| b.size != size) {
+        // Detach the entire old pool when leaving a private panel. Released
+        // slots can be wiped immediately. Outstanding slots disappear with
+        // their compositor references, never reused for public frames.
+        if self.buffers.as_ref().is_none_or(|b| {
+            b.size != size || (!scene.private && b.slots.iter().any(|slot| slot.private))
+        }) {
             self.buffers = Some(Buffers::new(&wl.shm, size)?);
             if self.viewport.is_none() {
                 self.surface().set_buffer_scale((self.scale / 120) as i32);
@@ -324,13 +404,17 @@ impl Surface {
         if damage.is_some() || moved {
             self.layer.commit();
         }
+        // Even identical pixels can represent a new revision. Queued and
+        // unconfigured surfaces returned above without replacing targets.
+        self.targets = targets;
+        self.stale_targets = false;
         Ok(damage)
     }
     pub fn outside(
         &mut self,
         wl: &Platform,
         rect: Rect,
-        cutout: Option<Rect>,
+        cutout: [Option<Rect>; 2],
     ) -> Result<bool, String> {
         if !self.configured {
             return Ok(false);
@@ -350,7 +434,7 @@ impl Surface {
         }
         let region = Region::new(&wl.compositor).map_err(|e| e.to_string())?;
         region.add(0, 0, rect.w, rect.h);
-        if let Some(p) = cutout {
+        for p in cutout.into_iter().flatten() {
             region.subtract(p.x - rect.x, p.y - rect.y, p.w, p.h);
         }
         self.surface().set_input_region(Some(region.wl_region()));

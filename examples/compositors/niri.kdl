@@ -1,0 +1,31 @@
+// Add these bindings to an existing niri config after resolving conflicts.
+// Leave out the startup line if a user service already starts SES.
+// The daily.toml example enables OSD, notifications and clipboard history.
+spawn-at-startup "ses" "daemon"
+
+binds {
+    Mod+D repeat=false { spawn "ses" "toggle" "launcher"; }
+    Mod+C repeat=false { spawn "ses" "toggle" "control-center"; }
+    Mod+I repeat=false { spawn "ses" "toggle" "hub"; }
+    Mod+N repeat=false { spawn "ses" "toggle" "notifications"; }
+    Mod+V repeat=false { spawn "ses" "toggle" "clipboard"; }
+    Mod+M repeat=false { spawn "ses" "toggle" "media"; }
+    Mod+A repeat=false { spawn "ses" "toggle" "audio"; }
+    Mod+B repeat=false { spawn "ses" "toggle" "bluetooth"; }
+    Mod+W repeat=false { spawn "ses" "toggle" "network"; }
+
+    // OSD appears on a level or mute change when enabled in SES.
+    XF86AudioRaiseVolume { spawn "ses" "key" "volume-up"; }
+    XF86AudioLowerVolume { spawn "ses" "key" "volume-down"; }
+    XF86AudioMute repeat=false { spawn "ses" "key" "mute"; }
+    XF86AudioMicMute repeat=false { spawn "ses" "key" "mic-mute"; }
+    XF86MonBrightnessUp { spawn "ses" "key" "brightness-up"; }
+    XF86MonBrightnessDown { spawn "ses" "key" "brightness-down"; }
+    XF86AudioPlay repeat=false { spawn "ses" "key" "play-pause"; }
+    XF86AudioPrev repeat=false { spawn "ses" "key" "previous"; }
+    XF86AudioNext repeat=false { spawn "ses" "key" "next"; }
+
+    // These open confirmation UI. Keep your direct locker binding.
+    Mod+Shift+L repeat=false { spawn "ses" "open" "lock"; }
+    Mod+Shift+P repeat=false { spawn "ses" "toggle" "session"; }
+}

@@ -1,0 +1,212 @@
+//! Optional session notification server. Never queue behind, replace, or
+//! activate another desktop's service. Its history is private to that owner.
+mod protocol;
+mod store;
+#[cfg(test)]
+mod tests;
+
+use super::{
+    Bus, Request, Result, Service, Signals,
+    bus::{self, Arg, DBUS, DBUS_PATH},
+    revision,
+};
+use crate::{
+    backend::{Command, Feedback, Notice, NoticeUrgency, NotificationsSnapshot, Status},
+    config::NotificationConfig,
+};
+use dbus::{
+    channel::{MatchingReceiver, Token},
+    message::MatchRule,
+};
+use protocol::Call;
+use std::{future::pending, sync::atomic::Ordering, time::Instant};
+use store::Store;
+use tokio::sync::mpsc;
+
+const NAME: &str = "org.freedesktop.Notifications";
+const PATH: &str = "/org/freedesktop/Notifications";
+const DO_NOT_QUEUE: u32 = 4;
+
+pub(super) async fn run(
+    service: &mut Service<NotificationsSnapshot>,
+    bus: &Bus,
+    _owner: &str,
+    signals: &mut Signals,
+) -> Result<()> {
+    if service.settings.borrow().read_only {
+        return Err(Feedback::Denied);
+    }
+    // Subscribe first so a release during arbitration cannot be missed.
+    signals.add(bus::owners(), Some(Arg::Exact(NAME))).await?;
+    loop {
+        if bus
+            .owner(NAME)
+            .await?
+            .is_none_or(|owner| owner == *bus.connection.unique_name())
+        {
+            // A rapid disable/enable can reuse the session connection. Do
+            // not mistake its previous ReleaseName signal for a new loss.
+            // RequestName still resolves races with other desktops atomically.
+            signals.discard_pending();
+            let settings = *service.settings.borrow_and_update();
+            if settings.read_only {
+                return Err(Feedback::Denied);
+            }
+            let mut lease = Lease::install(bus, settings.notifications);
+            // The guard covers cancellation even before the RequestName
+            // response arrives. The bus processes our ReleaseName in order.
+            let (code,): (u32,) = bus
+                .call(DBUS, DBUS_PATH, DBUS, "RequestName", (NAME, DO_NOT_QUEUE))
+                .await?;
+            match code {
+                1 | 4 => return lease.serve(service, signals, settings.resume).await,
+                3 => lease.release = false, // Another server won the race.
+                _ => return Err(Feedback::Failed),
+            }
+        }
+        service.tx.publish(
+            revision(),
+            Status::Unavailable,
+            NotificationsSnapshot::default(),
+            Feedback::Idle,
+        );
+        loop {
+            let signal = signals.recv().await?;
+            if let Ok((NAME, _, "")) = signal.read3::<&str, &str, &str>() {
+                break;
+            }
+        }
+    }
+}
+
+struct Lease<'a> {
+    bus: &'a Bus,
+    listener: Token,
+    calls: mpsc::Receiver<Call>,
+    release: bool,
+    state: Store,
+}
+
+impl<'a> Lease<'a> {
+    fn install(bus: &'a Bus, config: NotificationConfig) -> Self {
+        let (tx, calls) = mpsc::channel(32);
+        // Install before RequestName. A fast caller can send its first
+        // Notify before this task wakes to see the acquisition reply.
+        let listener = bus.connection.start_receive(
+            MatchRule::new_method_call().with_path(PATH),
+            Box::new(move |message, connection| {
+                Call::receive(message, connection, &tx);
+                true
+            }),
+        );
+        bus.counts.matches.fetch_add(1, Ordering::Relaxed);
+        Self {
+            bus,
+            listener,
+            calls,
+            release: true,
+            state: Store::new(config),
+        }
+    }
+
+    fn process_pending(&mut self, limit: usize) -> bool {
+        let mut changed = false;
+        for _ in 0..limit {
+            let Ok(call) = self.calls.try_recv() else {
+                break;
+            };
+            changed |= call.handle(&mut self.state, &self.bus.connection);
+        }
+        changed
+    }
+
+    async fn serve(
+        &mut self,
+        service: &mut Service<NotificationsSnapshot>,
+        signals: &mut Signals,
+        mut resume: u64,
+    ) -> Result<()> {
+        let mut feedback = Feedback::Idle;
+        let mut publish = true;
+        loop {
+            protocol::flush(&mut self.state, &self.bus.connection);
+            if publish {
+                service.tx.publish(
+                    self.state.revision,
+                    Status::Ready,
+                    self.state.snapshot(),
+                    feedback,
+                );
+            }
+            publish = true;
+            feedback = Feedback::Idle;
+            let next = self.state.deadline();
+            let timer = async {
+                match next {
+                    Some(at) => tokio::time::sleep_until(at.into()).await,
+                    None => pending().await,
+                }
+            };
+            tokio::select! {
+                biased;
+                event = signals.recv() => {
+                    let event = event?;
+                    if let Ok((NAME, old, _)) = event.read3::<&str, &str, &str>()
+                        && old == &*self.bus.connection.unique_name()
+                        && self.bus.owner(NAME).await?.as_deref() != Some(&*self.bus.connection.unique_name())
+                    {
+                        self.release = false;
+                        return Err(Feedback::Stale);
+                    }
+                    publish = false;
+                }
+                changed = service.settings.changed() => {
+                    if changed.is_err() { return Ok(()); }
+                    let settings = *service.settings.borrow_and_update();
+                    if settings.read_only { return Err(Feedback::Denied); }
+                    self.state.configure(settings.notifications, settings.resume != resume);
+                    resume = settings.resume;
+                }
+                _ = timer => self.state.expire(Instant::now()),
+                request = service.commands.recv() => {
+                    let Some(request) = request else { return Ok(()); };
+                    if service.tx.inbox.lock().epochs[service.tx.kind as usize] != service.tx.epoch {
+                        return Err(Feedback::Cancelled);
+                    }
+                    // Apply already-delivered withdrawals and replacements
+                    // before checking the revision of an indexed UI action.
+                    self.process_pending(self.calls.len());
+                    feedback = self.state.command(request).err().unwrap_or(Feedback::Success);
+                }
+                incoming = self.calls.recv() => {
+                    let call = incoming.ok_or(Feedback::Stale)?;
+                    publish = call.handle(&mut self.state, &self.bus.connection);
+                    // Amortize history snapshots on bursts while still giving
+                    // timers, commands and service teardown a turn.
+                    publish |= self.process_pending(15);
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Lease<'_> {
+    fn drop(&mut self) {
+        self.bus.connection.stop_receive(self.listener);
+        self.bus.counts.matches.fetch_sub(1, Ordering::Relaxed);
+        while let Ok(call) = self.calls.try_recv() {
+            call.cancel(&self.bus.connection);
+        }
+        if self.release {
+            self.state.clear(false);
+            protocol::flush(&mut self.state, &self.bus.connection);
+            self.bus.cleanup(bus::method_call(
+                DBUS,
+                DBUS_PATH,
+                DBUS,
+                "ReleaseName",
+                (NAME,),
+            ));
+        }
+    }
+}

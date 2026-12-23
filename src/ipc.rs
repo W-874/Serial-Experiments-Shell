@@ -1,5 +1,7 @@
-//! Small, session-local v1 command surface for the prototype. No general
-//! execution, subscriptions, device snapshots, secrets or external plugins.
+//! Session-local v1 IPC. Streams carry observations and fixed hardware keys.
+//! Neither socket exposes general execution or credentials.
+pub(crate) mod observe;
+pub use observe::{observe, shortcut, topics};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -9,7 +11,7 @@ use std::{
         linux::net::SocketAddrExt,
         unix::{
             fs::{DirBuilderExt, FileTypeExt, MetadataExt},
-            net::{SocketAddr, UnixDatagram},
+            net::{SocketAddr, UnixDatagram, UnixListener},
         },
     },
     path::PathBuf,
@@ -24,6 +26,7 @@ pub enum Op {
     Close,
     Reload,
     Stats,
+    Quit,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -37,10 +40,7 @@ pub struct Request {
 }
 impl Request {
     pub fn new(op: Op, panel: Option<String>, output: Option<String>) -> Self {
-        let id = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos() as u64;
+        let id = request_id();
         Self {
             v: 1,
             request_id: id,
@@ -67,6 +67,13 @@ impl Request {
         }
         Ok(())
     }
+}
+
+fn request_id() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as u64
 }
 
 fn directory() -> io::Result<PathBuf> {
@@ -101,10 +108,31 @@ fn directory() -> io::Result<PathBuf> {
     Ok(path)
 }
 
+/// A deferred reply keeps the original request id and address, without
+/// duplicating the socket or moving a client into a background worker.
+pub(crate) struct Reply {
+    id: u64,
+    addr: SocketAddr,
+    socket: std::rc::Rc<UnixDatagram>,
+}
+impl Reply {
+    pub fn send(self, result: Result<Value, String>) {
+        let response = match result {
+            Ok(v) => json!({"v":1,"requestId":self.id,"ok":true,"result":v}),
+            Err(error) => json!({"v":1,"requestId":self.id,"ok":false,"error":error}),
+        };
+        let _ = self
+            .socket
+            .send_to_addr(response.to_string().as_bytes(), &self.addr);
+    }
+}
+
 pub(crate) struct Server {
     _lock: File,
     path: PathBuf,
-    pub socket: UnixDatagram,
+    events: PathBuf,
+    pub listener: UnixListener,
+    pub socket: std::rc::Rc<UnixDatagram>,
 }
 
 impl Server {
@@ -114,24 +142,28 @@ impl Server {
         lock.try_lock()
             .map_err(|_| io::Error::other("SES already running on this display"))?;
         let path = dir.join("v1.sock");
-        if let Ok(meta) = fs::symlink_metadata(&path) {
-            if !meta.file_type().is_socket() {
-                return Err(io::Error::other("unexpected file at SES socket path"));
+        let events = dir.join(observe::NAME);
+        for path in [&path, &events] {
+            if let Ok(meta) = fs::symlink_metadata(path) {
+                if !meta.file_type().is_socket() {
+                    return Err(io::Error::other("unexpected file at SES socket path"));
+                }
+                fs::remove_file(path)?;
             }
-            fs::remove_file(&path)?;
         }
         let socket = UnixDatagram::bind(&path)?;
+        let listener = UnixListener::bind(&events)?;
+        listener.set_nonblocking(true)?;
         socket.set_nonblocking(true)?;
         Ok(Self {
             _lock: lock,
+            events,
+            listener,
             path,
-            socket,
+            socket: std::rc::Rc::new(socket),
         })
     }
-    pub fn drain(
-        &self,
-        mut handle: impl FnMut(Request) -> Result<Value, String>,
-    ) -> io::Result<()> {
+    pub fn drain(&self, mut handle: impl FnMut(Request, Reply)) -> io::Result<()> {
         let mut bytes = [0u8; 2049];
         for _ in 0..32 {
             let (len, addr) = match self.socket.recv_from(&mut bytes) {
@@ -143,18 +175,18 @@ impl Server {
             }
             let parsed = serde_json::from_slice::<Request>(&bytes[..len]);
             let id = parsed.as_ref().map_or(0, |r| r.request_id);
-            let result = match parsed {
-                Ok(req) if len <= 2048 => req.validate().and_then(|_| handle(req)),
-                _ => Err(String::from("invalid-frame")),
+            let reply = Reply {
+                id,
+                addr,
+                socket: self.socket.clone(),
             };
-            let response = match result {
-                Ok(v) => json!({"v":1,"requestId":id,"ok":true,"result":v}),
-                Err(error) => json!({"v":1,"requestId":id,"ok":false,"error":error}),
-            };
-            // A vanished or slow client cannot block the UI.
-            let _ = self
-                .socket
-                .send_to_addr(response.to_string().as_bytes(), &addr);
+            match parsed {
+                Ok(req) if len <= 2048 => match req.validate() {
+                    Ok(()) => handle(req, reply),
+                    Err(error) => reply.send(Err(error)),
+                },
+                _ => reply.send(Err("invalid-frame".into())),
+            }
         }
         Ok(())
     }
@@ -162,6 +194,7 @@ impl Server {
 impl Drop for Server {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.path);
+        let _ = fs::remove_file(&self.events);
     }
 }
 
@@ -171,7 +204,11 @@ pub fn send(req: Request) -> Result<Value, String> {
         let path = directory()?.join("v1.sock");
         let name = format!("ses-{}-{}", std::process::id(), req.request_id);
         let client = UnixDatagram::bind_addr(&SocketAddr::from_abstract_name(name)?)?;
-        client.set_read_timeout(Some(Duration::from_secs(2)))?;
+        client.set_read_timeout(Some(Duration::from_secs(if req.op == Op::Reload {
+            10
+        } else {
+            2
+        })))?;
         client.set_write_timeout(Some(Duration::from_secs(2)))?;
         client.connect(path)?;
         client.send(&serde_json::to_vec(req)?)?;

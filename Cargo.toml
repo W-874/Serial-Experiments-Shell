@@ -8,6 +8,8 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.92"
 publish = false
+license = "GPL-3.0-or-later"
+repository = "https://github.com/W-874/Serial-Experiments-Shell"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -15,25 +17,35 @@ serde_json = "1"
 
 [package]
 name = "ses"
-description = "Serial Experiments Shell · native Wayland desktop prototype"
+description = "Serial Experiments Shell · modular Wayland bar and desktop panels"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [dependencies]
+dbus = { version = "0.9.12", features = ["futures"] }
+dbus-tokio = "0.7.6"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time", "net"] }
+libpulse-binding = "2.30.1"
+zune-jpeg = { version = "0.5", default-features = false, features = ["std"] }
+zeroize = "1.8"
 ses-components = { path = "crates/components" }
 serde.workspace = true
 serde_json.workspace = true
 toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
 smithay-client-toolkit = "0.21.1"
 wayland-client = "0.31.14"
-wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 tiny-skia = "0.12"
+resvg = { version = "0.51", default-features = false }
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
 unicode-segmentation = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-rustix = { version = "1", features = ["fs", "process", "net"] }
+rustix = { version = "1", features = ["fs", "process", "net", "rand", "event", "pipe", "time"] }
 
 [profile.release]
 lto = "thin"
@@ -41,4 +53,4 @@ codegen-units = 1
 strip = "debuginfo"
 
 [dev-dependencies]
-wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+wayland-protocols-misc = { version = "0.3", features = ["client"] }

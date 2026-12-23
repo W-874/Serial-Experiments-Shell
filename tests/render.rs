@@ -81,7 +81,8 @@ fn pinned_panels_and_fallbacks_match_the_reviewed_pixels() {
                 } else {
                     format!("variants/{name}-{scale}x.png")
                 };
-                let expected = Pixmap::load_png(Path::new("docs/screenshots").join(&file)).unwrap();
+                let expected =
+                    Pixmap::load_png(Path::new("tests/fixtures/screenshots").join(&file)).unwrap();
                 assert_pixels(&r.draw(&scene, scale).unwrap(), &expected, &file);
             }
         }
@@ -124,6 +125,135 @@ fn selection_and_clock_are_solid_and_flush_at_the_reference_size() {
         assert_eq!(at(&n, 1006, 249), expected(t.background));
         assert_ne!(at(&n, 1005, 249), expected(t.background));
         assert_ne!(at(&n, 1006, 250), expected(t.background));
+    }
+}
+
+fn ink_bounds(image: &Pixmap, rect: Rect, threshold: u8) -> Rect {
+    let mut ink: Option<Rect> = None;
+    for y in rect.y..rect.y + rect.h {
+        for x in rect.x..rect.x + rect.w {
+            let pixel = image.pixel(x as u32, y as u32).unwrap();
+            if pixel.red().max(pixel.green()).max(pixel.blue()) > threshold {
+                let point = Rect::new(x, y, 1, 1);
+                ink = Some(ink.map_or(point, |before| before.union(point)));
+            }
+        }
+    }
+    ink.expect("expected visible foreground pixels")
+}
+
+#[test]
+fn bar_percentages_center_the_ink_at_all_widths_and_scales() {
+    if !locked_fonts() {
+        return;
+    }
+    let desktop = MockDesktop::default().desktop("test");
+    let theme = Theme::default();
+    for icons in [true, false] {
+        let mut renderer = Renderer::new(&theme, icons).unwrap();
+        for (n, width) in [
+            (0, 50),
+            (1, 50),
+            (9, 50),
+            (10, 58),
+            (55, 58),
+            (99, 58),
+            (100, 66),
+        ] {
+            let mut device = Mock::default();
+            device.0.battery.percent = Some(n);
+            device.0.backlight.current = n.into();
+            device.0.audio.volume = n;
+            device.0.wifi.networks[0].signal = n;
+            let shell = Shell::new(Config::default(), device, preview::time());
+            let layout = shell.layout("test", 1366, &desktop);
+            let bar = shell.bar("test", 1366, &desktop, &layout, None);
+            for scale in [1., 1.25, 1.5, 2.] {
+                let image = renderer.draw(&bar.scene, scale).unwrap();
+                for module in [
+                    Module::Network,
+                    Module::Audio,
+                    Module::Brightness,
+                    Module::Battery,
+                ] {
+                    let slot = layout.slot(module).unwrap();
+                    assert_eq!(slot.w, width, "{module:?} {n}%");
+                    let rect = scale_rect(slot, scale);
+                    let ink = ink_bounds(&image, rect, 16);
+                    let left = ink.x - rect.x;
+                    let right = rect.w - left - ink.w;
+                    let label =
+                        format!("{module:?} {n}% @ {scale} icons={icons} {ink:?} in {rect:?}");
+                    assert!(
+                        left >= 2 && right >= 2 && (left - right).abs() <= 2,
+                        "{label}"
+                    );
+                    assert!((rect.cy() - ink.cy()).abs() <= 1, "{label}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn icon_only_status_targets_match_bluetooth_and_keep_their_actions() {
+    use Module::*;
+    let cfg = Config::parse(
+        "[bar]\niconOnly=['network','audio','brightness','battery']\n\
+         [outputs.DP-1]\niconOnly=[]\n[outputs.DP-2]\niconOnly=['battery']",
+    )
+    .unwrap();
+    let desktop = MockDesktop::default().desktop("test");
+    let mut missing = Mock::default();
+    missing.0.wifi.connected = None;
+    missing.0.audio.output = None;
+    missing.0.backlight.maximum = 0;
+    missing.0.battery.percent = None;
+    for (device, output, expected) in [
+        (Mock::default(), "test", [35, 35, 35, 35]),
+        (Mock::default(), "DP-1", [58, 58, 58, 66]),
+        (Mock::default(), "DP-2", [58, 58, 58, 35]),
+        (missing, "DP-1", [35, 35, 35, 35]),
+    ] {
+        let shell = Shell::new(cfg.clone(), device, preview::time());
+        let layout = shell.layout(output, 1366, &desktop);
+        let frame = shell.bar(output, 1366, &desktop, &layout, None);
+        let bluetooth = layout.slot(Bluetooth).unwrap();
+        assert_eq!(bluetooth.w, 35);
+        let mut x = bluetooth.x + bluetooth.w;
+        for (module, width) in [Network, Audio, Brightness, Battery]
+            .into_iter()
+            .zip(expected)
+        {
+            let action = Action::Entry(module);
+            let target = frame.find(&action).unwrap();
+            assert_eq!(target.rect, Rect::new(x, 0, width, bluetooth.h));
+            assert!(!target.name.is_empty());
+            assert_eq!(frame.hit(x as f64, 0.).unwrap().action, action);
+            x += width;
+            assert_eq!(frame.hit(x as f64 - 0.01, 25.).unwrap().action, action);
+            assert_ne!(frame.hit(x as f64, 12.).unwrap().action, action);
+        }
+        assert_eq!(x, 1366 - 70);
+    }
+}
+
+#[test]
+fn moving_status_entries_repaint_both_old_and_new_bounds() {
+    let desk = MockDesktop::default().desktop("test");
+    let mut r = renderer();
+    let mut previous = None;
+    for n in [Some(9), Some(10), Some(99), Some(100), None, Some(0)] {
+        let mut mock = Mock::default();
+        mock.0.battery.percent = n;
+        let mut shell = Shell::new(Config::default(), mock, preview::time());
+        shell.open("test", Module::Battery, false);
+        let layout = shell.layout("test", 1366, &desk);
+        let scene = shell.bar("test", 1366, &desk, &layout, None).scene;
+        if let Some(old) = previous {
+            compare_update(&mut r, &old, &scene);
+        }
+        previous = Some(scene);
     }
 }
 
@@ -229,39 +359,68 @@ fn color_changes_reuse_masks_and_missing_icon_font_preserves_targets() {
 }
 
 #[test]
-fn full_percentages_fit_the_original_bar_slots() {
+fn full_percentages_fit_all_four_status_entries() {
     if !locked_fonts() {
         return;
     }
     let mut mock = Mock::default();
-    mock.0.volume = 100;
-    mock.0.brightness = 100;
-    mock.0.networks[0].signal = 100;
+    mock.0.audio.volume = 100;
+    mock.0.backlight.current = 100;
+    mock.0.wifi.networks[0].signal = 100;
     let s = Shell::new(Config::default(), mock, preview::time());
     let desk = MockDesktop::default().desktop("eDP-1");
     let layout = s.layout("eDP-1", 1366, &desk);
     let bar = s.bar("eDP-1", 1366, &desk, &layout, None).scene;
-    let mut r = renderer();
-    for module in [Module::Audio, Module::Brightness, Module::Network] {
-        let slot = layout.slot(module).unwrap();
-        assert_eq!(slot.w, 58);
-        let text = Rect::new(slot.x + 27, 0, slot.w - 27, slot.h);
-        let mut reference = Scene::new(bar.w, bar.h, bar.background);
-        // Compare against the unclipped label with plenty of room to spare.
-        reference.text(
-            Rect { w: 80, ..text },
-            "100%",
-            12,
-            s.cfg.theme.foreground,
-            Align::Left,
-        );
+    // Compare every pixel of the label against a separate, unclipped run.
+    // Its position depends on the width of the adjacent icon at this scale.
+    fn crop(image: &Pixmap, rect: Rect) -> Pixmap {
+        image
+            .clone_rect(
+                tiny_skia::IntRect::from_xywh(rect.x, rect.y, rect.w as u32, rect.h as u32)
+                    .unwrap(),
+            )
+            .unwrap()
+    }
+    let mut reference = Scene::new(80, 32, bar.background);
+    reference.text(
+        Rect::new(4, 0, 72, 32),
+        "100%",
+        12,
+        s.cfg.theme.foreground,
+        Align::Left,
+    );
+    for icons in [true, false] {
+        let mut r = Renderer::new(&s.cfg.theme, icons).unwrap();
         for scale in [1., 1.1, 1.25, 1.5, 1.75, 2.] {
-            let region = scale_rect(text, scale);
-            assert_pixels(
-                &r.draw_region(&bar, scale, region).unwrap(),
-                &r.draw_region(&reference, scale, region).unwrap(),
-                &format!("{module:?} @{scale}"),
-            );
+            let full = r.draw(&reference, scale).unwrap();
+            let bounds = ink_bounds(&full, scale_rect(Rect::new(0, 0, 80, 32), scale), 0);
+            let expected = crop(&full, bounds);
+            let image = r.draw(&bar, scale).unwrap();
+            for module in [
+                Module::Audio,
+                Module::Brightness,
+                Module::Network,
+                Module::Battery,
+            ] {
+                let slot = layout.slot(module).unwrap();
+                assert_eq!(slot.w, 66);
+                let rect = scale_rect(slot, scale);
+                let ink = ink_bounds(&image, rect, 0);
+                let start = ink.x + ink.w - bounds.w;
+                assert!(start > ink.x && ink.x + ink.w < rect.x + rect.w);
+                // Require a clear column between the label and the icon.
+                let label = ink_bounds(
+                    &image,
+                    Rect::new(start - 1, rect.y, bounds.w + 1, rect.h),
+                    0,
+                );
+                assert_eq!(label.x, start);
+                assert_pixels(
+                    &crop(&image, label),
+                    &expected,
+                    &format!("{module:?} @{scale} icons={icons}"),
+                );
+            }
         }
     }
 }
@@ -290,8 +449,8 @@ fn muted_slider_and_keyboard_focus_do_not_change_the_underlying_level() {
     }
     s.key(&frame, Key::Next, Instant::now());
     s.key(&frame, Key::Enter, Instant::now());
-    assert!(s.state().muted);
-    assert_eq!(s.state().volume, 64);
+    assert!(s.state().audio.muted);
+    assert_eq!(s.state().audio.volume, 64);
     assert!(r.draw(&frame.scene, 0.).is_err());
     assert!(r.draw(&frame.scene, f32::NAN).is_err());
 }

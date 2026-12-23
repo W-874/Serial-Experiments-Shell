@@ -1,11 +1,19 @@
 use super::{Action, Frame, Key, Location, Page, Panel};
 use crate::{
-    backend::{Backend, Command, SessionAction, Slider, State},
+    backend::{
+        Backend, Command, Demand, Feedback, Provider, SessionAction, Shortcut, Slider, State,
+        Status,
+    },
     config::{Config, Module, Module::*},
 };
 use chrono::{Datelike, Months, NaiveDateTime};
 use ses_components::{Item, Session, Snapshot};
 use std::time::{Duration, Instant};
+
+pub(crate) struct Invalidated {
+    pub bar: bool,
+    pub panel: bool,
+}
 
 impl Panel {
     fn scroll_notices(&mut self, limit: usize, delta: i32) -> bool {
@@ -28,16 +36,31 @@ fn extension(cfg: &Config) -> Option<Session> {
 
 pub struct Shell {
     pub cfg: Config,
+    pub(crate) metrics: std::cell::OnceCell<Option<crate::render::TextMetrics>>,
     pub now: NaiveDateTime,
     pub panel: Option<Panel>,
     pub nearby: Option<Session>,
     visibility_until: Option<Instant>,
+    external: Option<Provider>,
+    pub(super) tray_pick: Option<super::tray::Pick>,
+    pub(crate) wake: Option<smithay_client_toolkit::reexports::calloop::ping::Ping>,
+    pub(super) programs: Option<super::search::Programs>,
+    pub(super) search: super::search::Search,
+    pub(super) clips: super::clips::Clips,
+    pub(crate) editor_epoch: u64,
     devices: Box<dyn Backend>,
 }
 
 impl Shell {
     pub fn new(cfg: Config, devices: impl Backend + 'static, now: NaiveDateTime) -> Self {
         let nearby = extension(&cfg);
+        let mut devices = devices;
+        if devices.state().is_mock() && cfg.services.read_only {
+            devices.demand(Demand {
+                services: cfg.services,
+                ..Default::default()
+            });
+        }
         Self {
             cfg,
             devices: Box::new(devices),
@@ -45,13 +68,222 @@ impl Shell {
             panel: None,
             nearby,
             visibility_until: None,
+            external: None,
+            tray_pick: None,
+            wake: None,
+            programs: None,
+            search: Default::default(),
+            clips: Default::default(),
+            editor_epoch: 0,
+            metrics: Default::default(),
         }
+    }
+    pub(crate) fn measure(&self, text: &str, size: u8) -> i32 {
+        if text.is_empty() {
+            return 0;
+        }
+        // Headless layout tests may construct a Shell without a renderer.
+        self.metrics
+            .get_or_init(|| crate::render::TextMetrics::new(&self.cfg.theme, false).ok())
+            .as_ref()
+            .map_or(0, |m| m.width(text, size))
     }
     pub fn state(&self) -> &State {
         self.devices.state()
     }
+    pub(crate) fn shortcut(&mut self, key: Shortcut) -> Result<Option<u64>, &'static str> {
+        self.devices.shortcut(key, self.cfg.services.volume_limit)
+    }
+    pub(crate) fn shortcut_result(&self, key: Shortcut, ticket: u64) -> Option<Feedback> {
+        self.devices.result(key.provider(), ticket)
+    }
+    pub(crate) fn demand(&mut self, demand: Demand) {
+        self.devices.demand(demand);
+        self.request_tray_menu();
+    }
+
+    pub(crate) fn panel_demand(&self, layout: &crate::layout::Layout, demand: &mut Demand) {
+        let Some(panel) = &self.panel else {
+            return;
+        };
+        if matches!(panel.section(), Network | Bluetooth) {
+            demand.approval = Provider::of(panel.section());
+        }
+        match panel.section() {
+            Clock if self.cfg.enabled(Media) => demand.request(Media, true),
+            Mic => demand.request(Mic, false),
+            Battery if self.cfg.enabled(PowerProfiles) => {
+                demand.request(Battery, true);
+                demand.request(PowerProfiles, true);
+            }
+            Controls => {
+                let items = &layout.collection;
+                for &module in items.automatic.iter().chain(&items.pinned) {
+                    if !matches!(module, Power | Lock) {
+                        demand.request(module, !matches!(module, Audio | Mic));
+                    }
+                }
+            }
+            m => demand.request(m, true),
+        }
+    }
+
+    /// UI rows are indices, never durable command targets. Retire row focus,
+    /// details and gestures when the underlying adapter changes identity.
+    pub(crate) fn receive(&mut self) -> Option<Invalidated> {
+        let sys = self.state();
+        let before = sys.health;
+        let widths = super::bar::status_widths(sys);
+        let items = sys.tray.items_revision;
+        let token = self.approval().map(|v| v.token);
+        if !self.devices.drain() {
+            return None;
+        }
+        let sys = self.state();
+        let after = sys.health;
+        let resized = widths != super::bar::status_widths(sys);
+        let same_items = items == sys.tray.items_revision;
+        let changed_form = token != self.approval().map(|v| v.token);
+        let replaced =
+            |kind: Provider| before[kind as usize].revision != after[kind as usize].revision;
+        if self
+            .external
+            .is_some_and(|kind| !after[kind as usize].feedback.busy())
+        {
+            self.external = None;
+        }
+        let mut invalidated = Provider::ALL.into_iter().any(replaced);
+        if let Some(panel) = &mut self.panel {
+            let m = panel.section();
+            let changed = changed_form
+                || match m {
+                    Controls => invalidated,
+                    Clock => replaced(Provider::Media) || replaced(Provider::Notifications),
+                    Battery => replaced(Provider::Battery) || replaced(Provider::Profiles),
+                    _ => Provider::of(m).is_some_and(replaced),
+                };
+            if changed_form {
+                panel.location.scroll = 0;
+            }
+            if changed {
+                panel.location.focus = None;
+                panel.error = None;
+                if matches!(panel.location.page, Page::Notice(_))
+                    && replaced(Provider::Notifications)
+                {
+                    panel.pop();
+                    panel.location.focus = None;
+                }
+                if matches!(panel.location.page, Page::Confirm(_))
+                    && before[Provider::Session as usize].status == Status::Ready
+                {
+                    if !panel.pop() {
+                        panel.location =
+                            Location::new(Page::Message("会话已变化，请重新选择".into()));
+                    }
+                    panel.location.focus = None;
+                }
+                if matches!(
+                    panel.location.page,
+                    Page::Disconnect(..) | Page::Remove(..) | Page::Trust(..)
+                ) {
+                    panel.pop();
+                }
+                if matches!(
+                    panel.location.page,
+                    Page::Network(_) | Page::Device(_) | Page::RadioPower(_)
+                ) {
+                    panel.pop();
+                    panel.location.focus = None;
+                    panel.error = Some("设备已变化，请重新选择");
+                }
+            }
+            // A change unrelated to the panel (e.g. BlueZ appeared while a
+            // volume slider is being dragged) must not abort that gesture.
+            invalidated = changed;
+        }
+        // A DBusMenu refresh retires its row indices, but the Bar can
+        // accept the next click before the first menu's frame callback.
+        let menu_only = same_items
+            && !changed_form
+            && replaced(Provider::Tray)
+            && !Provider::ALL
+                .into_iter()
+                .any(|p| p != Provider::Tray && replaced(p));
+        Some(Invalidated {
+            bar: resized || !same_items || (invalidated && !menu_only),
+            panel: invalidated,
+        })
+    }
+
+    pub fn approval(&self) -> Option<crate::backend::Approval<'_>> {
+        self.devices.approval()
+    }
+    pub fn edit_approval(&mut self, token: u64, text: Option<&str>) {
+        self.devices.edit_approval(token, text);
+    }
+    pub(crate) fn reject_approval(&mut self) {
+        if let Some(a) = self.approval() {
+            let (token, kind) = (a.token, a.provider);
+            self.devices.answer(token, false);
+            let _ = self.devices.send(Command::Cancel(kind.module()));
+        }
+    }
+    pub(crate) fn external_prompt(&self) -> bool {
+        self.external.is_some()
+    }
+
+    pub(crate) fn radio_power(&mut self, output: &str, m: Module) {
+        if !matches!(m, Network | Bluetooth) || !self.available(m) {
+            return;
+        }
+        if self.open(output, m, false)
+            && !self.state().read_only()
+            && self.state().ready(m)
+            && (m != Network || self.state().wifi.wifi_available)
+            && !self
+                .state()
+                .health(Provider::of(m).unwrap())
+                .feedback
+                .busy()
+            && self
+                .panel
+                .as_ref()
+                .is_some_and(|p| p.location.page == Page::Main(m))
+        {
+            self.push(Page::RadioPower(m));
+        }
+    }
+
+    pub(crate) fn diagnostics(&self) -> serde_json::Value {
+        let mut stats = self.devices.diagnostics();
+        if self.state().is_mock() {
+            // Fixtures stay populated for deterministic re-enablement. A
+            // disabled provider must not appear live in the public view.
+            let mut enabled = Demand::default();
+            for &module in Module::ALL {
+                if self.cfg.enabled(module)
+                    && !(module.info().background && self.state().read_only())
+                {
+                    enabled.request(module, false);
+                }
+            }
+            for provider in Provider::ALL {
+                if enabled.modules[provider as usize].is_none() {
+                    stats[provider.module().topic()] = serde_json::json!({
+                        "status": Status::Disabled, "feedback": Feedback::Idle
+                    });
+                }
+            }
+        }
+        stats
+    }
+
     pub fn reload(&mut self, cfg: Config) {
         self.close();
+        if cfg.clipboard != self.cfg.clipboard || !cfg.enabled(Clipboard) {
+            self.reset_clips(cfg.enabled(Clipboard));
+        }
         if cfg.enabled(Nearby) != self.cfg.enabled(Nearby)
             || cfg.extensions.nearby != self.cfg.extensions.nearby
         {
@@ -67,16 +299,28 @@ impl Shell {
             }
             self.visibility_until = None;
         }
+        if self.state().is_mock() && self.cfg.services.read_only != cfg.services.read_only {
+            self.devices.demand(Demand {
+                services: cfg.services,
+                ..Default::default()
+            });
+        }
         self.cfg = cfg;
     }
     pub fn available(&self, m: Module) -> bool {
         self.cfg.enabled(m)
-            && (m != Battery || self.state().battery.is_some())
-            && (m != Nearby || self.nearby.is_some())
+            && match m {
+                Night => self.state().night.is_some() && !self.state().read_only,
+                Notifications | Lock => !self.state().read_only,
+                Tray | Clipboard => !self.state().is_mock() && !self.state().read_only,
+                Battery => self.state().health(Provider::Battery).status != Status::Unsupported,
+                Nearby => self.nearby.is_some(),
+                _ => true,
+            }
             && (m != Clock
                 || [Calendar, Media, Notifications]
                     .into_iter()
-                    .any(|x| self.cfg.enabled(x)))
+                    .any(|x| self.available(x)))
     }
     pub fn open(&mut self, output: &str, module: Module, toggle: bool) -> bool {
         if !self.available(module) {
@@ -94,10 +338,19 @@ impl Shell {
             return true;
         }
         let page = match module {
-            Launcher => Page::Message("启动器 · 未配置".into()),
+            Launcher if self.state().is_mock() => Page::Message("模拟启动器 · 不启动应用".into()),
+            Launcher => {
+                if let Some(wake) = self.wake.clone() {
+                    self.programs = Some(super::search::Programs::new(
+                        self.cfg.launcher.clone(),
+                        wake,
+                    ));
+                }
+                Page::Main(Launcher)
+            }
             Keyboard => Page::Message("键盘布局 · 由合成器管理".into()),
             Display => Page::Message("显示器排列 · 由合成器管理".into()),
-            Lock => Page::Message("模拟锁定 · 会话未锁定".into()),
+            Lock => Page::Confirm(SessionAction::Lock),
             _ if !module.panel() => return false,
             _ => Page::Main(module),
         };
@@ -108,19 +361,35 @@ impl Shell {
             month: self.now.date().with_day(1).unwrap(),
             notification_offset: 0,
             history: vec![],
-            typed: 0,
             error: None,
-            scan: None,
         });
+        if module == Clipboard {
+            self.filter_clips();
+        }
         true
     }
     pub fn close(&mut self) {
+        self.reject_approval();
+        self.devices.revoke_approval();
+        self.programs = None;
+        self.search = Default::default();
+        self.editor_epoch = self.editor_epoch.wrapping_add(1);
+        if self.tray_pick.take().is_some() {
+            let _ = self.devices.send(Command::TrayClose);
+        }
         if let Some(ext) = &mut self.nearby {
             ext.cancel();
         }
+        self.external = None;
         self.panel = None;
     }
     fn back(&mut self) {
+        if self.clipboard_panel() {
+            self.search = Default::default();
+        }
+        if self.tray_back() {
+            return;
+        }
         if let Some(ext) = &mut self.nearby {
             ext.cancel();
         }
@@ -132,34 +401,109 @@ impl Shell {
         if let Some(p) = &mut self.panel {
             p.push(page);
         }
+        if self.clipboard_panel() {
+            self.filter_clips();
+        }
     }
     pub fn command(&mut self, cmd: Command) {
+        // Targeted writes can enter dispatch only through a live confirmation.
+        if matches!(
+            cmd,
+            Command::Wifi
+                | Command::Bluetooth
+                | Command::Disconnect
+                | Command::Connect(_)
+                | Command::ConnectNew(_)
+                | Command::Forget(_)
+                | Command::AutoConnect(_)
+                | Command::Pair(_)
+                | Command::PairAndConnect(_)
+                | Command::SetDeviceConnected(..)
+                | Command::Trust(_)
+                | Command::Remove(_)
+                | Command::Profile(_)
+        ) {
+            return;
+        }
+        let module = match cmd {
+            Command::Night => Some(Night),
+            Command::Mic | Command::SelectInput(_) => Some(Mic),
+            Command::Session(SessionAction::Lock) => Some(Lock),
+            _ => crate::backend::provider(cmd).map(Provider::module),
+        };
+        if module.is_some_and(|m| !self.available(m)) {
+            return;
+        }
+        if let Command::Session(action) = cmd {
+            if self.cfg.enabled(if action == SessionAction::Lock {
+                Lock
+            } else {
+                Power
+            }) && !self.state().read_only()
+            {
+                self.push(Page::Confirm(action));
+            }
+            return;
+        }
+        self.dispatch(cmd);
+    }
+    fn dispatch(&mut self, cmd: Command) {
         if let Err(error) = self.devices.send(cmd) {
             self.push(Page::Message(error.into()));
             return;
         }
-        if let Some(p) = &mut self.panel {
-            match cmd {
-                Command::Connect(_)
-                | Command::Disconnect
-                | Command::Forget(_)
-                | Command::Remove(_)
-                | Command::Pair(_)
-                | Command::Dismiss(_) => {
-                    p.pop();
+        if !self.state().is_mock() {
+            self.external = match cmd {
+                Command::Session(_) => Some(Provider::Session),
+                Command::Pair(_) | Command::PairAndConnect(_)
+                    if self.state().agent != Some(Provider::Bluetooth) =>
+                {
+                    Some(Provider::Bluetooth)
                 }
+                Command::ConnectNew(_) if self.state().agent != Some(Provider::Network) => {
+                    Some(Provider::Network)
+                }
+                _ => self.external,
+            };
+        }
+        let simulated = self.state().is_mock();
+        if let Some(p) = &mut self.panel {
+            p.error = None;
+            match cmd {
                 Command::Clear => {
                     p.notification_offset = 0;
                     p.location.focus = None;
                 }
-                Command::Session(a) => {
-                    let msg = if a == SessionAction::Lock {
-                        "模拟锁定 · 会话未锁定".into()
+                Command::Session(action) => {
+                    p.location = if simulated {
+                        p.history.clear();
+                        Location::new(Page::Message(format!("模拟{} · 未执行", action.label())))
                     } else {
-                        format!("模拟{} · 未执行", a.label())
+                        Location::new(Page::SessionRequest(action))
                     };
-                    p.location = Location::new(Page::Message(msg));
-                    p.history.clear();
+                }
+                Command::Disconnect
+                | Command::Forget(_)
+                | Command::Remove(_)
+                | Command::Trust(_) => {
+                    // Retire both the confirmation and the row it referenced.
+                    p.pop();
+                    p.pop();
+                    p.location.focus = None;
+                }
+                Command::AutoConnect(_)
+                | Command::Wifi
+                | Command::Bluetooth
+                | Command::Pair(_)
+                | Command::PairAndConnect(_)
+                | Command::SetDeviceConnected(..)
+                | Command::Connect(_)
+                | Command::ConnectNew(_) => {
+                    p.pop();
+                    p.location.focus = None;
+                }
+                Command::Dismiss(_) if matches!(p.location.page, Page::Notice(_)) => {
+                    p.pop();
                 }
                 _ => {}
             }
@@ -178,48 +522,81 @@ impl Shell {
             Action::Entry(module) if self.available(module) => match module {
                 Mic => self.command(Command::Mic),
                 Night => self.command(Command::Night),
+                Tray => self.tray_overflow(output),
                 _ => {
                     self.open(output, module, true);
                 }
             },
+            Action::Page(Page::Main(Audio))
+                if self
+                    .panel
+                    .as_ref()
+                    .is_some_and(|p| matches!(p.location.page, Page::Device(_))) =>
+            {
+                if self.available(Audio) {
+                    // Changing the detailed subscription can reorder the devices.
+                    // Back returns to the live list, never to a stale row index.
+                    self.back();
+                    self.push(Page::Main(Audio));
+                }
+            }
+            Action::Page(page @ Page::Device(_)) => {
+                // Only stop our own discovery session. Opening details is
+                // never permission to start pairing or to toggle a link.
+                if self.state().health(Provider::Bluetooth).feedback
+                    == crate::backend::Feedback::Scanning
+                {
+                    self.command(Command::Cancel(Bluetooth));
+                }
+                self.push(page);
+            }
             Action::Page(page) => self.push(page),
             Action::Back => self.back(),
             Action::Close => self.close(),
             Action::Device(cmd) => self.command(cmd),
-            Action::Wifi(i) => {
-                let s = self.state();
-                if s.connected == Some(i) {
-                    self.push(Page::Network(i));
-                } else if let Some(n) = s.networks.get(i) {
-                    if n.secured && !n.saved {
-                        self.push(Page::Credentials(i));
+            Action::TrayItem(i) => self.tray_item(output, i, false),
+            Action::Launch(i, option) => self.launch(i, option),
+            Action::ProgramOptions(i) => self.program_options(i),
+            Action::ProgramBack => self.program_back(),
+            Action::ClipSelect(_)
+            | Action::ClipRemove(_)
+            | Action::ClipClear
+            | Action::ClipPrivacy => self.clip_action(action),
+            Action::ShowNotice(id) => {
+                let sys = self.state();
+                if sys.notices.popup == Some(id)
+                    && let Some(i) = sys
+                        .notices
+                        .items
+                        .iter()
+                        .position(|n| n.active && n.id == id)
+                    && self.open(output, Notifications, false)
+                {
+                    self.push(Page::Notice(i));
+                }
+            }
+            Action::Approval(token, accept) => {
+                if self.panel.as_ref().is_some_and(|p| p.output == output)
+                    && self.approval().is_some_and(|a| a.token == token)
+                {
+                    if accept {
+                        self.devices.answer(token, true);
                     } else {
-                        self.command(Command::Connect(i));
+                        self.reject_approval();
+                    }
+                    if let Some(panel) = self.panel.as_mut() {
+                        panel.location.focus = None;
                     }
                 }
             }
-            Action::Submit(i) => {
-                if let Some(p) = &mut self.panel
-                    && p.location.page == Page::Credentials(i)
-                {
-                    if p.typed >= 8 {
-                        self.command(Command::Connect(i));
-                    } else {
-                        p.error = Some("模拟口令至少 8 位");
-                    }
+            Action::ConfirmDevice(cmd, revision) => {
+                if self.accepts_device(output, cmd, revision) {
+                    self.dispatch(cmd);
                 }
             }
-            Action::Scan(m) => {
-                if let Some(p) = &mut self.panel
-                    && p.location.page == Page::Main(m)
-                {
-                    p.scan = if p.scan.is_some() {
-                        None
-                    } else {
-                        Some(now + Duration::from_millis(850))
-                    };
-                }
-            }
+            Action::Wifi(i) => self.push(Page::Network(i)),
+            Action::Scan(m) if matches!(m, Network | Bluetooth) => self.command(Command::Scan(m)),
+            Action::Scan(_) => {}
             Action::Adjust(slider) => {
                 if let Some(v) = value {
                     self.command(Command::Set(slider, v));
@@ -348,11 +725,21 @@ impl Shell {
         true
     }
     pub fn playing(&self) -> bool {
+        let media = &self.state().media;
         self.panel
             .as_ref()
-            .is_some_and(|p| p.location.page == Page::Main(Clock))
+            .is_some_and(|p| matches!(p.location.page, Page::Main(Clock | Media)))
             && self.cfg.enabled(Media)
-            && self.state().track.as_ref().is_some_and(|t| t.playing)
+            && self.state().ready(Media)
+            && media.has_position()
+            && media.track.as_ref().is_some_and(|t| {
+                t.playing
+                    && match media.rate_milli.cmp(&0) {
+                        std::cmp::Ordering::Greater => t.duration == 0 || t.position < t.duration,
+                        std::cmp::Ordering::Less => t.position > 0,
+                        std::cmp::Ordering::Equal => false,
+                    }
+            })
     }
     pub fn progress(&mut self, elapsed: u32) {
         if self.playing() {
@@ -360,12 +747,12 @@ impl Shell {
         }
     }
     pub fn deadline(&self) -> Option<Instant> {
-        self.panel
+        self.nearby
             .as_ref()
-            .and_then(|p| p.scan)
+            .and_then(Session::deadline)
             .into_iter()
-            .chain(self.nearby.as_ref().and_then(Session::deadline))
             .chain(self.visibility_until)
+            .chain(self.devices.deadline())
             .min()
     }
     fn expired(&mut self) {
@@ -377,13 +764,7 @@ impl Shell {
         }
     }
     pub fn expire(&mut self, now: Instant) -> bool {
-        let mut changed = false;
-        if let Some(p) = &mut self.panel
-            && p.scan.is_some_and(|end| now >= end)
-        {
-            p.scan = None;
-            changed = true;
-        }
+        let mut changed = self.devices.expire(now);
         if self.nearby.as_mut().is_some_and(|s| s.expire(now)) {
             self.expired();
             changed = true;
@@ -407,6 +788,9 @@ impl Shell {
         changed
     }
     pub fn scroll(&mut self, frame: &Frame, delta: i32, position: Option<(f64, f64)>) {
+        if self.scroll_programs(delta) || self.scroll_clips(delta) {
+            return;
+        }
         let Some(p) = &mut self.panel else {
             return;
         };
@@ -429,32 +813,66 @@ impl Shell {
     }
 
     pub fn key(&mut self, frame: &Frame, key: Key, now: Instant) {
-        let Some(p) = &mut self.panel else {
-            return;
-        };
-        if key == Key::Escape {
-            self.back();
+        if self.program_key(&key) || self.clip_key(&key) {
             return;
         }
-        if let Page::Credentials(i) = p.location.page {
+        if let Some(a) = self.approval() {
+            let token = a.token;
             match key {
-                Key::Character(count) => {
-                    p.typed = p.typed.saturating_add(count).min(64);
-                    p.error = None;
+                Key::Escape => {
+                    self.reject_approval();
                     return;
                 }
                 Key::Backspace => {
-                    p.typed = p.typed.saturating_sub(1);
-                    p.error = None;
+                    self.edit_approval(token, None);
                     return;
                 }
-                Key::Enter if p.focused().is_none() => {
-                    let output = p.output.clone();
-                    self.activate(&output, Action::Submit(i), None, now);
+                Key::Enter
+                    if a.editable && self.panel.as_ref().is_some_and(|p| p.focused().is_none()) =>
+                {
+                    self.devices.answer(token, true);
                     return;
                 }
                 _ => {}
             }
+        }
+        if matches!(key, Key::PageUp | Key::PageDown) && self.cycle_tray(&key) {
+            return;
+        }
+        let Some(p) = &mut self.panel else {
+            return;
+        };
+        if p.section() == Tray {
+            match (key.clone(), p.focused()) {
+                (Key::Right, Some(Action::TrayItem(i))) => {
+                    let token = *i;
+                    let output = p.output.clone();
+                    self.tray_item(&output, token, true);
+                    return;
+                }
+                (Key::Right, Some(Action::Device(Command::TraySelect(i))))
+                    if self
+                        .devices
+                        .state()
+                        .tray
+                        .entries
+                        .get(*i)
+                        .is_some_and(|item| item.submenu) =>
+                {
+                    let i = *i;
+                    self.command(Command::TraySelect(i));
+                    return;
+                }
+                (Key::Left, _) => {
+                    self.back();
+                    return;
+                }
+                _ => {}
+            }
+        }
+        if key == Key::Escape {
+            self.back();
+            return;
         }
         // In a stacked hub the calendar has no focusable days. Keep paging
         // the outer viewport possible even when there are many notices.
@@ -493,7 +911,7 @@ impl Shell {
                 let direction = if key == Key::Left { -1 } else { 1 };
                 if let Some(&Action::Adjust(slider)) = p.focused() {
                     self.adjust(slider, direction * 2);
-                } else if let Some(t) = &self.state().track {
+                } else if let Some(t) = &self.state().media.track {
                     let pct = (u64::from(t.position) * 100 / u64::from(t.duration.max(1))).min(100)
                         as i32;
                     self.command(Command::Seek((pct + direction * 5).clamp(0, 100) as u8));
@@ -501,7 +919,8 @@ impl Shell {
                 return;
             }
             Key::Left | Key::Right
-                if p.location.page == Page::Main(Clock) && self.cfg.enabled(Calendar) =>
+                if matches!(p.location.page, Page::Main(Clock | Calendar))
+                    && self.cfg.enabled(Calendar) =>
             {
                 let output = p.output.clone();
                 self.activate(
