@@ -627,6 +627,14 @@ impl App {
                 self.dirty = true;
             }
             Op::Reload => unreachable!("deferred by the IPC handler"),
+            Op::Wallpaper | Op::WallpaperInfo => {
+                if req.op == Op::Wallpaper {
+                    self.wallpapers.schedule(None);
+                }
+                return Ok(
+                    json!({"policy":crate::wallpaper::policy(&self.shell.cfg,req.output.as_deref())}),
+                );
+            }
             Op::Stats => return Ok(self.diagnostics()),
             Op::Quit => self.quitting = true,
         }
@@ -712,6 +720,7 @@ impl App {
         if self.activation.pending.as_ref().is_some_and(|p| p.0 <= now) {
             self.complete_card(None);
         }
+        self.dirty |= self.wallpapers.expire(now);
         self.dirty |= self.shell.expire(now);
         self.dirty |= self.shell.retry_clipboard(now);
         if self.osd.as_ref().is_some_and(|o| o.until <= now) {
@@ -767,6 +776,7 @@ impl App {
     }
     fn timeout(&self) -> Option<Duration> {
         [
+            self.wallpapers.deadline,
             self.shell.deadline(),
             self.shell.clipboard_deadline(),
             self.activation.pending.as_ref().map(|p| p.0),
@@ -981,6 +991,10 @@ pub fn run(options: Options) -> Result<()> {
             .publish(&mut app.shell, event_loop.handle(), now)
         {
             app.sync_devices();
+        }
+        if app.dirty {
+            app.wallpapers
+                .observe(&app.shell.cfg, &app.screens, event_loop.handle());
         }
         let painted = app.dirty;
         app.paint()?;

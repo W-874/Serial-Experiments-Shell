@@ -20,6 +20,32 @@ pub(crate) fn decode(bytes: &[u8], max_side: u32, max_pixels: u64) -> Option<Pix
         Pixmap::decode_png(bytes).ok()
     } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
         jpeg(bytes, max_side, max_pixels)
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).ok()?;
+        let (w, h) = decoder.dimensions();
+        if decoder.is_animated() || w.max(h) > max_side || u64::from(w) * u64::from(h) > max_pixels
+        {
+            return None;
+        }
+        decoder.set_memory_limit(128 * 1024 * 1024);
+        let mut data = vec![0; decoder.output_buffer_size()?];
+        decoder.read_image(&mut data).ok()?;
+        let mut pixels = Pixmap::new(w, h)?;
+        let stride = if decoder.has_alpha() { 4 } else { 3 };
+        for (pixel, rgb) in pixels
+            .pixels_mut()
+            .iter_mut()
+            .zip(data.chunks_exact(stride))
+        {
+            *pixel = tiny_skia::ColorU8::from_rgba(
+                rgb[0],
+                rgb[1],
+                rgb[2],
+                rgb.get(3).copied().unwrap_or(255),
+            )
+            .premultiply();
+        }
+        Some(pixels)
     } else {
         None
     }

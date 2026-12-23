@@ -118,6 +118,10 @@ impl Config {
     }
 
     pub(crate) fn wallpaper_for(&self, name: &str) -> Option<WallpaperConfig> {
+        if self.resolved.declarative {
+            let cfg = self.screen(name);
+            return cfg.local(Module::Wallpaper).then(|| cfg.wallpaper.clone());
+        }
         if !self.enabled(Module::Wallpaper) {
             return None;
         }

@@ -1,6 +1,10 @@
 //! One decode at a time across all screens. A reload invalidates same-path
 //! content, but keeps the last good picture visible until replacement succeeds.
-use super::{Config, PathBuf, Rect, Scene, Screen};
+use super::{
+    App, Config, Duration, Generic, Instant, Interest, LoopHandle, Mode, PathBuf, PostAction, Rect,
+    RegistrationToken, Scene, Screen, watch,
+};
+use crate::wallpaper::managed;
 use crate::{
     backend::Artwork,
     config::{WallpaperConfig, decode_wallpaper},
@@ -33,6 +37,10 @@ pub(super) enum Update {
 
 pub(super) struct Wallpapers {
     ping: Ping,
+    watches: BTreeMap<PathBuf, RegistrationToken>,
+    existing: BTreeSet<PathBuf>,
+    changed: BTreeSet<PathBuf>,
+    pub deadline: Option<Instant>,
     degraded: bool,
     loaded: Cache,
     pending: Option<Pending>,
@@ -43,6 +51,10 @@ impl Wallpapers {
     pub(super) fn new(ping: Ping) -> Self {
         Self {
             ping,
+            watches: BTreeMap::new(),
+            existing: BTreeSet::new(),
+            changed: BTreeSet::new(),
+            deadline: None,
             degraded: false,
             loaded: Cache::default(),
             pending: None,
@@ -50,6 +62,93 @@ impl Wallpapers {
         }
     }
 
+    pub fn observe(&mut self, cfg: &Config, screens: &[Screen], handle: LoopHandle<'_, App>) {
+        let mut paths = BTreeSet::new();
+        for screen in screens {
+            let name = screen.name.as_str();
+            let Some(wall) = cfg.wallpaper_for(name) else {
+                continue;
+            };
+            paths.extend(wall.image);
+            if cfg.resolved.declarative && !cfg.screen(name).resolved.local_wall {
+                paths.extend(managed(Some(name)));
+                if !cfg.resolved.fixed_wall {
+                    paths.extend(managed(None));
+                }
+            }
+        }
+        self.existing.retain(|p| paths.contains(p));
+        self.watches.retain(|path, token| {
+            if paths.contains(path) {
+                true
+            } else {
+                handle.remove(*token);
+                false
+            }
+        });
+        for path in paths {
+            if self.watches.contains_key(&path) {
+                continue;
+            }
+            let Ok((fd, mut watcher)) = watch::watch(&path) else {
+                continue;
+            };
+            let key = path.clone();
+            if let Ok(token) = handle.insert_source(
+                Generic::new(fd, Interest::READ, Mode::Level),
+                move |_, fd, app| {
+                    if watcher.changed(fd, &key).unwrap_or(false) {
+                        app.wallpapers.schedule(Some(key.clone()));
+                    }
+                    Ok(PostAction::Continue)
+                },
+            ) {
+                if path.is_file() {
+                    self.existing.insert(path.clone());
+                }
+                self.watches.insert(path, token);
+            }
+        }
+    }
+    pub fn schedule(&mut self, path: Option<PathBuf>) {
+        if let Some(p) = path {
+            self.changed.insert(p);
+        } else {
+            self.changed.extend(self.watches.keys().cloned());
+        }
+        self.deadline = Some(Instant::now() + Duration::from_millis(85));
+    }
+    pub fn expire(&mut self, now: Instant) -> bool {
+        if self.deadline.is_none_or(|d| d > now) {
+            return false;
+        }
+        self.deadline = None;
+        for p in std::mem::take(&mut self.changed) {
+            self.loaded.remove(&p);
+            self.existing.remove(&p);
+            if self.watches.contains_key(&p) && p.is_file() {
+                self.existing.insert(p);
+            }
+        }
+        if let Some(worker) = &self.pending {
+            worker.cancel.store(true, Ordering::Relaxed);
+        }
+        true
+    }
+    fn effective(&self, cfg: &Config, name: &str) -> Option<WallpaperConfig> {
+        let mut style = cfg.wallpaper_for(name)?;
+        if cfg.resolved.declarative && !cfg.screen(name).resolved.local_wall {
+            if let Some(p) = managed(Some(name)).filter(|p| self.existing.contains(p)) {
+                style.image = Some(p);
+                if style.mode == crate::config::WallpaperMode::Solid {
+                    style.mode = crate::config::WallpaperMode::Fill;
+                }
+            } else if !cfg.resolved.fixed_wall {
+                style.image = managed(None).filter(|p| self.existing.contains(p));
+            }
+        }
+        Some(style)
+    }
     pub(super) fn reload(&mut self) {
         self.loaded.clear();
         if let Some(worker) = &self.pending {
@@ -75,7 +174,7 @@ impl Wallpapers {
         let wants: BTreeMap<_, _> = screens
             .iter()
             .filter_map(|s| {
-                cfg.wallpaper_for(&s.name)
+                self.effective(cfg, &s.name)
                     .map(|settings| (s.name.clone(), settings))
             })
             .collect();

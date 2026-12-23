@@ -17,6 +17,7 @@ Each crate name links to the version in [Cargo.lock](../../Cargo.lock). This lis
 | [bumpalo](https://docs.rs/crate/bumpalo/3.20.4) | 3.20.4 | MIT OR Apache-2.0 | [Source](https://github.com/fitzgen/bumpalo) |
 | [bytemuck](https://docs.rs/crate/bytemuck/1.25.2) | 1.25.2 | Zlib OR Apache-2.0 OR MIT | [Source](https://github.com/Lokathor/bytemuck) |
 | [bytemuck_derive](https://docs.rs/crate/bytemuck_derive/1.12.1) | 1.12.1 | Zlib OR Apache-2.0 OR MIT | [Source](https://github.com/Lokathor/bytemuck) |
+| [byteorder-lite](https://docs.rs/crate/byteorder-lite/0.1.0) | 0.1.0 | Unlicense OR MIT | [Source](https://github.com/image-rs/byteorder-lite) |
 | [calloop](https://docs.rs/crate/calloop/0.14.5) | 0.14.5 | MIT | [Source](https://github.com/Smithay/calloop) |
 | [calloop-wayland-source](https://docs.rs/crate/calloop-wayland-source/0.4.2) | 0.4.2 | MIT | [Source](https://github.com/smithay/calloop-wayland-source) |
 | [cc](https://docs.rs/crate/cc/1.15.0) | 1.15.0 | MIT OR Apache-2.0 | [Source](https://github.com/rust-lang/cc-rs) |
@@ -58,6 +59,7 @@ Each crate name links to the version in [Cargo.lock](../../Cargo.lock). This lis
 | [hermit-abi](https://docs.rs/crate/hermit-abi/0.5.3) | 0.5.3 | MIT OR Apache-2.0 | [Source](https://github.com/hermit-os/hermit-rs) |
 | [iana-time-zone](https://docs.rs/crate/iana-time-zone/0.1.65) | 0.1.65 | MIT OR Apache-2.0 | [Source](https://github.com/strawlab/iana-time-zone) |
 | [iana-time-zone-haiku](https://docs.rs/crate/iana-time-zone-haiku/0.1.2) | 0.1.2 | MIT OR Apache-2.0 | [Source](https://github.com/strawlab/iana-time-zone) |
+| [image-webp](https://docs.rs/crate/image-webp/0.2.5) | 0.2.5 | MIT OR Apache-2.0 | [Source](https://github.com/image-rs/image-webp) |
 | [imagesize](https://docs.rs/crate/imagesize/0.15.0) | 0.15.0 | MIT | [Source](https://github.com/Roughsketch/imagesize) |
 | [indexmap](https://docs.rs/crate/indexmap/2.15.0) | 2.15.0 | Apache-2.0 OR MIT | [Source](https://github.com/indexmap-rs/indexmap) |
 | [itoa](https://docs.rs/crate/itoa/1.0.19) | 1.0.19 | MIT OR Apache-2.0 | [Source](https://github.com/dtolnay/itoa) |
@@ -86,6 +88,7 @@ Each crate name links to the version in [Cargo.lock](../../Cargo.lock). This lis
 | [polling](https://docs.rs/crate/polling/3.12.0) | 3.12.0 | Apache-2.0 OR MIT | [Source](https://github.com/smol-rs/polling) |
 | [polycool](https://docs.rs/crate/polycool/0.4.0) | 0.4.0 | MIT OR Apache-2.0 | [Source](https://github.com/linebender/kurbo) |
 | [proc-macro2](https://docs.rs/crate/proc-macro2/1.0.107) | 1.0.107 | MIT OR Apache-2.0 | [Source](https://github.com/dtolnay/proc-macro2) |
+| [quick-error](https://docs.rs/crate/quick-error/2.0.1) | 2.0.1 | MIT/Apache-2.0 | [Source](http://github.com/tailhook/quick-error) |
 | [quick-xml](https://docs.rs/crate/quick-xml/0.41.0) | 0.41.0 | MIT | [Source](https://github.com/tafia/quick-xml) |
 | [quote](https://docs.rs/crate/quote/1.0.47) | 1.0.47 | MIT OR Apache-2.0 | [Source](https://github.com/dtolnay/quote) |
 | [rangemap](https://docs.rs/crate/rangemap/1.10.0) | 1.10.0 | MIT/Apache-2.0 | [Source](https://github.com/jeffparsons/rangemap) |

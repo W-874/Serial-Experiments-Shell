@@ -25,6 +25,8 @@ pub enum Op {
     Toggle,
     Close,
     Reload,
+    Wallpaper,
+    WallpaperInfo,
     Stats,
     Quit,
 }
@@ -62,7 +64,9 @@ impl Request {
             {
                 return Err("invalid-panel".into());
             }
-        } else if self.panel.is_some() || self.output.is_some() {
+        } else if self.panel.is_some()
+            || self.output.is_some() && !matches!(self.op, Op::Wallpaper | Op::WallpaperInfo)
+        {
             return Err("invalid-arguments".into());
         }
         Ok(())

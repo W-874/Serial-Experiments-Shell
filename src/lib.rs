@@ -5,6 +5,7 @@ pub mod clipboard;
 pub mod config;
 mod icons;
 mod image;
+pub mod wallpaper;
 
 /// The desktop-entry and icon searches must see the same XDG exports. A Nix
 /// session may put the system profile after many package-specific prefixes.

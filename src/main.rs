@@ -18,6 +18,10 @@ fn main() -> ExitCode {
 fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1).peekable();
     let cmd = args.next().unwrap_or_else(|| "help".to_string());
+    if cmd == "wallpaper" {
+        println!("{}", ses::wallpaper::command(args)?);
+        return Ok(());
+    }
     if cmd == "config" {
         print!("{}", ses::config::command(args)?);
         return Ok(());
@@ -185,6 +189,7 @@ SCENE  {}", preview::SCENES.join(", "));
   ses reload                                  Reread the configuration
   ses quit                                    Stop SES
 
+  ses wallpaper set IMAGE | get | reset | reload [--output NAME]
   ses config init|defaults|show|migrate [--config FILE]
   ses check-config [--schema-only] [--config FILE]
   ses theme list|licenses|show|check|export|--help
