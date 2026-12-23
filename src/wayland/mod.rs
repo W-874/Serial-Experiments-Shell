@@ -1,5 +1,6 @@
 //! One calloop dispatch point for Wayland, desktop state, local control, configuration
 //! changes and the nearest actual deadline. There is no frame timer.
+mod activation;
 mod desktop;
 mod handlers;
 mod ime;
@@ -152,6 +153,7 @@ struct App {
     keyboard: Option<(WlSeat, WlKeyboard)>,
     keyboard_focus: bool,
     settled_focus: bool,
+    activation: activation::Activation,
     selection: selection::Selection,
     modifiers: smithay_client_toolkit::seat::keyboard::Modifiers,
     panel_workspace: Option<(String, u64)>,
@@ -196,7 +198,7 @@ impl App {
                 self.shell
                     .bar(&screen.name, screen.w, &desktop, &layout, None),
             ),
-            Role::Popup => self.shell.popup(screen.w, None),
+            Role::Popup => self.shell.popup(screen.w, screen.h - layout.height, None),
             Role::Panel => self.shell.panel_frame(&layout, screen.w, screen.h, None),
             _ => None,
         }
@@ -237,6 +239,27 @@ impl App {
             notifications: self.shell.cfg.notifications,
             ..Default::default()
         };
+        demand.notifications.hovered = self
+            .hover
+            .as_ref()
+            .and_then(|h| crate::ui::notices::generation(&h.target.action));
+        if let Some(screen) = self.screens.get(self.active_screen())
+            && let Some(surface) = &screen.popup
+        {
+            let count = surface
+                .targets
+                .iter()
+                .filter(|t| {
+                    matches!(
+                        t.action,
+                        Action::Device(crate::backend::Command::Dismiss(_))
+                    )
+                })
+                .count();
+            if count > 0 {
+                demand.notifications.slots = Some(count);
+            }
+        }
         for screen in &self.screens {
             let name = &screen.name;
             let bar = self.shell.cfg.bar_for(name);
@@ -387,7 +410,10 @@ impl App {
             });
             let bounds = panel.as_ref().map(|(rect, _)| *rect);
             let popup = (i == self.active_screen())
-                .then(|| self.shell.popup(w, self.hover_action(&name, Role::Popup)))
+                .then(|| {
+                    self.shell
+                        .popup(w, h - bar, self.hover_action(&name, Role::Popup))
+                })
                 .flatten()
                 .and_then(|frame| {
                     let rect = Rect::new(w - frame.scene.w, bar, frame.scene.w, frame.scene.h);
@@ -663,6 +689,9 @@ impl App {
 
 impl App {
     fn timers(&mut self, now: Instant) {
+        if self.activation.pending.as_ref().is_some_and(|p| p.0 <= now) {
+            self.complete_card(None);
+        }
         self.dirty |= self.shell.expire(now);
         self.dirty |= self.shell.retry_clipboard(now);
         if self.osd.as_ref().is_some_and(|o| o.until <= now) {
@@ -710,6 +739,7 @@ impl App {
         [
             self.shell.deadline(),
             self.shell.clipboard_deadline(),
+            self.activation.pending.as_ref().map(|p| p.0),
             self.selection.deadline(),
             self.readers.deadline(),
             self.osd.as_ref().map(|o| o.until),
@@ -832,6 +862,10 @@ pub fn run(options: Options) -> Result<()> {
         keyboard: None,
         keyboard_focus: false,
         settled_focus: false,
+        activation: activation::Activation {
+            manager: globals.bind(&qh, 1..=1, Silent).ok(),
+            pending: None,
+        },
         selection: selection::Selection::new(globals.bind(&qh, 1..=3, Silent).ok()),
         modifiers: Default::default(),
         panel_workspace: None,

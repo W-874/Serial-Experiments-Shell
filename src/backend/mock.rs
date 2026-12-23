@@ -73,6 +73,7 @@ impl Default for Mock {
         .into_iter()
         .enumerate()
         .map(|(i, (app, message, time))| Notice {
+            generation: i,
             id: i as u32 + 1,
             app: app.into(),
             summary: message.into(),
@@ -376,8 +377,8 @@ impl Backend for Mock {
             Profile(mode) if s.profiles.modes.contains(&mode) => s.profiles.active = Some(mode),
             Quiet => s.notices.quiet = !s.notices.quiet,
             Clear => s.notices.items.clear(),
-            Dismiss(i) if i < s.notices.items.len() => {
-                s.notices.items.remove(i);
+            Dismiss(token) => {
+                s.notices.items.retain(|n| n.generation != token);
             }
             PlayPause | Skip(_) | Seek(_) => {
                 let t = s.media.track.as_mut().ok_or("没有媒体会话")?;

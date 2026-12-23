@@ -105,7 +105,7 @@ exclude = ["audio"]
 
 隐藏按钮不会停止已启用的服务。想把某项功能交给其他程序，在 `[modules]` 下把对应的开关设为 `false`。以下五项默认都关闭。
 
-- [通知](../modules/notifications.zh-CN.md)的 `notifications` 表里，`historyLimit` 限制条数，`timeoutMs` 控制时长。`quiet` 和 `popups` 只影响弹窗。
+- [通知](../modules/notifications.zh-CN.md)的 `notifications` 表里，`historyLimit` 限制历史条数，`maxVisible` 限制同时弹出的条数，`timeoutMs` 控制时长。`quiet` 和 `popups` 只影响弹窗。
 - [系统托盘](../modules/tray.zh-CN.md)用 `tray.maxItems` 限制折叠前能看到的图标数量。
 - [剪贴板](../modules/clipboard.zh-CN.md)历史功能开启后会立即开始记录。想在启动时暂停记录，设置 `clipboard.privacy = true`。`historyLimit` 和 `maxBytes` 限制容量，`filterSensitive` 和 `shortNumberFilter` 过滤文字。
 - [壁纸](../modules/display.zh-CN.md#壁纸)只需在 `[modules]` 下写 `wallpaper = true`。想用图片，在 `[wallpaper]` 下加 `image` 和 `mode = "fill"`。纯色背景只要改 `color`。

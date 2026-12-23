@@ -410,6 +410,12 @@ pub enum NoticeUrgency {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Notice {
+    pub generation: usize,
+    pub icon_name: String,
+    pub action_icons: Vec<String>,
+    pub art: Option<Artwork>,
+    pub action_art: Vec<Option<Artwork>>,
+    pub progress: Option<u8>,
     pub urgency: NoticeUrgency,
     pub id: u32,
     pub app: String,
@@ -435,7 +441,7 @@ impl Notice {
 pub struct NotificationsSnapshot {
     pub items: Vec<Notice>,
     pub quiet: bool,
-    pub popup: Option<u32>,
+    pub popups: Vec<u32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -606,7 +612,7 @@ impl State {
                 Provider::Notifications => json!({
                     "count":s.notices.items.len(),"quiet":s.notices.quiet,
                     "active":s.notices.items.iter().filter(|n|n.active).count(),
-                    "popup":s.notices.popup.is_some(),
+                    "popup":!s.notices.popups.is_empty(),
                 }),
                 Provider::Session => json!({
                     "active":s.session.active,"suspend":s.session.suspend,

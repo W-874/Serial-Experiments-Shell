@@ -309,6 +309,11 @@ impl Default for TrayConfig {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct NotificationConfig {
+    pub max_visible: usize,
+    #[serde(skip)]
+    pub hovered: Option<usize>,
+    #[serde(skip)]
+    pub slots: Option<usize>,
     pub history_limit: usize,
     pub timeout_ms: u32,
     pub quiet: bool,
@@ -317,6 +322,9 @@ pub struct NotificationConfig {
 impl Default for NotificationConfig {
     fn default() -> Self {
         Self {
+            max_visible: 3,
+            hovered: None,
+            slots: None,
             history_limit: 50,
             timeout_ms: 5000,
             quiet: false,
@@ -462,10 +470,11 @@ impl Config {
             return Err("tray.maxItems must be 1..64".into());
         }
         if !(1..=200).contains(&self.notifications.history_limit)
+            || !(1..=6).contains(&self.notifications.max_visible)
             || !(500..=60000).contains(&self.notifications.timeout_ms)
         {
             return Err(
-                "notifications.historyLimit must be 1..200 and timeoutMs 500..60000".into(),
+                "notifications.historyLimit must be 1..200 and timeoutMs 500..60000 and maxVisible 1..6".into(),
             );
         }
         self.bar.validate("bar")?;

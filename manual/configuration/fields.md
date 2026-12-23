@@ -121,6 +121,7 @@ Enable `modules.notifications` outside read-only mode. Turning off popups keeps 
 
 | TOML path | Type | Default | Example | When to use it |
 |---|---|---|---|---|
+| `notifications.maxVisible` | `int` | `3` | `2` | 1–6 cards. Maximum simultaneous popups. Further messages wait in order. |
 | `notifications.historyLimit` | `int` | `50` | `30` | 1–200 entries. Limit active and retained expired notices in memory. The oldest expired entries go first, then the oldest active ones. |
 | `notifications.timeoutMs` | `int` | `5000` | `3500` | 500–60000 ms. Default expiry and maximum popup duration. Client expiry wins. Critical and resident notices have no default expiry. |
 | `notifications.quiet` | `bool` | `false` | `true` | Start in do-not-disturb mode. Changing this value on reload resets the temporary choice. History still works. |

@@ -105,7 +105,7 @@ Under `[controlCenter]`, `pinned` fixes buttons in place, `order` puts selected 
 
 Removing an icon won't stop an enabled service. To leave one to another program, set its switch to `false` in `[modules]`. All five below are off by default.
 
-- [Notifications](../modules/notifications.md) — `notifications` uses `historyLimit` and `timeoutMs`. `quiet` and `popups` affect banners only.
+- [Notifications](../modules/notifications.md) — `notifications` uses `historyLimit`, `maxVisible` and `timeoutMs`. `quiet` and `popups` affect banners only.
 - [System tray](../modules/tray.md) — `tray.maxItems` limits how many app icons appear before the overflow arrow.
 - [Clipboard](../modules/clipboard.md) — History starts recording when enabled. Set `clipboard.privacy = true` to start paused. `historyLimit` and `maxBytes` bound storage. `filterSensitive` and `shortNumberFilter` filter text.
 - [Wallpaper](../modules/display.md#wallpaper) — Set `wallpaper = true` in `[modules]`. Add `image` and `mode = "fill"` in `[wallpaper]` for a picture, or just `color` for a solid background.

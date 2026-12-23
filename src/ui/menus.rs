@@ -24,7 +24,6 @@ impl Shell {
         v.back_to_controls = (p.root == Controls
             && matches!(p.location.page, Page::Main(m) if m != Controls))
             || (p.root == Bluetooth && p.location.page == Page::Main(Audio));
-        let s = self.state();
         let h = if let Some(height) = v.services(self, p, layout) {
             height
         } else {
@@ -32,10 +31,7 @@ impl Shell {
                 Page::Main(Clock | Calendar | Media) => v.hub(self, p, width),
                 Page::Main(Launcher) => v.launcher(self, height - layout.height),
                 Page::Main(Clipboard) => v.clipboard(self, height - layout.height),
-                Page::Main(Notifications) => {
-                    v.notifications(s, p, width.min(360), false);
-                    300
-                }
+                Page::Main(Notifications) => v.notifications(self, p, width.min(360), false),
                 Page::Main(Controls) => v.controls(self, &layout.collection),
                 Page::Main(Power) => v.power(self),
                 Page::Main(Nearby) => v.extension(self, p),
@@ -46,7 +42,7 @@ impl Shell {
                     v.choice(152, Action::ShareConfirm, "模拟选择 · 不传输文件", false);
                     182
                 }
-                Page::Notice(i) => v.notice(self, s.notices.items.get(*i)?, *i),
+
                 Page::Message(text) => {
                     v.message(28, text);
                     if p.history.is_empty() {

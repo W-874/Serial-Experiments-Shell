@@ -10,6 +10,9 @@ const B: &str = ":1.44";
 fn config() -> NotificationConfig {
     NotificationConfig {
         history_limit: 3,
+        max_visible: 3,
+        slots: None,
+        hovered: None,
         timeout_ms: 1250,
         quiet: false,
         popups: true,
@@ -29,7 +32,13 @@ fn example() -> Submission {
 fn request(store: &Store, command: Command) -> Request {
     Request {
         ticket: 0,
-        command,
+        command: match command {
+            Command::InvokeNotice(i, a) => {
+                Command::InvokeNotice(store.snapshot().items[i].generation, a)
+            }
+            Command::Dismiss(i) => Command::Dismiss(store.snapshot().items[i].generation),
+            c => c,
+        },
         revision: store.revision,
     }
 }
@@ -54,7 +63,7 @@ fn replacement_is_atomic_and_retires_the_previous_action() {
     assert!(store.events.is_empty());
     store.expire(now + Duration::from_secs(2));
     assert!(store.snapshot().items[0].active);
-    assert_eq!(store.snapshot().popup, None);
+    assert_eq!(store.snapshot().popups, Vec::<u32>::new());
     assert_eq!(store.deadline(), None);
     store.withdraw(A, id).unwrap();
     assert!(store.withdraw(A, id).is_none());
@@ -91,7 +100,7 @@ fn replacement_changes_urgency_and_expiry_preserves_the_last_tint() {
     assert_eq!(view.items.len(), 1);
     assert_eq!(view.items[0].urgency, NoticeUrgency::Low);
     assert!(!view.items[0].active);
-    assert_eq!(view.popup, None);
+    assert_eq!(view.popups, Vec::<u32>::new());
 }
 
 #[test]
@@ -111,10 +120,10 @@ fn expiry_keeps_only_inert_history_and_never_repeats_a_signal() {
         )
         .unwrap();
     assert_eq!(store.deadline(), Some(now + Duration::from_millis(30)));
-    assert_eq!(store.snapshot().popup, Some(second));
+    assert_eq!(store.snapshot().popups, vec![first, second]);
     store.expire(now + Duration::from_millis(30));
     assert_eq!(store.snapshot().items.len(), 1);
-    assert_eq!(store.snapshot().popup, None);
+    assert_eq!(store.snapshot().popups, vec![first]);
     assert_eq!(store.deadline(), Some(now + Duration::from_millis(1250)));
     store.expire(now + Duration::from_secs(2));
     assert_eq!(store.deadline(), None);
@@ -207,7 +216,7 @@ fn limits_quiet_and_resume_never_resurrect_a_popup() {
     assert!(store.snapshot().quiet);
     assert_eq!(store.snapshot().items.len(), 1);
     store.command(request(&store, Command::Quiet)).unwrap();
-    assert_eq!(store.snapshot().popup, None);
+    assert_eq!(store.snapshot().popups, Vec::<u32>::new());
     assert_eq!(store.deadline(), None);
     store.configure(
         NotificationConfig {
@@ -217,5 +226,28 @@ fn limits_quiet_and_resume_never_resurrect_a_popup() {
         false,
     );
     store.notify(A.into(), example(), now).unwrap();
-    assert_eq!(store.snapshot().popup, None);
+    assert_eq!(store.snapshot().popups, Vec::<u32>::new());
+}
+
+#[test]
+fn unrelated_activity_keeps_actions_live_and_waiting_cards_get_their_own_time() {
+    let now = Instant::now();
+    let mut cfg = config();
+    cfg.max_visible = 1;
+    let mut store = Store::new(cfg);
+    let first = store.notify(A.into(), example(), now).unwrap();
+    let action = request(&store, Command::InvokeNotice(0, Some(0)));
+    let second = store.notify(B.into(), example(), now).unwrap();
+    assert_eq!(store.snapshot().popups, [first]);
+    cfg.hovered = Some(store.snapshot().items[1].generation);
+    store.configure(cfg, false);
+    assert_eq!(store.deadline(), None);
+    store.expire(now + Duration::from_secs(4));
+    store.command(action).unwrap();
+    assert_eq!(store.snapshot().popups, [second]);
+    let key = store.snapshot().items[0].generation;
+    assert!(store.departed(B));
+    assert!(!store.snapshot().items[0].default_action);
+    assert!(store.snapshot().items[0].actions.is_empty());
+    assert_ne!(store.snapshot().items[0].generation, key);
 }

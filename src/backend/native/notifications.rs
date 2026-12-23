@@ -7,7 +7,7 @@ mod tests;
 
 use super::{
     Bus, Request, Result, Service, Signals,
-    bus::{self, Arg, DBUS, DBUS_PATH},
+    bus::{self, DBUS, DBUS_PATH},
     revision,
 };
 use crate::{
@@ -37,7 +37,7 @@ pub(super) async fn run(
         return Err(Feedback::Denied);
     }
     // Subscribe first so a release during arbitration cannot be missed.
-    signals.add(bus::owners(), Some(Arg::Exact(NAME))).await?;
+    signals.add(bus::owners(), None).await?;
     loop {
         if bus
             .owner(NAME)
@@ -128,15 +128,41 @@ impl<'a> Lease<'a> {
     ) -> Result<()> {
         let mut feedback = Feedback::Idle;
         let mut publish = true;
+        // One bounded lookup at a time. Theme misses never stall the bus.
+        let (tx, mut rx) = mpsc::channel(1);
+        let mut resolving = false;
+        let mut attempted = std::collections::VecDeque::new();
         loop {
             protocol::flush(&mut self.state, &self.bus.connection);
             if publish {
-                service.tx.publish(
-                    self.state.revision,
-                    Status::Ready,
-                    self.state.snapshot(),
-                    feedback,
-                );
+                let snapshot = self.state.snapshot();
+                if !resolving
+                    && let Some(n) = snapshot.items.iter().find(|n| {
+                        (!n.icon_name.is_empty() || !n.action_icons.is_empty())
+                            && !attempted.contains(&n.generation)
+                    })
+                {
+                    let key = n.generation;
+                    attempted.push_back(key);
+                    if attempted.len() > 200 {
+                        attempted.pop_front();
+                    }
+                    let names = std::iter::once(n.icon_name.clone())
+                        .chain(n.action_icons.iter().cloned())
+                        .collect::<Vec<_>>();
+                    let send = tx.clone();
+                    resolving = true;
+                    tokio::task::spawn_blocking(move || {
+                        let images = names
+                            .iter()
+                            .map(|name| crate::icons::resolve(name, 32))
+                            .collect();
+                        let _ = send.blocking_send((key, images));
+                    });
+                }
+                service
+                    .tx
+                    .publish(self.state.revision, Status::Ready, snapshot, feedback);
             }
             publish = true;
             feedback = Feedback::Idle;
@@ -158,7 +184,7 @@ impl<'a> Lease<'a> {
                         self.release = false;
                         return Err(Feedback::Stale);
                     }
-                    publish = false;
+                    publish = if let Ok((sender,_, ""))=event.read3::<&str,&str,&str>() {sender.starts_with(':') && self.state.departed(sender)}else{false};
                 }
                 changed = service.settings.changed() => {
                     if changed.is_err() { return Ok(()); }
@@ -176,7 +202,16 @@ impl<'a> Lease<'a> {
                     // Apply already-delivered withdrawals and replacements
                     // before checking the revision of an indexed UI action.
                     self.process_pending(self.calls.len());
+                    let token=service.tx.inbox.lock().activation.take_if(|(ticket,_)|*ticket==request.ticket);
+                    let i=self.state.events.len();
                     feedback = self.state.command(request).err().unwrap_or(Feedback::Success);
+                    if let Some((_,token))=token && let Some((sender,id,store::Event::Action(_)))=self.state.events.get(i){
+                        self.state.events.insert(i,(sender.clone(),*id,store::Event::Activation(token)));
+                    }
+                }
+                Some((generation,images))=rx.recv()=>{
+                    resolving=false;
+                    self.state.icons(generation,images);
                 }
                 incoming = self.calls.recv() => {
                     let call = incoming.ok_or(Feedback::Stale)?;

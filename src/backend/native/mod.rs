@@ -241,6 +241,7 @@ type Replies = [Option<(u64, Feedback)>; Provider::ALL.len()];
 
 #[derive(Default)]
 struct Pending {
+    activation: Option<(u64, String)>,
     replies: Replies,
     epochs: [u64; Provider::ALL.len()],
     updates: [Option<Update>; Provider::ALL.len()],
@@ -567,6 +568,29 @@ impl Backend for Native {
         (ticket == id).then_some(feedback)
     }
 
+    fn invoke_notice(
+        &mut self,
+        command: Command,
+        token: String,
+    ) -> std::result::Result<(), &'static str> {
+        let kind = Provider::Notifications;
+        if !matches!(command, Command::InvokeNotice(..))
+            || self.state.read_only()
+            || self.state.health(kind).status != Status::Ready
+        {
+            return Err("通知已失效");
+        }
+        let ticket = revision();
+        self.inbox.lock().activation = Some((ticket, token));
+        self.dispatch(
+            kind,
+            Request {
+                ticket,
+                command,
+                revision: self.state.health(kind).revision,
+            },
+        )
+    }
     fn send(&mut self, mut command: Command) -> std::result::Result<(), &'static str> {
         let kind = provider(command).ok_or("未接入此操作")?;
         let health = self.state.health(kind);

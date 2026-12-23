@@ -35,6 +35,8 @@ fn extension(cfg: &Config) -> Option<Session> {
 }
 
 pub struct Shell {
+    pub(super) expanded: Option<u32>,
+    pub(super) more: (usize, usize),
     pub cfg: Config,
     pub(crate) metrics: std::cell::OnceCell<Option<crate::render::TextMetrics>>,
     pub now: NaiveDateTime,
@@ -63,6 +65,8 @@ impl Shell {
         }
         Self {
             cfg,
+            expanded: None,
+            more: (0, 0),
             devices: Box::new(devices),
             now,
             panel: None,
@@ -136,6 +140,16 @@ impl Shell {
         let widths = super::bar::status_widths(sys);
         let items = sys.tray.items_revision;
         let token = self.approval().map(|v| v.token);
+        let anchor = self
+            .panel
+            .as_ref()
+            .and_then(|p| {
+                sys.notices
+                    .items
+                    .get(p.notification_offset)
+                    .filter(|row| p.notification_offset > 0 || self.expanded == Some(row.id))
+            })
+            .map(|row| row.id);
         if !self.devices.drain() {
             return None;
         }
@@ -166,14 +180,21 @@ impl Shell {
                 panel.location.scroll = 0;
             }
             if changed {
-                panel.location.focus = None;
-                panel.error = None;
-                if matches!(panel.location.page, Page::Notice(_))
-                    && replaced(Provider::Notifications)
+                let notices = &self.devices.state().notices.items;
+                if let Some(i) = anchor.and_then(|id| notices.iter().position(|n| n.id == id)) {
+                    panel.notification_offset = i;
+                }
+                if !notices.iter().any(|n| Some(n.id) == self.expanded) {
+                    self.expanded = None;
+                }
+                if !panel
+                    .focused()
+                    .and_then(super::notices::generation)
+                    .is_some_and(|k| notices.iter().any(|n| n.generation == k))
                 {
-                    panel.pop();
                     panel.location.focus = None;
                 }
+                panel.error = None;
                 if matches!(panel.location.page, Page::Confirm(_))
                     && before[Provider::Session as usize].status == Status::Ready
                 {
@@ -448,6 +469,14 @@ impl Shell {
         }
         self.dispatch(cmd);
     }
+    pub(crate) fn invoke_notice(&mut self, cmd: Command, token: String) {
+        if self.available(Notifications)
+            && let Err(e) = self.devices.invoke_notice(cmd, token)
+            && let Some(p) = &mut self.panel
+        {
+            p.error = Some(e);
+        }
+    }
     fn dispatch(&mut self, cmd: Command) {
         if let Err(error) = self.devices.send(cmd) {
             self.push(Page::Message(error.into()));
@@ -502,9 +531,6 @@ impl Shell {
                 | Command::ConnectNew(_) => {
                     p.pop();
                     p.location.focus = None;
-                }
-                Command::Dismiss(_) if matches!(p.location.page, Page::Notice(_)) => {
-                    p.pop();
                 }
                 _ => {}
             }
@@ -564,19 +590,18 @@ impl Shell {
             | Action::ClipRemove(_)
             | Action::ClipClear
             | Action::ClipPrivacy => self.clip_action(action),
-            Action::ShowNotice(id) => {
-                let sys = self.state();
-                if sys.notices.popup == Some(id)
-                    && let Some(i) = sys
-                        .notices
-                        .items
-                        .iter()
-                        .position(|n| n.active && n.id == id)
-                    && self.open(output, Notifications, false)
+            Action::ShowNotice(k) => {
+                if let Some(n) = self
+                    .state()
+                    .notices
+                    .items
+                    .iter()
+                    .find(|n| n.generation == k)
                 {
-                    self.push(Page::Notice(i));
+                    self.expanded = (self.expanded != Some(n.id)).then_some(n.id);
                 }
             }
+            Action::MoreNotice(k, index) => self.more = (k, index),
             Action::Approval(token, accept) => {
                 if self.panel.as_ref().is_some_and(|p| p.output == output)
                     && self.approval().is_some_and(|a| a.token == token)
@@ -880,17 +905,23 @@ impl Shell {
         // the outer viewport possible even when there are many notices.
         if matches!(key, Key::PageUp | Key::PageDown) {
             let delta = if key == Key::PageUp { -1 } else { 1 };
-            let notice = match p.focused() {
-                Some(Action::Page(Page::Notice(i))) => Some(*i),
-                _ => None,
-            };
+            let notice = p.focused().and_then(super::notices::generation);
             if (notice.is_some() || frame.max_scroll == 0)
                 && p.scroll_notices(frame.notification_limit, delta)
             {
-                if let Some(i) = notice {
-                    p.location.focus = Some(Action::Page(Page::Notice(
-                        i.saturating_add_signed(delta as isize),
-                    )));
+                if let Some(k) = notice {
+                    let rows = &self.devices.state().notices.items;
+                    p.location.focus = rows
+                        .iter()
+                        .position(|n| n.generation == k)
+                        .and_then(|i| rows.get(i.saturating_add_signed(delta as isize)))
+                        .map(|n| {
+                            if n.default_action {
+                                Action::Device(Command::InvokeNotice(n.generation, None))
+                            } else {
+                                Action::ShowNotice(n.generation)
+                            }
+                        });
                 }
             } else if frame.max_scroll > 0 {
                 self.scroll(frame, delta, None);
@@ -943,8 +974,7 @@ impl Shell {
                 return;
             }
             Key::Delete => {
-                if let Some(Action::Page(Page::Notice(i))) = p.focused() {
-                    let i = *i;
+                if let Some(i) = p.focused().and_then(super::notices::generation) {
                     p.location.focus = None;
                     self.command(Command::Dismiss(i));
                 }

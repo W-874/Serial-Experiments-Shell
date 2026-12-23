@@ -7,7 +7,7 @@ mod hub;
 mod interaction;
 mod line;
 mod menus;
-mod notices;
+pub(crate) mod notices;
 mod search;
 mod services;
 mod tray;
@@ -35,7 +35,6 @@ pub enum Page {
     Trust(usize, u64),
     Message(String),
     Share(String),
-    Notice(usize),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,7 +46,8 @@ pub enum Action {
     Close,
     Device(Command),
     ConfirmDevice(Command, u64),
-    ShowNotice(u32),
+    ShowNotice(usize),
+    MoreNotice(usize, usize),
     TrayItem(u64),
     Launch(usize, Option<usize>),
     ProgramOptions(usize),

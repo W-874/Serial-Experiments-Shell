@@ -13,6 +13,10 @@ use std::{
 #[derive(Default)]
 pub(super) struct Submission {
     pub replace: u32,
+    pub icon_name: String,
+    pub art: Option<crate::backend::Artwork>,
+    pub progress: Option<u8>,
+    pub action_icons: bool,
     pub app: String,
     pub summary: String,
     pub body: String,
@@ -30,6 +34,7 @@ struct Entry {
     keys: Vec<String>,
     transient: bool,
     resident: bool,
+    paused: Option<Instant>,
     deadline: Option<(Instant, SystemTime)>,
 }
 
@@ -45,6 +50,7 @@ pub(super) enum Reason {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Event {
     Action(String),
+    Activation(String),
     Closed(Reason),
 }
 
@@ -52,7 +58,7 @@ pub(super) struct Store {
     config: NotificationConfig,
     quiet: bool,
     entries: VecDeque<Entry>,
-    popup: Option<(u32, Instant)>,
+    popups: VecDeque<(u32, Instant)>,
     pub revision: u64,
     pub events: Vec<(String, u32, Event)>,
 }
@@ -63,7 +69,7 @@ impl Store {
             config,
             quiet: config.quiet,
             entries: VecDeque::new(),
-            popup: None,
+            popups: VecDeque::new(),
             revision: revision(),
             events: Vec::new(),
         }
@@ -73,7 +79,12 @@ impl Store {
         NotificationsSnapshot {
             items: self.entries.iter().map(|row| row.view.clone()).collect(),
             quiet: self.quiet,
-            popup: self.popup.map(|(id, _)| id),
+            popups: self
+                .popups
+                .iter()
+                .take(self.config.max_visible)
+                .map(|p| p.0)
+                .collect(),
         }
     }
 
@@ -82,8 +93,9 @@ impl Store {
             self.quiet = config.quiet;
         }
         self.config = config;
+        self.balance(Instant::now());
         if resumed || self.quiet || !config.popups {
-            self.popup = None;
+            self.popups.clear();
         }
         if resumed {
             // CLOCK_MONOTONIC pauses during suspend. Rebase on resume only,
@@ -100,10 +112,10 @@ impl Store {
             }
             self.expire(now);
         }
-        self.trim();
+        self.trim(Instant::now());
     }
 
-    fn trim(&mut self) {
+    fn trim(&mut self, now: Instant) {
         while self.entries.len() > self.config.history_limit {
             let index = self
                 .entries
@@ -112,6 +124,7 @@ impl Store {
                 .unwrap_or(self.entries.len() - 1);
             self.remove(index, Reason::Other);
         }
+        self.balance(now);
     }
 
     fn owned(&self, sender: &str, id: u32) -> Option<usize> {
@@ -132,12 +145,14 @@ impl Store {
     }
 
     pub fn notify(&mut self, sender: String, input: Submission, now: Instant) -> Option<u32> {
+        let mut position = 0;
         let id = if input.replace == 0 {
             self.allocate()
         } else {
             // A replacement is atomic. Do not close the old ID or accept an
             // action for an earlier revision of the same notification.
             let index = self.owned(&sender, input.replace)?;
+            position = index;
             self.entries.remove(index);
             input.replace
         };
@@ -148,37 +163,124 @@ impl Store {
             -1 => Some(default),
             millis => Some(Duration::from_millis(millis as u64)),
         };
+        let action_icons = if input.action_icons {
+            input
+                .actions
+                .iter()
+                .map(|(k, _)| crate::icons::theme_name(k).unwrap_or_default().to_owned())
+                .collect()
+        } else {
+            vec![]
+        };
         let (keys, actions) = input.actions.into_iter().unzip();
-        self.entries.push_front(Entry {
-            view: Notice {
-                id,
-                urgency: input.urgency,
-                app: input.app,
-                summary: input.summary,
-                body: input.body,
-                time: chrono::Local::now().format("%H:%M").to_string(),
-                active: true,
-                actions,
-                default_action: input.default_action,
+        self.entries.insert(
+            position,
+            Entry {
+                paused: None,
+                view: Notice {
+                    art: input.art,
+                    action_art: vec![],
+                    id,
+                    generation: revision() as usize,
+                    icon_name: input.icon_name,
+                    action_icons,
+                    progress: input.progress,
+                    urgency: input.urgency,
+                    app: input.app,
+                    summary: input.summary,
+                    body: input.body,
+                    time: chrono::Local::now().format("%H:%M").to_string(),
+                    active: true,
+                    actions,
+                    default_action: input.default_action,
+                },
+                keys,
+                sender,
+                transient: input.transient,
+                resident: input.resident,
+                deadline: lifetime.map(|duration| (now + duration, SystemTime::now() + duration)),
             },
-            keys,
-            sender,
-            transient: input.transient,
-            resident: input.resident,
-            deadline: lifetime.map(|duration| (now + duration, SystemTime::now() + duration)),
-        });
+        );
         // Popups are short-lived even for non-expiring notices in the hub.
-        self.popup = (!self.quiet && self.config.popups)
-            .then_some((id, now + lifetime.map_or(default, |d| d.min(default))));
-        self.trim();
+        if !self.quiet && self.config.popups {
+            let end = now + lifetime.map_or(default, |d| d.min(default));
+            if let Some(p) = self.popups.iter_mut().find(|p| p.0 == id) {
+                p.1 = end
+            } else {
+                self.popups.push_back((id, end));
+            }
+        }
+        self.trim(now);
         self.revision = revision();
         Some(id)
     }
 
     fn hide(&mut self, id: u32) {
-        if self.popup.is_some_and(|(current, _)| current == id) {
-            self.popup = None;
+        self.popups.retain(|p| p.0 != id);
+    }
+
+    // Deadlines stay relative to the time the user could actually see the card.
+    fn balance(&mut self, now: Instant) {
+        let slots = self
+            .config
+            .max_visible
+            .min(self.config.slots.unwrap_or(usize::MAX));
+        for row in &mut self.entries {
+            let index = self.popups.iter().position(|p| p.0 == row.view.id);
+            let pause = index.is_some_and(|i| i >= slots)
+                || self.config.hovered == Some(row.view.generation);
+            if pause {
+                row.paused.get_or_insert(now);
+            } else if let Some(at) = row.paused.take() {
+                let elapsed = now.saturating_duration_since(at);
+                if let Some((due, wall)) = &mut row.deadline {
+                    *due += elapsed;
+                    *wall += elapsed;
+                }
+                if let Some(i) = index {
+                    self.popups[i].1 += elapsed;
+                }
+            }
         }
+    }
+
+    pub fn icons(
+        &mut self,
+        generation: usize,
+        images: Vec<Option<crate::backend::Artwork>>,
+    ) -> bool {
+        if let Some(row) = self
+            .entries
+            .iter_mut()
+            .find(|r| r.view.generation == generation)
+        {
+            let mut icons = images.into_iter();
+            if row.view.art.is_none() {
+                row.view.art = icons.next().flatten()
+            } else {
+                icons.next();
+            }
+            row.view.action_art = icons.collect();
+            return true;
+        }
+        false
+    }
+    pub fn departed(&mut self, sender: &str) -> bool {
+        let mut changed = false;
+        for row in &mut self.entries {
+            if row.sender == sender && (row.view.default_action || !row.keys.is_empty()) {
+                row.keys.clear();
+                row.view.default_action = false;
+                row.view.actions.clear();
+                row.view.action_icons.clear();
+                row.view.generation = revision() as usize;
+                changed = true;
+            }
+        }
+        if changed {
+            self.revision = revision();
+        }
+        changed
     }
 
     fn remove(&mut self, index: usize, reason: Reason) {
@@ -195,6 +297,8 @@ impl Store {
             ));
             if keep {
                 row.view.active = false;
+                row.view.generation = revision() as usize;
+                row.view.action_icons.clear();
                 row.view.default_action = false;
                 row.view.actions.clear();
                 row.keys.clear();
@@ -207,6 +311,7 @@ impl Store {
 
     pub fn withdraw(&mut self, sender: &str, id: u32) -> Option<()> {
         self.remove(self.owned(sender, id)?, Reason::Withdrawn);
+        self.balance(Instant::now());
         Some(())
     }
 
@@ -226,39 +331,56 @@ impl Store {
     pub fn deadline(&self) -> Option<Instant> {
         self.entries
             .iter()
-            .filter_map(|row| row.deadline.map(|(at, _)| at))
-            .chain(self.popup.map(|(_, at)| at))
+            .filter(|row| row.paused.is_none())
+            .filter_map(|row| {
+                let popup = self.popups.iter().find(|p| p.0 == row.view.id).map(|p| p.1);
+                popup.into_iter().chain(row.deadline.map(|d| d.0)).min()
+            })
             .min()
     }
 
     pub fn expire(&mut self, now: Instant) {
-        if self.popup.is_some_and(|(_, at)| at <= now) {
-            self.popup = None;
-        }
+        self.popups.retain(|(id, end)| {
+            *end > now
+                || self
+                    .entries
+                    .iter()
+                    .any(|r| r.view.id == *id && r.paused.is_some())
+        });
         for index in (0..self.entries.len()).rev() {
-            if self.entries[index]
-                .deadline
-                .is_some_and(|(at, _)| at <= now)
+            if self.entries[index].paused.is_none()
+                && self.entries[index]
+                    .deadline
+                    .is_some_and(|(at, _)| at <= now)
             {
                 self.remove(index, Reason::Expired);
             }
         }
+        self.balance(now);
     }
 
     pub fn command(&mut self, request: Request) -> Result<()> {
-        if request.revision != self.revision {
-            return Err(Feedback::Stale);
-        }
+        let index = |token| {
+            self.entries
+                .iter()
+                .position(|row| row.view.generation == token)
+                .ok_or(Feedback::Stale)
+        };
         match request.command {
+            Command::Quiet | Command::Clear if request.revision != self.revision => {
+                return Err(Feedback::Stale);
+            }
             Command::Quiet => {
                 self.quiet = !self.quiet;
-                self.popup = None;
+                self.popups.clear();
             }
             Command::Clear => self.clear(true),
-            Command::Dismiss(index) if index < self.entries.len() => {
+            Command::Dismiss(token) => {
+                let index = index(token)?;
                 self.remove(index, Reason::Dismissed);
             }
-            Command::InvokeNotice(index, action) => {
+            Command::InvokeNotice(token, action) => {
+                let index = index(token)?;
                 let row = self
                     .entries
                     .get(index)
@@ -279,6 +401,7 @@ impl Store {
             }
             _ => return Err(Feedback::Stale),
         }
+        self.balance(Instant::now());
         Ok(())
     }
 }

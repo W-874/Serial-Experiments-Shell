@@ -20,7 +20,7 @@ const INVALID: &str = "org.freedesktop.DBus.Error.InvalidArgs";
 const UNKNOWN: &str = "org.freedesktop.DBus.Error.UnknownMethod";
 const LIMIT: &str = "org.freedesktop.DBus.Error.LimitsExceeded";
 const FAILED: &str = "org.freedesktop.DBus.Error.Failed";
-const MAX_ACTIONS: usize = 8;
+const MAX_ACTIONS: usize = 32;
 type Hints<'a> = Dict<'a, &'a str, Variant<Iter<'a>>, Iter<'a>>;
 type Strings<'a> = Array<'a, &'a str, Iter<'a>>;
 
@@ -36,6 +36,36 @@ fn text(value: &str, limit: usize) -> String {
     label(&line)
 }
 
+// Copy a small thumbnail only. Do not follow image paths or decode
+// compressed payloads supplied by arbitrary notification senders.
+fn thumbnail(value: &mut Iter<'_>) -> Option<crate::backend::Artwork> {
+    if &*value.signature() != "(iiibiiay)" {
+        return None;
+    }
+    let (w, h, stride, alpha, bits, channels, data) =
+        value.get::<(i32, i32, i32, bool, i32, i32, &[u8])>()?;
+    if !(1..=1024).contains(&w)
+        || !(1..=1024).contains(&h)
+        || bits != 8
+        || channels != if alpha { 4 } else { 3 }
+        || stride < w * channels
+        || stride > 8192
+        || data.len() > 4194304
+        || data.len() < (stride * (h - 1) + w * channels) as usize
+    {
+        return None;
+    }
+    let mut image = tiny_skia::Pixmap::new(40, 40)?;
+    for (i, pixel) in image.pixels_mut().iter_mut().enumerate() {
+        let offset = (i / 40 * h as usize / 40) * stride as usize
+            + (i % 40 * w as usize / 40) * channels as usize;
+        let p = &data[offset..];
+        *pixel = tiny_skia::ColorU8::from_rgba(p[0], p[1], p[2], if alpha { p[3] } else { 255 })
+            .premultiply();
+    }
+    Some(crate::backend::Artwork::private(image))
+}
+
 impl Submission {
     fn parse(args: &mut Iter<'_>) -> Option<Self> {
         let mut input = Self {
@@ -46,10 +76,9 @@ impl Submission {
         if input.app.is_empty() {
             input.app = "应用".into();
         }
-        // Skip the icon field without interpreting a path or a URL.
-        if args.arg_type() != ArgType::String || !args.next() {
-            return None;
-        }
+        input.icon_name = crate::icons::theme_name(args.read().ok()?)
+            .unwrap_or_default()
+            .to_owned();
         input.summary = text(args.read().ok()?, 256);
         input.body = text(args.read().ok()?, 512);
         if input.summary.is_empty() && input.body.is_empty() {
@@ -88,6 +117,14 @@ impl Submission {
                 return None;
             }
             match key {
+                "value" => {
+                    input.progress = value
+                        .get::<i32>()
+                        .filter(|n| (0..=100).contains(n))
+                        .map(|n| n as u8)
+                }
+                "image-data" | "image_data" | "icon_data" => input.art = thumbnail(&mut value),
+                "action-icons" => input.action_icons = value.get().unwrap_or(false),
                 "transient" => input.transient = value.get().unwrap_or(false),
                 "resident" => input.resident = value.get().unwrap_or(false),
                 "urgency" => {
@@ -185,7 +222,7 @@ impl Call {
         let reply = match self.method {
             Method::Capabilities => self
                 .accept
-                .map(|reply| reply.append1(vec!["actions", "body"])),
+                .map(|reply| reply.append1(vec!["actions", "body", "action-icons"])),
             Method::Information => self.accept.map(|reply| {
                 reply
                     .append3("SES", "Serial Experiments Shell", env!("CARGO_PKG_VERSION"))
@@ -217,6 +254,9 @@ impl Call {
 pub(super) fn flush(store: &mut Store, conn: &SyncConnection) {
     for (sender, id, event) in store.events.drain(..) {
         let message = match event {
+            Event::Activation(token) => {
+                Message::new_signal(PATH, NAME, "ActivationToken").map(|m| m.append2(id, token))
+            }
             Event::Action(key) => {
                 Message::new_signal(PATH, NAME, "ActionInvoked").map(|m| m.append2(id, key))
             }
@@ -274,7 +314,7 @@ mod tests {
         assert_eq!(data.urgency, NoticeUrgency::Critical);
         assert!(data.resident && data.transient);
         assert!(data.default_action);
-        assert_eq!(data.actions.len(), MAX_ACTIONS);
+        assert_eq!(data.actions.len(), 20);
         assert_eq!(data.actions[0], ("0".into(), "查看".into()));
     }
 

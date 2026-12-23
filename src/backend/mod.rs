@@ -198,6 +198,9 @@ pub struct Approval<'a> {
 pub trait Backend {
     fn state(&self) -> &State;
     fn send(&mut self, command: Command) -> Result<(), &'static str>;
+    fn invoke_notice(&mut self, cmd: Command, _token: String) -> Result<(), &'static str> {
+        self.send(cmd)
+    }
     /// A native adapter may complete asynchronously. Keep the consumer
     /// alive until it returns the corresponding ticket, even without a Bar.
     fn shortcut(&mut self, key: Shortcut, limit: u8) -> Result<Option<u64>, &'static str> {

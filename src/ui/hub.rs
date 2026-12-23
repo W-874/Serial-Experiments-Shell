@@ -1,4 +1,4 @@
-use super::{Action, Page, Panel, Shell, View};
+use super::{Action, Panel, Shell, View};
 use crate::{
     backend::{Command, Provider, State, Status, Track},
     config::Module::*,
@@ -36,8 +36,7 @@ impl View<'_> {
             h = 110;
         }
         if notifications {
-            self.notifications(s, p, w, media.is_some());
-            h = 300;
+            h = self.notifications(shell, p, w, media.is_some());
         }
         if calendar {
             let (x, y) = if split { (360, 0) } else { (0, h) };
@@ -51,7 +50,7 @@ impl View<'_> {
                     .fill(Rect::new(18, h, w - 36, 1), self.theme.border);
             }
             self.calendar(p.month, shell.now.date(), x, y, w);
-            h = y + 300;
+            h = h.max(y + 300);
         }
         if h == 0 {
             let message = if shell.cfg.enabled(Media) {
@@ -199,7 +198,8 @@ impl View<'_> {
         );
     }
 
-    pub(super) fn notifications(&mut self, s: &State, p: &Panel, w: i32, media: bool) {
+    pub(super) fn notifications(&mut self, shell: &Shell, p: &Panel, w: i32, media: bool) -> i32 {
+        let s = shell.state();
         let t = self.theme;
         let y = if media { 138 } else { 28 };
         if media {
@@ -243,57 +243,7 @@ impl View<'_> {
         if !media && s.notices.items.is_empty() {
             self.message(y + 54, "暂无通知");
         }
-        let count = if media { 2 } else { 4 };
-        let step = if media { 64 } else { 60 };
-        let first = y + 39;
-        self.frame.notification_area = Some(Rect::new(0, first - 19, w, 300 - first + 19));
-        let max = s.notices.items.len().saturating_sub(count);
-        self.frame.notification_limit = max;
-        let offset = p.notification_offset.min(max);
-        for (index, n) in s.notices.items.iter().enumerate().skip(offset).take(count) {
-            let y = first + step * (index - offset) as i32;
-            let focus = self.target(
-                Rect::new(10, y - 16, w - 20, 55),
-                Action::Page(Page::Notice(index)),
-                format!("{} · {}", n.app, n.headline()),
-            );
-            let accent = self.color(focus, n.urgency.tint(t, t.accent));
-            let fg = self.color(focus, n.urgency.tint(t, t.foreground));
-            let dim = self.color(focus, t.secondary);
-            let icon = match n.app.as_str() {
-                "Bluetooth" => Icon::Bluetooth,
-                "Alacritty" | "foot" | "kitty" => Icon::Terminal,
-                _ => Icon::Bell,
-            };
-            self.frame.scene.icon(
-                27,
-                y,
-                icon,
-                if icon == Icon::Bluetooth { 17 } else { 14 },
-                accent,
-            );
-            self.frame.scene.text(
-                Rect::new(48, y - 12, w - 128, 24),
-                &n.app,
-                14,
-                fg,
-                Align::Left,
-            );
-            self.frame.scene.text(
-                Rect::new(w - 70, y - 12, 50, 24),
-                &n.time,
-                12,
-                dim,
-                Align::Right,
-            );
-            self.frame.scene.text(
-                Rect::new(48, y + 12, w - 68, 24),
-                n.headline(),
-                13,
-                self.color(focus, n.urgency.tint(t, t.secondary)),
-                Align::Left,
-            );
-        }
+        self.cards(shell, p, w, if media { 156 } else { y + 23 }, media)
     }
 
     fn calendar(&mut self, month: NaiveDate, today: NaiveDate, x: i32, y: i32, w: i32) {

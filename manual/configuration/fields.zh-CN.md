@@ -121,6 +121,7 @@ programs.ses.settings = {
 
 | TOML 路径 | 类型 | 默认值 | 示例值 | 用途与限制 |
 |---|---|---|---|---|
+| `notifications.maxVisible` | `int` | `3` | `2` | 1–6 条。同时弹出的通知上限，其余通知依次排队。 |
 | `notifications.historyLimit` | `int` | `50` | `30` | 1–200 条。限制内存里的通知总数。先删最旧的过期通知，再删最旧的有效通知。 |
 | `notifications.timeoutMs` | `int` | `5000` | `3500` | 500–60000 毫秒。默认过期时间及弹窗时长上限。客户端指定的过期时间优先。紧急和常驻通知无默认过期时间。 |
 | `notifications.quiet` | `bool` | `false` | `true` | 启动时进入勿扰模式。重载时改动此值会重设临时选择，仍保留历史。 |

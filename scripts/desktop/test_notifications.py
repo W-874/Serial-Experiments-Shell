@@ -90,6 +90,10 @@ class Client:
 
     async def event(self, member, notice, value):
         msg = await asyncio.wait_for(self.events.get(), 5)
+        if msg.member == "ActivationToken":
+            assert msg.destination == self.bus.unique_name and msg.body[0] == notice and msg.body[1]
+            assert member == "ActionInvoked"
+            msg = await asyncio.wait_for(self.events.get(), 5)
         assert msg.path == PATH and msg.destination == self.bus.unique_name
         assert msg.member == member and msg.body == [notice, value]
         assert msg.signature == ("uu" if member == "NotificationClosed" else "us")
@@ -121,11 +125,6 @@ async def open_hub(s, panel="notifications"):
 
 async def keys(s, *sequence):
     await asyncio.to_thread(s.key, *sequence)
-
-
-async def details(s):
-    await open_hub(s)
-    await keys(s, "Home", "Tab", "Tab", "Return")
 
 
 def shot(s, shots, name):
@@ -163,7 +162,7 @@ async def protocol(s, client, other, shots):
     assert {m.attrib["name"] for m in methods.findall("method")} == {
         "GetCapabilities", "GetServerInformation", "Notify", "CloseNotification"}
     capabilities, = await rpc(bus, "GetCapabilities")
-    assert set(capabilities) == {"body", "actions"}
+    assert set(capabilities) == {"body", "actions", "action-icons"}
     name, vendor, version, spec = await rpc(bus, "GetServerInformation")
     assert name == "SES" and vendor and version and spec == "1.3"
     assert await rpc(bus, "GetCapabilities", "s", [MARKER], error=True) == DBUS + ".Error.InvalidArgs"
@@ -232,7 +231,9 @@ async def urgency_colors(s, client, shots):
     for level, name in enumerate(("low", "normal", "critical")):
         ids.append(await client.notify(hints={"urgency": Variant("y", level)}))
         await status(s, count=len(ids), active=len(ids), popup=True)
-        popup = await capture(name, "popup")
+        await asyncio.to_thread(s.wait, lambda st: (st["outputs"][0]["popup"] or {}).get("height") == 96 * len(ids), "stack")
+        stack = await capture(name, "popup")
+        popup = stack.crop((0, level * 96, 360, (level+1) * 96))
         assert popup.size == (360, 96)
         check_color(popup, (10, 8, 41, 35), palette[level])
         check_color(popup, (12, 38, 305, 62), palette[level])
@@ -245,17 +246,18 @@ async def urgency_colors(s, client, shots):
     await open_hub(s)
     history = await capture("history", "panel")
     for row, color in enumerate(reversed(palette)):
-        y = 67 + row * 60
+        y = 73 + row * 96
         check_color(history, (10, y - 14, 43, y + 12), color)
     await keys(s, "Home", "Tab", "Tab", "Return")
-    detail = await capture("detail", "panel")
-    check_color(detail, (12, 50, 300, 74), palette[2])
+    await keys(s,"Home")
+    expanded = await capture("expanded", "panel")
+    check_color(expanded, (12, 89, 300, 113), palette[2])
     s.ses("close")
     for notice in ids:
         await rpc(client.bus, "CloseNotification", "u", [notice])
         await client.event("NotificationClosed", notice, 3)
     await status(s, count=0, active=0, popup=False)
-    print("Low, normal and critical colors in popup, history and detail OK")
+    print("Low, normal and critical colors in popup, history and inline expansion OK")
 
 
 async def popup_action(s, client):
@@ -279,6 +281,34 @@ async def popup_action(s, client):
     s.swaymsg("seat seat0 cursor set 100 600")
 
 
+async def inline(s, client, shots):
+    for actions, target in [
+        (["default", "打开"], "default"),
+        (["default", "打开", "reply", "回复"], "reply"),
+        (["default", "打开", "a", "已读", "b", "稍后"], None),
+        (["default", "打开", "a", "回复", "b", "已读", "c", "稍后"], "a"),
+        (sum(([str(i), "在文件管理器中打开所在目录 Open folder"] for i in range(20)), []), "0"),
+    ]:
+        hints = {"value": Variant("i", 56), "action-icons": Variant("b", True),
+                 "image-data": Variant("(iiibiiay)", [2, 2, 8, True, 8, 4, b"\x80\xcf\xff\xff"*4])}
+        notice = await client.notify(actions=actions, hints=hints, summary="文件同步 · Download" * 8,
+                                     body="项目文件已保存到本地" * 12)
+        state = await asyncio.to_thread(s.wait, lambda st: st["outputs"][0]["popup"], "card")
+        await asyncio.sleep(.12)
+        rect = state["outputs"][0]["popup"]
+        if len(actions) == 8:
+            shot(s, shots, "popup-actions")
+        x, y = {"default": (65, 46), None: (338, 21)}.get(target, (40, 110))
+        s.click(rect["x"]+x, rect["y"]+y)
+        if target is not None:
+            await client.event("ActionInvoked", notice, target)
+        await client.event("NotificationClosed", notice, 2)
+        await asyncio.to_thread(s.wait, lambda st: not st["outputs"][0]["popup"], "one click")
+        assert client.events.empty()
+    s.swaymsg("seat seat0 cursor set 20 600")
+    print("Inline actions, image, progress, wrapping, default, close and single dispatch OK")
+
+
 async def interactions(s, client, shots):
     await open_hub(s)
     await keys(s, "Home", "Return")
@@ -298,22 +328,22 @@ async def interactions(s, client, shots):
     resident = await client.notify(actions=["default", "打开", SECRET, "显示文件"],
                                    hints={"resident": Variant("b", True)})
     await status(s, count=1, active=1)
-    await details(s)
+    await open_hub(s)
     shot(s, shots, "notification-actions")
-    await keys(s, "Home", "Tab", "Tab", "Return")
+    await keys(s, "End", "Return")
     await client.event("ActionInvoked", resident, SECRET)
     await status(s, count=1, active=1)
     s.ses("close")
     normal = await client.notify(actions=["default", "打开", "alt", "预览"])
     await status(s, count=2, active=2)
-    await details(s)
-    await keys(s, "Home", "Tab", "Return")
+    await open_hub(s)
+    await keys(s, "Home", "Tab", "Tab", "Return")
     await client.event("ActionInvoked", normal, "default")
     await client.event("NotificationClosed", normal, 2)
     await status(s, count=1, active=1)
     s.ses("close")
-    await details(s)
-    await keys(s, "End", "Return")
+    await open_hub(s)
+    await keys(s, "Home", "Tab", "Tab", "Tab", "Return")
     await client.event("NotificationClosed", resident, 2)
     await status(s, count=0, active=0)
     s.ses("close")
@@ -365,6 +395,7 @@ async def exercise(s, shots):
         await protocol(s, client, other, shots)
         await urgency_colors(s, client, shots)
         await popup_action(s, client)
+        await inline(s,client,shots)
         await interactions(s, client, shots)
         await lifecycle(s, client, other, shots)
     finally:

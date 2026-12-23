@@ -311,6 +311,18 @@ impl KeyboardHandler for App {
         };
         if let Some(frame) = self.view(index, Role::Panel) {
             self.clear_input();
+            if key == Key::Enter
+                && let Some(action) = self
+                    .shell
+                    .panel
+                    .as_ref()
+                    .and_then(|p| p.focused())
+                    .filter(|a| frame.find(a).is_some())
+                    .cloned()
+                && self.activate_card(&action, serial, self.keyboard.as_ref().map(|p| p.0.clone()))
+            {
+                return;
+            }
             self.shell.key(&frame, key, Instant::now());
             if token.is_some()
                 && self.shell.approval().is_none()
@@ -594,8 +606,17 @@ impl PointerHandler for App {
             };
             let target = frame.hit(x, y);
             match ev.kind {
-                Press { button, .. } => {
+                Press { button, serial, .. } => {
                     if let Some(t) = target {
+                        if button == 0x110
+                            && self.activate_card(
+                                &t.action,
+                                serial,
+                                self.pointer.as_ref().map(|p| p.0.clone()),
+                            )
+                        {
+                            continue;
+                        }
                         let old = self.shell.editor_epoch;
                         self.clicked(&name, t, x, button);
                         // A bar switch can arrive with leave for the previous

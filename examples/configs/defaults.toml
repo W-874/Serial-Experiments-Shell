@@ -72,6 +72,7 @@ shortNumberFilter = "strict"
 maxItems = 64
 
 [notifications]
+maxVisible = 3
 historyLimit = 50
 timeoutMs = 5000
 quiet = false

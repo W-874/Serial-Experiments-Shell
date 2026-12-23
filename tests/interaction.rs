@@ -123,14 +123,7 @@ fn media_timer_has_one_owner_and_does_not_run_after_close() {
     assert_eq!(position(&s), 1);
     let s = open("no-media");
     assert!(frame(&s).find(&Action::Seek).is_none());
-    assert_eq!(
-        frame(&s)
-            .find(&Action::Page(Page::Notice(0)))
-            .unwrap()
-            .rect
-            .y,
-        51
-    );
+    assert_eq!(frame(&s).find(&Action::ShowNotice(0)).unwrap().rect.y, 51);
     let s = open("no-notifications");
     assert!(frame(&s).find(&Action::Today).is_some());
 }
@@ -140,6 +133,10 @@ fn calendar_wraps_year_and_notifications_scroll_independently() {
     let now = Instant::now();
     let mut mock = Mock::default();
     mock.0.notices.items = vec![mock.0.notices.items[0].clone(); 8];
+    for (i, n) in mock.0.notices.items.iter_mut().enumerate() {
+        n.generation = i;
+        n.id = i as u32 + 1;
+    }
     let mut s = Shell::new(
         Config::parse("[modules]\nnotifications=true").unwrap(),
         mock,
@@ -179,7 +176,7 @@ fn calendar_wraps_year_and_notifications_scroll_independently() {
     for index in 4..=6 {
         s.key(&frame_at(&s, 320, 360), Key::PageDown, now);
         let p = s.panel.as_ref().unwrap();
-        assert_eq!(p.focused(), Some(&Action::Page(Page::Notice(index))));
+        assert_eq!(p.focused(), Some(&Action::ShowNotice(index)));
         assert_eq!(p.notification_offset, index);
     }
     let offset = s.panel.as_ref().unwrap().location.scroll;
