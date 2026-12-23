@@ -18,7 +18,7 @@ struct Batch {
     caret: Option<usize>,
     text: Zeroizing<String>,
     delete: usize,
-    invalid: bool,
+    after: usize,
 }
 
 pub(super) struct Editor {
@@ -34,6 +34,7 @@ pub(super) struct Editor {
     synced: bool,
     from_ime: bool,
     last: Zeroizing<String>,
+    selection: (usize, usize),
     cursor: i32,
     cursor_dirty: bool,
 }
@@ -108,6 +109,7 @@ impl App {
                 synced: true,
                 from_ime: false,
                 last: Default::default(),
+                selection: (0, 0),
                 cursor: -1,
                 cursor_dirty: true,
             });
@@ -142,19 +144,28 @@ impl App {
             editor.enabled = true;
             editor.activated = editor.serial.wrapping_add(1);
         }
-        if !initial && text == editor.last.as_str() && x == editor.cursor {
+        let selection = self.shell.selection();
+        if !initial
+            && text == editor.last.as_str()
+            && x == editor.cursor
+            && selection == editor.selection
+        {
             return;
         }
-        if !private && (initial || editor.last.as_str() != text) {
+        if !private && (initial || editor.last.as_str() != text || editor.selection != selection) {
             editor.input.set_text_change_cause(if editor.from_ime {
                 ChangeCause::InputMethod
             } else {
                 ChangeCause::Other
             });
-            let end = text.len() as i32;
-            editor.input.set_surrounding_text(text.to_owned(), end, end);
+            editor.input.set_surrounding_text(
+                text.to_owned(),
+                selection.0 as i32,
+                selection.1 as i32,
+            );
         }
         editor.last = Zeroizing::new(text.to_string());
+        editor.selection = selection;
         editor.cursor = x;
         editor.input.set_cursor_rectangle(x, 14, 1, 20);
         editor.input.commit();
@@ -212,7 +223,7 @@ impl Dispatch2<ZwpTextInputV3, App> for Listener {
                 after_length,
             } => {
                 editor.pending.delete = before_length as usize;
-                editor.pending.invalid = after_length != 0;
+                editor.pending.after = after_length as usize;
             }
             Event::Done { serial } => {
                 // Apply even an out-of-date batch but defer state requests
@@ -224,9 +235,9 @@ impl Dispatch2<ZwpTextInputV3, App> for Listener {
                     return;
                 }
                 editor.synced = serial == editor.serial;
-                if !batch.invalid {
+                {
                     app.shell
-                        .edit_search(&batch.text, &batch.preedit, batch.delete);
+                        .edit_ime(&batch.text, &batch.preedit, batch.delete, batch.after);
                     app.shell.preedit_caret(batch.caret);
                     editor.from_ime = true;
                     app.dirty = true;

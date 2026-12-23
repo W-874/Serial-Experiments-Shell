@@ -7,6 +7,7 @@ mod input;
 mod observe;
 mod osd;
 mod reload;
+mod selection;
 mod surface;
 mod wallpaper;
 mod watch;
@@ -151,6 +152,7 @@ struct App {
     keyboard: Option<(WlSeat, WlKeyboard)>,
     keyboard_focus: bool,
     settled_focus: bool,
+    selection: selection::Selection,
     modifiers: smithay_client_toolkit::seat::keyboard::Modifiers,
     panel_workspace: Option<(String, u64)>,
     named_display: bool,
@@ -528,6 +530,7 @@ impl App {
     fn clear_input(&mut self) {
         self.hover = None;
         self.drag = None;
+        self.selection.drag = false;
     }
 
     fn control(&mut self, req: Request) -> Result<Value> {
@@ -707,6 +710,7 @@ impl App {
         [
             self.shell.deadline(),
             self.shell.clipboard_deadline(),
+            self.selection.deadline(),
             self.readers.deadline(),
             self.osd.as_ref().map(|o| o.until),
             self.feed.deadline(),
@@ -828,6 +832,7 @@ pub fn run(options: Options) -> Result<()> {
         keyboard: None,
         keyboard_focus: false,
         settled_focus: false,
+        selection: selection::Selection::new(globals.bind(&qh, 1..=3, Silent).ok()),
         modifiers: Default::default(),
         panel_workspace: None,
         named_display,
@@ -918,6 +923,8 @@ pub fn run(options: Options) -> Result<()> {
         // Never attribute a later clock tick or frame callback to an idle motion.
         app.stats.pointer_start = None;
         app.sync_ime(painted);
+        app.selection
+            .sync(event_loop.handle(), app.shell.editor_epoch);
         app.settled_focus = app.keyboard_focus;
         let timeout = app.timeout();
         event_loop

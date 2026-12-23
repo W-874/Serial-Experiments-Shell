@@ -114,7 +114,8 @@ impl Shell {
             self.clips
                 .filtered
                 .extend(c.items.iter().enumerate().filter_map(|(i, item)| {
-                    (self.search.query.is_empty() || item.matches(&self.search.query)).then_some(i)
+                    (self.search.line.query.is_empty() || item.matches(&self.search.line.query))
+                        .then_some(i)
                 }));
         }
         self.search.selected = self
@@ -172,7 +173,7 @@ impl Shell {
             Key::Escape => return false,
             Key::TogglePrivacy => self.clip_action(Action::ClipPrivacy),
             Key::ClearHistory => self.clip_action(Action::ClipClear),
-            Key::Delete | Key::Enter if self.search.preedit.is_empty() => {
+            Key::Delete | Key::Enter if self.search.line.preedit.is_empty() => {
                 if let Some(item) = self.clip(self.search.selected) {
                     let id = item.id;
                     self.clip_action(if *key == Key::Delete {
@@ -182,7 +183,7 @@ impl Shell {
                     });
                 }
             }
-            Key::Backspace => self.edit_search("", "", self.search.previous_len()),
+            Key::Backspace => self.erase_text(false, false),
             _ => {
                 self.search.navigate(key, self.clips.filtered.len());
             }

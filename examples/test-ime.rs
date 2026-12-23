@@ -100,6 +100,7 @@ fn keys(
         // In a nested niri session Mod is Alt. Supply actual evdev events
         // through the outer headless Sway, including the modifier state.
         let (alt, keys): (bool, &[u32]) = match line?.as_str() {
+            "shuangpin" => (false, &[49, 23, 35, 46]),
             "pinyin" => (false, &[49, 23, 35, 30, 24]),
             "select" => (false, &[57]),
             "erase" => (false, &[14]),

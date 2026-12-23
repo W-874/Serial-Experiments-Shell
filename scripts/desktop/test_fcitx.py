@@ -48,7 +48,7 @@ def physical_keyboard(s, nested, stack):
     return keyboard, send
 
 
-def profile(s):
+def profile(s, schema):
     for key in list(s.env):
         if key.startswith(("FCITX", "RIME", "IBUS")):
             del s.env[key]
@@ -74,7 +74,7 @@ Layout=
 """)
     rime = s.root / "data/fcitx5/rime"
     rime.mkdir(parents=True)
-    (rime / "default.custom.yaml").write_text('patch:\n  schema_list:\n    - schema: luna_pinyin_simp\n')
+    (rime / "default.custom.yaml").write_text(f'patch:\n  schema_list:\n    - schema: {schema}\n')
     apps = s.root / "data/applications"
     apps.mkdir()
     for index, name in enumerate(("你好世界", "你好", "记事本", "你", "好")):
@@ -83,13 +83,14 @@ Layout=
     return rime
 
 
-def exercise(s, fcitx, shots, nested, stack):
+def exercise(s, fcitx, shots, nested, stack, shuangpin=False):
     private_session_bus(s)
     s.seat()
     if nested:
         s.nest_niri()
     check_private(s)
-    rime = profile(s)
+    schema = "double_pinyin_flypy" if shuangpin else "luna_pinyin_simp"
+    rime = profile(s, schema)
     s.env["XDG_DATA_DIRS"] = str(fcitx.parent.parent / "share")
     peer = s.spawn(fcitx, "-D", "--disable", "all", "--enable",
                    "keyboard,wayland,waylandim,dbus,classicui,rime")
@@ -107,7 +108,7 @@ def exercise(s, fcitx, shots, nested, stack):
         if peer.poll() is not None:
             raise RuntimeError("private Fcitx exited while deploying Rime")
         return ((rime / "user.yaml").is_file() and
-                (rime / "build/luna_pinyin_simp.prism.bin").is_file())
+                (rime / f"build/{schema}.prism.bin").is_file())
 
     until(deployed, timeout=75, message="private Rime deployment")
     s.env["XDG_DATA_DIRS"] = str(s.root / "empty")
@@ -128,7 +129,7 @@ def exercise(s, fcitx, shots, nested, stack):
     until(lambda: control() == "2", message="active private Rime")
     keyboard, send = physical_keyboard(s, nested, stack)
     initial = matches(5)
-    send("pinyin")
+    send("shuangpin" if shuangpin else "pinyin")
     if shots:
         shots.mkdir(parents=True, exist_ok=True)
         s.shot(shots / "fcitx-candidates.png")
@@ -157,6 +158,7 @@ if __name__ == "__main__":
     parser.add_argument("--fcitx", type=Path, default=Path(shutil.which("fcitx5") or "fcitx5"))
     parser.add_argument("--shots", type=Path)
     parser.add_argument("--nested", action="store_true")
+    parser.add_argument("--shuangpin", action="store_true")
     args = parser.parse_args()
     with Session(args.binary) as session, ExitStack() as stack:
-        exercise(session, args.fcitx.resolve(strict=True), args.shots, args.nested, stack)
+        exercise(session, args.fcitx.resolve(strict=True), args.shots, args.nested, stack, args.shuangpin)

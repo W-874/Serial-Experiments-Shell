@@ -5,6 +5,7 @@ mod clips;
 mod components;
 mod hub;
 mod interaction;
+mod line;
 mod menus;
 mod notices;
 mod search;

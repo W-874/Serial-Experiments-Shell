@@ -168,7 +168,7 @@ def exercise_history(s, shots):
     open_panel(s)
     s.run("wtype", "-s", "70", "delta")
     expect(s, matches=1, selected=0)
-    s.key("Delete")
+    s.run("wtype", "-s", "75", "-M", "shift", "-k", "Delete", "-m", "shift")
     expect(s, count=2, images=1)
     s.ses("close")
 

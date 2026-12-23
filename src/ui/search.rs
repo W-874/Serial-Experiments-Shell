@@ -17,86 +17,61 @@ use unicode_segmentation::UnicodeSegmentation;
 use zeroize::Zeroizing;
 
 const ROWS: usize = 7;
-const QUERY_BYTES: usize = 512;
 #[derive(Default)]
 pub(super) struct Search {
-    pub query: Zeroizing<String>,
-    pub preedit: Zeroizing<String>,
+    pub line: super::line::Line,
     pub selected: usize,
-    pub caret: Option<usize>,
+}
+
+struct Viewport {
+    text: String,
+    start: usize,
+    cursor: Option<i32>,
+    marked: Option<(i32, i32)>,
+    selection: Option<(i32, i32)>,
 }
 
 impl Search {
-    fn visible(&self, shell: &Shell, limit: i32) -> (String, Option<i32>, Option<(i32, i32)>) {
-        if self.query.is_empty() && self.preedit.is_empty() {
-            return (String::new(), Some(14), None);
+    fn visible(&self, shell: &Shell, limit: i32) -> Viewport {
+        let line = &self.line;
+        let mut range = line.selection();
+        if line.preedit.is_empty() {
+            range = line.cursor..line.cursor;
         }
-        let text = Zeroizing::new(format!("{}{}", self.query.as_str(), self.preedit.as_str()));
-        let advance = |t: &str| shell.measure(t, 15);
-        let mut start = 0;
-        if advance(&text) > limit - 45 {
-            let mut stops: Vec<_> = text.grapheme_indices(true).map(|(i, _)| i).collect();
-            stops.push(text.len());
-            let i = stops.partition_point(|&i| advance(&text[i..]) > limit - 45);
-            start = stops[i.min(stops.len() - 1)];
+        let text = Zeroizing::new(format!(
+            "{}{}{}",
+            &line.query[..range.start],
+            line.preedit.as_str(),
+            &line.query[range.end..]
+        ));
+        let at = range.start + line.caret.unwrap_or(line.preedit.len());
+        let width = (limit - 45).max(1);
+        let measure = |s: &str| shell.measure(s, 15);
+        let mut stops: Vec<_> = text.grapheme_indices(true).map(|(i, _)| i).collect();
+        stops.push(text.len());
+        let left = stops.partition_point(|&i| i < at && measure(&text[i..at]) > width);
+        let start = stops[left];
+        let right = stops[left..].partition_point(|&i| measure(&text[start..i]) <= width);
+        let end = stops[left + right.saturating_sub(1)];
+        let x = |i: usize| 20 + measure(&text[start..i.clamp(start, end)]);
+        let span = |a, b| (x(a), x(b) - x(a));
+        let selected = line.selection();
+        Viewport {
+            text: text[start..end].to_string(),
+            start,
+            cursor: if text.is_empty() {
+                Some(14)
+            } else if line.preedit.is_empty() || line.caret.is_some() {
+                Some(x(at))
+            } else {
+                None
+            },
+            marked: (!line.preedit.is_empty())
+                .then(|| span(range.start, range.start + line.preedit.len())),
+            selection: (line.preedit.is_empty() && !selected.is_empty())
+                .then(|| span(selected.start, selected.end)),
         }
-        let visible = &text[start..];
-        let begin = self.query.len().saturating_sub(start);
-        let at = if self.preedit.is_empty() {
-            Some(visible.len())
-        } else {
-            self.caret
-                .map(|i| (self.query.len() + i).saturating_sub(start))
-        };
-        let x = |at| {
-            (20 + advance(visible.get(..at).unwrap_or_default()))
-                .min(limit - 8)
-                .max(0)
-        };
-        let marked = (!self.preedit.is_empty()).then(|| (x(begin), x(visible.len()) - x(begin)));
-        (visible.to_string(), at.map(x), marked)
     }
-
-    pub(super) fn change(&mut self, text: &str, preedit: &str, delete: usize) -> bool {
-        self.caret = None;
-        let old = self.query.len();
-        let start = old.saturating_sub(delete);
-        if delete > old || !self.query.is_char_boundary(start) {
-            return false;
-        }
-        // Never reallocate a live query or leave deleted bytes in the tail.
-        // A replacement drops and wipes the previous Zeroizing<String>.
-        if delete != 0 || (old == 0 && !text.is_empty()) {
-            let mut kept = String::with_capacity(QUERY_BYTES);
-            kept.push_str(&self.query[..start]);
-            self.query = Zeroizing::new(kept);
-        }
-        for ch in text.chars().filter(|c| {
-            !c.is_control() && !matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
-        }) {
-            if self.query.len() + ch.len_utf8() > QUERY_BYTES {
-                break;
-            }
-            self.query.push(ch);
-        }
-        self.preedit = Zeroizing::new(
-            preedit
-                .chars()
-                .take(128)
-                .filter(|c| !c.is_control())
-                .collect(),
-        );
-        let changed = delete != 0 || old != self.query.len();
-        if changed {
-            self.selected = 0;
-        }
-        changed
-    }
-
-    pub(super) fn previous_len(&self) -> usize {
-        self.query.graphemes(true).next_back().map_or(0, str::len)
-    }
-
     pub(super) fn navigate(&mut self, key: &Key, count: usize) -> bool {
         let last = count.saturating_sub(1);
         let i = self.selected.min(last);
@@ -316,7 +291,7 @@ impl Shell {
         match event {
             Ok(Completion::Loaded(index)) => {
                 programs.index = Some(index);
-                programs.filter(&self.search.query);
+                programs.filter(&self.search.line.query);
             }
             Ok(Completion::Launched(Ok(()))) => self.close(),
             Ok(Completion::Launched(Err(e))) => programs.error = Some(e),
@@ -325,26 +300,26 @@ impl Shell {
         true
     }
     pub(crate) fn preedit_caret(&mut self, caret: Option<usize>) {
-        self.search.caret = caret.filter(|&i| self.search.preedit.is_char_boundary(i));
+        self.search.line.caret = caret.filter(|&i| self.search.line.preedit.is_char_boundary(i));
     }
     pub(crate) fn search_cursor(&self, width: i32) -> i32 {
-        let (text, cursor, _) = self.search.visible(self, width);
+        let Viewport { text, cursor, .. } = self.search.visible(self, width);
         drop(Zeroizing::new(text));
         cursor.unwrap_or(18)
     }
     pub(crate) fn composing(&self) -> bool {
-        !self.search.preedit.is_empty()
+        !self.search.line.preedit.is_empty()
     }
     pub(crate) fn search_text(&self) -> Option<&str> {
         if self.approval().is_some() {
             return None;
         }
         match self.panel.as_ref()?.location.page {
-            Page::Main(Module::Clipboard) if self.clip_search() => Some(&self.search.query),
+            Page::Main(Module::Clipboard) if self.clip_search() => Some(&self.search.line.query),
             Page::Main(Module::Launcher)
                 if self.programs.as_ref().is_some_and(|p| p.actions.is_none()) =>
             {
-                Some(&self.search.query)
+                Some(&self.search.line.query)
             }
             _ => None,
         }
@@ -353,9 +328,18 @@ impl Shell {
         if self.search_text().is_none() {
             return;
         }
-        if self.search.change(text, preedit, delete) {
+        self.edit_ime(text, preedit, delete, 0);
+    }
+    pub(crate) fn edit_ime(&mut self, text: &str, preedit: &str, before: usize, after: usize) {
+        if self.search_text().is_some() && self.search.line.change(text, preedit, before, after) {
+            self.refilter();
+        }
+    }
+    fn refilter(&mut self) {
+        self.search.selected = 0;
+        {
             if let Some(programs) = &mut self.programs {
-                programs.filter(&self.search.query);
+                programs.filter(&self.search.line.query);
             }
             if self.clipboard_panel() {
                 self.filter_clips();
@@ -376,7 +360,7 @@ impl Shell {
             programs.actions = Some(i);
             programs.error = None;
             self.search.selected = 0;
-            self.search.preedit = Default::default();
+            self.search.line.preedit = Default::default();
         }
     }
     pub(super) fn program_back(&mut self) {
@@ -404,13 +388,13 @@ impl Shell {
             Key::Escape | Key::Left if p.actions.is_some() => self.program_back(),
             Key::Escape => self.close(),
             Key::Backspace if p.actions.is_some() => self.program_back(),
-            Key::Backspace => self.edit_search("", "", self.search.previous_len()),
-            Key::Next | Key::Right if p.actions.is_none() => {
+            Key::Backspace => self.erase_text(false, false),
+            Key::Next if p.actions.is_none() => {
                 if let Some(i) = p.matches.get(selection) {
                     self.program_options(*i);
                 }
             }
-            Key::Enter if self.search.preedit.is_empty() => {
+            Key::Enter if self.search.line.preedit.is_empty() => {
                 if let Some(i) = p.actions {
                     self.launch(i, Some(selection));
                 } else if let Some(i) = p.matches.get(selection) {
@@ -436,9 +420,20 @@ impl View<'_> {
     pub(super) fn search_heading(&mut self, shell: &Shell, placeholder: &str, limit: i32) {
         let t = self.theme;
         let search = &shell.search;
-        let plain = search.query.is_empty() && search.preedit.is_empty();
+        let plain = search.line.query.is_empty() && search.line.preedit.is_empty();
         self.frame.scene.private |= !plain;
-        let (mut text, cursor, marked) = search.visible(shell, limit);
+        let Viewport {
+            mut text,
+            cursor,
+            marked,
+            selection,
+            ..
+        } = search.visible(shell, limit);
+        if let Some((x, w)) = selection
+            && w > 0
+        {
+            self.frame.scene.fill(Rect::new(x - 2, 12, w, 24), t.track);
+        }
         if plain {
             text = placeholder.to_string();
         }
@@ -585,6 +580,62 @@ impl View<'_> {
     }
 }
 
+impl Shell {
+    pub(crate) fn selection(&self) -> (usize, usize) {
+        let l = &self.search.line;
+        (l.cursor, l.anchor)
+    }
+    pub(crate) fn selected_text(&self) -> &str {
+        let l = &self.search.line;
+        &l.query[l.selection()]
+    }
+    pub(crate) fn erase_text(&mut self, right: bool, word: bool) {
+        if self.search.line.erase(right, word) {
+            self.refilter();
+        }
+    }
+    pub(crate) fn move_text(&mut self, key: Key, extend: bool, word: bool) {
+        let l = &mut self.search.line;
+        let range = l.selection();
+        let end = l.query.len();
+        let to = match key {
+            Key::Home => 0,
+            Key::End => end,
+            Key::Left | Key::Right if !extend && !word && !range.is_empty() => {
+                if key == Key::Left {
+                    range.start
+                } else {
+                    range.end
+                }
+            }
+            Key::Left | Key::Right => l.step(key == Key::Right, word),
+            _ => return,
+        };
+        l.position(to, extend)
+    }
+    pub(crate) fn place_text(&mut self, x: i32, width: i32, extend: bool, word: bool) -> bool {
+        let before = self.selection();
+        let Viewport { text, start, .. } = self.search.visible(self, width);
+        let text = Zeroizing::new(text);
+        let stops: Vec<_> = text
+            .grapheme_indices(true)
+            .map(|(i, _)| i)
+            .chain([text.len()])
+            .collect();
+        let i = stops.windows(2).collect::<Vec<_>>().partition_point(|v| {
+            let mid = (self.measure(&text[..v[0]], 15) + self.measure(&text[..v[1]], 15)) / 2;
+            x >= 18 + mid
+        });
+        let at = start + stops[i];
+        if word {
+            self.search.line.word(at)
+        } else {
+            self.search.line.position(at, extend)
+        }
+        self.selection() != before
+    }
+}
+
 #[cfg(test)]
 mod measurement_tests {
     use super::*;
@@ -600,18 +651,25 @@ mod measurement_tests {
             Default::default(),
         );
         assert_eq!(shell.search_cursor(360), 14);
-        shell.search.change("中e\u{301}", "文👩‍💻", 0);
+        shell.search.line.change("中e\u{301}", "文👩‍💻", 0, 0);
         shell.preedit_caret(Some("文".len()));
-        let (_, cursor, underline) = shell.search.visible(&shell, 360);
+        let Viewport {
+            cursor,
+            marked: underline,
+            ..
+        } = shell.search.visible(&shell, 360);
         assert_eq!(cursor, Some(shell.search_cursor(360)));
         assert_eq!(cursor, Some(20 + shell.measure("中e\u{301}文", 15)));
         assert_eq!(underline.unwrap().0, 20 + shell.measure("中e\u{301}", 15));
         shell.preedit_caret(Some(1));
-        assert_eq!(shell.search.caret, None);
-        assert_eq!(shell.search.previous_len(), "e\u{301}".len());
-        shell.search.change(&"中文".repeat(40), "", 0);
-        let (text, cursor, _) = shell.search.visible(&shell, 144);
-        assert!(shell.search.query.ends_with(&text));
+        assert_eq!(shell.search.line.caret, None);
+        assert_eq!(
+            shell.search.line.cursor - shell.search.line.step(false, false),
+            "e\u{301}".len()
+        );
+        shell.search.line.change(&"中文".repeat(40), "", 0, 0);
+        let Viewport { text, cursor, .. } = shell.search.visible(&shell, 144);
+        assert!(shell.search.line.query.ends_with(&text));
         assert!(cursor.unwrap() <= 144 - 25);
     }
 }

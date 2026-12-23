@@ -320,6 +320,23 @@ def exercise(apps, service):
     assert a.state()["selected"] > 0
     a.key("Page_Up")
     a.state(selected=0)
+    # Core Wayland selection works with history disabled.
+    def chord(key, shift=False):
+        modifiers = ["-M", "shift"] if shift else []
+        s.run("wtype", "-s", "75", "-M", "ctrl", *modifiers, "-k", key,
+              *(["-m", "shift"] if shift else []), "-m", "ctrl")
+    a.type("蓝器 hello")
+    chord("Left", True)
+    a.shot("editor-selection")
+    chord("x")
+    until(lambda: s.run("wl-paste", "-n") == "hello", message="cut selected word")
+    a.key("BackSpace")
+    a.state(count=1)
+    chord("v")
+    a.state(count=0)
+    chord("a")
+    chord("c")
+    until(lambda: s.run("wl-paste", "-n") == "蓝器hello", message="copy mixed text")
     a.type("蓝器")
     a.state(count=1)
     a.shot("launcher-chinese", APP_COLOR)
@@ -342,7 +359,7 @@ def exercise(apps, service):
     a.shot("launcher-actions", ACTION_COLOR)
     a.key("Left")
     a.state(actions=0)
-    a.key("Right", "Escape")
+    a.key("Tab", "Escape")
     a.state(actions=0)
     a.key("BackSpace")
     a.state(count=1)
@@ -392,7 +409,7 @@ def exercise(apps, service):
     a.open("basket")
     a.activate(service, "default")
     a.open("basket")
-    a.key("Right")
+    a.key("Tab")
     a.state(actions=1)
     a.activate(service, "desktop action")
     print("Pending launches keep identical pixels, geometry and one activation per selection OK")

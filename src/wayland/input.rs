@@ -54,6 +54,7 @@ impl Dispatch2<WlKeyboard, App> for Keyboard {
 
 impl App {
     fn keyboard_left(&mut self) {
+        self.selection.invalidate();
         self.modifiers = Modifiers::default();
         // Sway can grant and revoke OnDemand in the initial mapping batch.
         // That transient enter never became a usable keyboard focus.
@@ -88,6 +89,7 @@ impl SeatHandler for App {
         match capability {
             Capability::Keyboard if self.keyboard.is_none() => {
                 let keyboard = seat.get_keyboard(qh, Keyboard(KeyboardData::new(seat.clone(), ())));
+                self.selection.bind(&seat, qh);
                 self.keyboard = Some((seat, keyboard));
                 self.dirty = true;
             }
@@ -122,6 +124,7 @@ impl SeatHandler for App {
             {
                 kb.release();
             }
+            self.selection.reset();
             self.ime = None;
             self.keyboard_left();
         }
@@ -171,7 +174,7 @@ impl KeyboardHandler for App {
         _: &Connection,
         _: &QueueHandle<Self>,
         _: &WlKeyboard,
-        _: u32,
+        serial: u32,
         mut event: KeyEvent,
     ) {
         if !self.keyboard_focus || self.shell.external_prompt() {
@@ -183,11 +186,64 @@ impl KeyboardHandler for App {
         let Some(index) = self.screens.iter().position(|s| s.name == panel.output) else {
             return;
         };
-        if self.modifiers.logo
-            || self.modifiers.alt
-            || self.modifiers.ctrl
-            || self.shell.composing()
-        {
+        let mods = self.modifiers;
+        if mods.logo || mods.alt || self.shell.composing() {
+            return;
+        }
+        self.selection.invalidate();
+        if self.shell.search_text().is_some() {
+            let ctrl = mods.ctrl;
+            let shift = mods.shift;
+            let handled = match event.keysym {
+                Keysym::a | Keysym::A if ctrl => {
+                    self.shell.move_text(Key::Home, false, false);
+                    self.shell.move_text(Key::End, true, false);
+                    true
+                }
+                Keysym::c | Keysym::C | Keysym::x | Keysym::X if ctrl => {
+                    if self
+                        .selection
+                        .copy(self.shell.selected_text(), serial, &self.wl.qh)
+                        && matches!(event.keysym, Keysym::x | Keysym::X)
+                    {
+                        self.shell.erase_text(false, false)
+                    }
+                    true
+                }
+                Keysym::v | Keysym::V if ctrl => {
+                    self.selection.paste();
+                    true
+                }
+                Keysym::Left | Keysym::Right | Keysym::Home | Keysym::End
+                    if ctrl || shift || self.shell.search_text() != Some("") =>
+                {
+                    let key = match event.keysym {
+                        Keysym::Left => Key::Left,
+                        Keysym::Right => Key::Right,
+                        Keysym::Home => Key::Home,
+                        _ => Key::End,
+                    };
+                    self.shell.move_text(key, shift, ctrl);
+                    true
+                }
+                Keysym::BackSpace | Keysym::Delete
+                    if event.keysym == Keysym::BackSpace
+                        || ctrl
+                        || !self.shell.clipboard_panel()
+                        || (!shift && self.shell.search_text() != Some("")) =>
+                {
+                    self.shell.erase_text(event.keysym == Keysym::Delete, ctrl);
+                    true
+                }
+                _ => false,
+            };
+            if handled {
+                self.clear_input();
+                self.dirty = true;
+                return;
+            }
+        }
+        if mods.ctrl {
             return;
         }
         let token = self.shell.approval().map(|a| (a.token, a.editable));
@@ -236,9 +292,14 @@ impl KeyboardHandler for App {
             Keysym::End => Key::End,
             Keysym::Return | Keysym::KP_Enter => Key::Enter,
             Keysym::space
-                if panel.focused().is_some_and(|a| {
-                    !matches!(a, Action::Adjust(_) | Action::Seek | Action::Hint)
-                }) =>
+                if self
+                    .shell
+                    .panel
+                    .as_ref()
+                    .and_then(|p| p.focused())
+                    .is_some_and(|a| {
+                        !matches!(a, Action::Adjust(_) | Action::Seek | Action::Hint)
+                    }) =>
             {
                 Key::Enter
             }
@@ -270,7 +331,12 @@ impl KeyboardHandler for App {
     ) {
         if matches!(
             event.keysym,
-            Keysym::Left | Keysym::Right | Keysym::Down | Keysym::Up | Keysym::BackSpace
+            Keysym::Left
+                | Keysym::Right
+                | Keysym::Down
+                | Keysym::Up
+                | Keysym::BackSpace
+                | Keysym::Delete
         ) {
             self.press_key(conn, qh, kb, serial, event);
         }
@@ -444,6 +510,7 @@ impl PointerHandler for App {
             }
             if matches!(ev.kind, Release { .. }) {
                 self.drag = None;
+                self.selection.drag = false;
                 continue;
             }
             if matches!(ev.kind, Leave { .. }) {
@@ -464,6 +531,34 @@ impl PointerHandler for App {
             }) else {
                 continue;
             };
+            if role == Role::Panel && self.shell.search_text().is_some() && !self.shell.composing()
+            {
+                let (x, y) = (ev.position.0 as i32, ev.position.1 as i32);
+                let width = self.screens[index].panel.as_ref().unwrap().rect.w
+                    - if self.shell.clipboard_panel() { 92 } else { 0 };
+                let press = matches!(ev.kind, Press { button: 0x110, .. })
+                    && (0..48).contains(&y)
+                    && x < width;
+                if press || (self.selection.drag && matches!(ev.kind, Motion { .. })) {
+                    self.selection.invalidate();
+                    let now = Instant::now();
+                    let epoch = self.shell.editor_epoch;
+                    let double = press
+                        && self.selection.click.is_some_and(|(t, at, e)| {
+                            e == epoch
+                                && now.duration_since(t) < Duration::from_millis(400)
+                                && x.abs_diff(at) < 5
+                        });
+                    if press {
+                        self.selection.drag = !double;
+                        self.selection.click = (!double).then_some((now, x, epoch));
+                    }
+                    self.dirty |=
+                        self.shell
+                            .place_text(x, width, !press || self.modifiers.shift, double);
+                    continue;
+                }
+            }
             // Reuse what the user can see. Activation and scrolling still
             // validate against current state. A captured drag bypasses hover.
             if matches!(ev.kind, Motion { .. }) && self.drag.is_none() {
