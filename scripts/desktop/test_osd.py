@@ -243,7 +243,11 @@ def positions(s, shots):
     term = s.spawn("foot", "--config=/dev/null", "sh", "-c",
                    r"printf '\033[?1000h'; stty raw -echo; cat > osd-keys")
     keys = s.root / "osd-keys"
-    until(keys.exists, message="private terminal")
+    # The PTY may create the file before Sway maps and focuses the window.
+    def mapped(node):
+        return (node.get("pid") == term.pid and node.get("focused")
+                or any(mapped(child) for child in node.get("nodes", []) + node.get("floating_nodes", [])))
+    until(lambda: keys.exists() and mapped(s.query("get_tree")), message="focused private terminal")
     for value in (60, 61):
         if value == 60:
             s.click(683, 12)

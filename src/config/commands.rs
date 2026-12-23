@@ -237,6 +237,28 @@ pub fn command(mut args: impl Iterator<Item = String>) -> Result<String, String>
         }
     }
     if op == "show" {
+        // Freezing the global flags must not turn off modules that only an
+        // output layout inferred. Preserve each resolved screen as a patch.
+        if let Some(V::Table(outputs)) = doc.get_mut("outputs") {
+            for (name, scope) in &cfg.resolved.screens {
+                let Some(V::Table(patch)) = outputs.get_mut(name) else {
+                    continue;
+                };
+                patch.insert(
+                    "layout".into(),
+                    V::Table(layout(scope, &scope.bar, &scope.control_center.pinned)),
+                );
+                let mut modules = table(patch, "modules");
+                for &m in Module::ALL {
+                    if scope.local(m) != cfg.local(m) {
+                        let mut data = table(&mut modules, m.id());
+                        data.insert("enable".into(), V::Boolean(scope.local(m)));
+                        modules.insert(m.id().into(), V::Table(data));
+                    }
+                }
+                patch.insert("modules".into(), V::Table(modules));
+            }
+        }
         // Resolve omitted module parameters from the checked standard example.
         // A preset provides its own palette. Never mix in another preset.
         let mut base =
@@ -244,6 +266,7 @@ pub fn command(mut args: impl Iterator<Item = String>) -> Result<String, String>
         base.remove("theme");
         super::declarative::overlay(&mut base, doc);
         doc = base;
+        doc["modules"]["osd"]["output"] = V::from(target.osd.output.as_str());
         let mode = format!("{:?}", target.wallpaper.mode).to_ascii_lowercase();
         doc["modules"]["wallpaper"]["mode"] = V::from(mode);
         if target.wallpaper.image.is_none() {

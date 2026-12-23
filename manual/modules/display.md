@@ -103,8 +103,8 @@ enable = false
 - `output` defaults to `"active"`. SES tries compositor focus, the open panel's monitor, the last pointer interaction with SES, then the first monitor. `"all"` targets every screen. An exact name targets only that screen, even if disconnected.
 - `position` defaults to `"bottom"`. Other choices are `"top-left"`, `"top"`, `"top-right"`, `"center"`, `"bottom-left"` and `"bottom-right"`.
 - `margin` defaults to 48 logical pixels (0–4096). SES keeps the indicator on screen and clear of its bar.
-- `timeoutMs` defaults to 1500 milliseconds (100–10000) and applies to all screens. Each observed change restarts the timer.
+- `timeoutMs` defaults to 1500 milliseconds (100–10000) and follows the active screen. Each observed change restarts the timer.
 
-An output can override position and margin or opt out. Setting its `enable` to `true` can't add it to a different global target or activate a disabled module.
+Use `outputs.DP-1.modules.osd.enable = true` to include a screen even when the global target is different. Set it to `false` to exclude that screen.
 
 The OSD watches enabled [audio devices](audio.md) and [backlight](power.md) while a connected screen can show it, even with no bar. It waits for a changed reading. Initial values, unchanged readings and pending commands don't trigger it. Losing a device clears its indicator. If nothing appears, check the target and the relevant source with `ses get audio`, `ses get microphone` or `ses get brightness`. The OSD has no separate topic. [Hardware keys](../integration/compositors.md) need permission to change devices even though observing them doesn't.

@@ -173,3 +173,25 @@ fn released_examples_are_read_only_inputs_and_preserve_ownership() {
         }
     }
 }
+
+#[test]
+fn old_exclusions_override_implicit_but_not_explicit_pins() {
+    for version in ["", "version=1\n"] {
+        let doc = format!("{version}[controlCenter]\nexclude=['microphone']");
+        let cfg = parse(&doc);
+        assert!(!cfg.control_center.pinned.contains(&Mic));
+        assert!(cfg.control_center.pinned.contains(&Lock));
+        assert!(Config::parse(&format!("{doc}\npinned=['microphone']")).is_err());
+    }
+}
+
+#[test]
+fn show_preserves_output_only_modules() {
+    let path = "examples/declarative/multi-monitor.toml";
+    let show = command(["show", "--config", path].map(String::from).into_iter()).unwrap();
+    let cfg = parse(&show);
+    assert!(cfg.on_output("DP-1", Tray));
+    assert!(!cfg.on_output("HDMI-A-1", Tray));
+    assert!(!cfg.on_output("DP-2", Clock));
+    assert_eq!(cfg.bar_for("DP-1").right, [Tray, Audio, Network]);
+}

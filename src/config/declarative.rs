@@ -148,11 +148,18 @@ pub(super) fn parse(source: &str) -> Result<Config, String> {
                 ));
             }
         }
-        let cfg = parse_typed(if version.is_none() {
-            source
+        let implicit_pins = raw
+            .get("controlCenter")
+            .is_some_and(|c| c.get("pinned").is_none());
+        let mut cfg = if version.is_none() {
+            parse_typed(source)?
         } else {
-            return parse_version_one(raw);
-        })?;
+            parse_typed(&toml::to_string(&raw).map_err(|_| "invalid configuration")?)?
+        };
+        if implicit_pins {
+            let c = &mut cfg.control_center;
+            c.pinned.retain(|m| !c.exclude.contains(m));
+        }
         cfg.validate()?;
         return Ok(cfg);
     }
@@ -197,12 +204,6 @@ fn diagnostic(source: &str, error: &str) -> String {
     };
     format!("{}{prefix}{message}", location(source, field))
 }
-fn parse_version_one(raw: Table) -> Result<Config, String> {
-    let cfg = parse_typed(&toml::to_string(&raw).map_err(|_| "invalid configuration")?)?;
-    cfg.validate()?;
-    Ok(cfg)
-}
-
 fn resolve(mut raw: Table) -> Result<Config, String> {
     let outputs = section(&mut raw, "outputs")?;
     let mut cfg = scope(raw.clone())?;
@@ -221,6 +222,17 @@ fn resolve(mut raw: Table) -> Result<Config, String> {
             return Err(format!("outputs.{name} expects enable, layout or modules"));
         }
         let mut base = raw.clone();
+        // Enabling the indicator on a named screen supplies a more specific
+        // destination than the global "active" or named-output selector.
+        if let Some(osd) = patch
+            .get_mut("modules")
+            .and_then(|v| v.get_mut("osd"))
+            .and_then(V::as_table_mut)
+            && osd.get("enable").and_then(V::as_bool) == Some(true)
+            && !osd.contains_key("output")
+        {
+            osd.insert("output".into(), V::from(name.as_str()));
+        }
         // A local wallpaper declaration wins over inherited image/solid policy.
         let local = patch.get("modules").and_then(|v| v.get("wallpaper"));
         let fixed = local.is_some_and(fixed_wall);

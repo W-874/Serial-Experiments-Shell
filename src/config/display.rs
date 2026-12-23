@@ -168,6 +168,7 @@ impl Config {
     }
 
     fn check_wallpapers(&self, check: impl Fn(&Path) -> Result<(), String>) -> Result<(), String> {
+        let mut checked = std::collections::BTreeSet::new();
         for name in std::iter::once("").chain(self.outputs.keys().map(String::as_str)) {
             if let Some(wall) = self.wallpaper_for(name)
                 && wall.mode != WallpaperMode::Solid
@@ -180,7 +181,9 @@ impl Config {
                     .as_deref()
                     .filter(|p| !p.as_os_str().is_empty())
                     .ok_or("wallpaper.image is required for non-solid backgrounds")?;
-                check(path)?;
+                if checked.insert(path.to_owned()) {
+                    check(path)?;
+                }
             }
         }
         Ok(())
@@ -199,5 +202,45 @@ impl Config {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn shared_legacy_background_is_checked_once() {
+        let cfg = Config::parse(
+            r#"
+modules.wallpaper=true
+wallpaper.mode="fill"
+wallpaper.image="same.png"
+outputs.A.height=29
+outputs.B.wallpaper.image="same.png"
+outputs.C.wallpaper.image="other.png"
+"#,
+        )
+        .unwrap();
+        let count = std::cell::Cell::new(0);
+        cfg.check_wallpapers(|_| {
+            count.set(count.get() + 1);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(count.get(), 2);
+    }
+    #[test]
+    fn local_osd_can_opt_in_outside_the_global_target() {
+        let cfg = Config::parse(
+            r#"
+modules.osd.output="A"
+outputs.B.modules.osd.enable=true
+outputs.C.modules.osd.enable=false
+"#,
+        )
+        .unwrap();
+        assert!(cfg.osd_for("A", false).is_some());
+        assert!(cfg.osd_for("B", false).is_some());
+        assert!(cfg.osd_for("C", true).is_none());
     }
 }
