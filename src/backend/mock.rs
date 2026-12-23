@@ -358,17 +358,14 @@ impl Backend for Mock {
                     _ => return Err("需要配对"),
                 }
             }
-            Set(slider, value) => {
-                let value = value.min(100);
-                match slider {
-                    Slider::Volume => {
-                        s.audio.volume = value;
-                        s.audio.muted = false;
-                    }
-                    Slider::Brightness => s.backlight.current = value.into(),
-                    Slider::App(i) => s.audio.apps.get_mut(i).ok_or("应用已关闭")?.1 = value,
+            Set(slider, value) | Lower(slider, value) => match slider {
+                Slider::Volume => {
+                    s.audio.volume = value;
+                    s.audio.muted = false;
                 }
-            }
+                Slider::Brightness => s.backlight.current = value.into(),
+                Slider::App(i) => s.audio.apps.get_mut(i).ok_or("应用已关闭")?.1 = value,
+            },
             Mute => s.audio.muted = !s.audio.muted,
             Mic => s.audio.mic_on = !s.audio.mic_on,
             SelectOutput(i) if i < s.audio.outputs.len() => {

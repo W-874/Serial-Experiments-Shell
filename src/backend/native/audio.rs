@@ -120,7 +120,10 @@ impl Pending {
             && last.ticket == 0
             && request.ticket == 0
             && last.revision == request.revision
-            && let (Command::Set(a, _), Command::Set(b, _)) = (last.command, request.command)
+            && let (
+                Command::Set(a, _) | Command::Lower(a, _),
+                Command::Set(b, _) | Command::Lower(b, _),
+            ) = (last.command, request.command)
             && a == b
         {
             *last = request;
@@ -459,7 +462,7 @@ impl Session<'_> {
                 self.iterate()?;
                 continue;
             };
-            if matches!(request.command, Command::Set(_, _)) {
+            if matches!(request.command, Command::Set(_, _) | Command::Lower(..)) {
                 if let Some(delay) = next_level.checked_duration_since(Instant::now()) {
                     drop(pending);
                     let _alarm = self
@@ -751,7 +754,7 @@ impl Node {
     }
 
     fn scaled(&self, percent: u8, limit: u8) -> Result<ChannelVolumes> {
-        let level = u32::from(percent.min(limit).min(100));
+        let level = u32::from(percent.min(limit));
         let mut channels = self.channels;
         // Scale the loudest channel and preserve the user's left/right balance.
         channels
@@ -832,14 +835,26 @@ impl Devices {
                 .map(|i| &self.outputs[i])
                 .ok_or(Feedback::Stale)
         };
-        Ok(match request.command {
-            Command::Set(Slider::Volume, level) => {
-                let node = sink()?;
-                Action::Volume(&node.id, node.scaled(level, settings.volume_limit)?)
+        let scale = |node: &Node, level| {
+            if matches!(request.command, Command::Lower(..)) {
+                if node.percent() <= level {
+                    return Err(Feedback::Stale);
+                }
+                node.scaled(level, level)
+            } else {
+                node.scaled(level, settings.volume_limit.min(100))
             }
-            Command::Set(Slider::App(i), level) if settings.panel => {
+        };
+        Ok(match request.command {
+            Command::Set(Slider::Volume, level) | Command::Lower(Slider::Volume, level) => {
+                let node = sink()?;
+                Action::Volume(&node.id, scale(node, level)?)
+            }
+            Command::Set(Slider::App(i), level) | Command::Lower(Slider::App(i), level)
+                if settings.panel =>
+            {
                 let app = self.apps.get(i).ok_or(Feedback::Stale)?;
-                Action::Stream(app.index, app.scaled(level, settings.volume_limit)?)
+                Action::Stream(app.index, scale(app, level)?)
             }
             Command::Mute => {
                 let node = sink()?;

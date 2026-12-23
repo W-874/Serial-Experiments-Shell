@@ -582,3 +582,34 @@ fn private_pulse_server() {
     assert!(child.status().unwrap().success());
     assert!(root.join("passed").exists());
 }
+
+#[test]
+fn external_gain_can_step_down_but_not_up_after_a_route_change() {
+    let mut output = device("A", 3);
+    output.channels.set(2, Volume(Volume::NORMAL.0 * 90 / 100));
+    let mut devices = Devices {
+        outputs: vec![output],
+        defaults: (Some("A".into()), None),
+        ..Default::default()
+    };
+    let settings = Settings {
+        volume_limit: 60,
+        ..Settings::default()
+    };
+    let down = || request(4, Command::Lower(Slider::Volume, 85));
+    let Action::Volume(_, result) = devices.action(down(), 4, settings).unwrap() else {
+        panic!()
+    };
+    assert_eq!(result.max().0, Volume::NORMAL.0 * 85 / 100);
+    assert!(matches!(
+        devices.action(down(), 5, settings),
+        Err(Feedback::Stale)
+    ));
+    devices.outputs[0]
+        .channels
+        .set(2, Volume(Volume::NORMAL.0 / 2));
+    assert!(matches!(
+        devices.action(down(), 4, settings),
+        Err(Feedback::Stale)
+    ));
+}

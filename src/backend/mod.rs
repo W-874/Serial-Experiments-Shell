@@ -112,6 +112,8 @@ pub enum Command {
     SetDeviceConnected(usize, bool),
     Remove(usize),
     Set(Slider, u8),
+    // Only for a relative reduction from an externally amplified level.
+    Lower(Slider, u8),
     Mute,
     Mic,
     SelectOutput(usize),
@@ -142,9 +144,12 @@ pub enum Command {
 pub(crate) fn provider(command: Command) -> Option<Provider> {
     use Command::*;
     match command {
-        Mute | Mic | SelectOutput(_) | SelectInput(_) | Set(Slider::Volume | Slider::App(_), _) => {
-            Some(Provider::Audio)
-        }
+        Lower(..)
+        | Mute
+        | Mic
+        | SelectOutput(_)
+        | SelectInput(_)
+        | Set(Slider::Volume | Slider::App(_), _) => Some(Provider::Audio),
         Session(_) => Some(Provider::Session),
         Profile(_) => Some(Provider::Profiles),
         TrayActivate(_)

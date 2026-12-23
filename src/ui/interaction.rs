@@ -510,11 +510,12 @@ impl Shell {
         }
     }
     pub fn adjust(&mut self, slider: Slider, delta: i32) {
-        if let Some(value) = self.state().level(slider) {
-            self.command(Command::Set(
-                slider,
-                (value as i32 + delta).clamp(0, 100) as u8,
-            ));
+        if let Some(command) = self
+            .state()
+            .level(slider)
+            .and_then(|v| slider.step(v, delta, self.cfg.services.volume_limit))
+        {
+            self.command(command);
         }
     }
     pub fn activate(&mut self, output: &str, action: Action, value: Option<u8>, now: Instant) {

@@ -597,7 +597,7 @@ impl Backend for Native {
             return Err("未启用认证代理");
         }
         let now = Instant::now();
-        if let Command::Set(slider, requested) = command {
+        if let Command::Set(slider, requested) | Command::Lower(slider, requested) = command {
             if self.state.level(slider).is_none() {
                 return Err("没有设备");
             }
@@ -606,9 +606,21 @@ impl Backend for Native {
             }
             let level = match slider {
                 Slider::Brightness => requested.clamp(5, 100),
+                _ if matches!(command, Command::Lower(..)) => {
+                    if self
+                        .state
+                        .level(slider)
+                        .is_none_or(|current| current <= requested)
+                    {
+                        return Ok(());
+                    }
+                    requested
+                }
                 _ => requested.min(self.demand.services.volume_limit),
             };
-            command = Command::Set(slider, level);
+            if !matches!(command, Command::Lower(..)) {
+                command = Command::Set(slider, level);
+            }
             if self
                 .state
                 .preview

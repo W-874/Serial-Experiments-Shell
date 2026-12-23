@@ -15,6 +15,26 @@ pub enum Shortcut {
     Next,
 }
 
+impl Slider {
+    pub(crate) fn step(self, current: u8, delta: i32, limit: u8) -> Option<Command> {
+        let (min, max) = if self == Self::Brightness {
+            (5, 100)
+        } else {
+            (0, limit.min(100))
+        };
+        let requested = i32::from(current).saturating_add(delta);
+        let next = if delta > 0 {
+            requested.min(i32::from(max)).max(i32::from(current))
+        } else {
+            requested.max(i32::from(min)).min(i32::from(current))
+        } as u8;
+        (next != current).then_some(if next > max {
+            Command::Lower(self, next)
+        } else {
+            Command::Set(self, next)
+        })
+    }
+}
 impl Shortcut {
     const BINDINGS: &[(&str, Self)] = &[
         ("volume-up", Self::Louder),
@@ -77,21 +97,13 @@ impl Shortcut {
         if !supported {
             return Err("unavailable");
         }
-        let slider = |kind, raise, min, max| {
+        let slider = |kind: Slider, raise, limit| {
             let current = state.level(kind).ok_or("unavailable")?;
-            if (raise && current >= max) || (!raise && current <= min) {
-                return Ok(None);
-            }
-            let level = if raise {
-                current.saturating_add(5)
-            } else {
-                current.saturating_sub(5)
-            };
-            Ok(Some(Command::Set(kind, level.clamp(min, max))))
+            Ok(kind.step(current, if raise { 5 } else { -5 }, limit))
         };
         match self {
-            Louder | Quieter => slider(Slider::Volume, self == Louder, 0, limit.min(100)),
-            Brighter | Dimmer => slider(Slider::Brightness, self == Brighter, 5, 100),
+            Louder | Quieter => slider(Slider::Volume, self == Louder, limit),
+            Brighter | Dimmer => slider(Slider::Brightness, self == Brighter, 100),
             Mute => Ok(Some(Command::Mute)),
             MicMute => Ok(Some(Command::Mic)),
             PlayPause => Ok(Some(Command::PlayPause)),
@@ -149,4 +161,33 @@ mod tests {
         assert_eq!(Previous.command(&state, 100), Err("unavailable"));
         assert_eq!(PlayPause.command(&state, 100), Err("unavailable"));
     }
+}
+
+#[test]
+fn relative_changes_never_reverse_or_snap_to_the_limit() {
+    for slider in [Slider::Volume, Slider::App(2)] {
+        for (current, delta, want) in [
+            (90, 5, 90),
+            (90, -5, 85),
+            (85, -5, 80),
+            (60, 5, 60),
+            (58, 5, 60),
+            (3, -5, 0),
+            (150, -2, 148),
+            (90, 2, 90),
+        ] {
+            let result = slider.step(current, delta, 60);
+            assert_eq!(
+                result,
+                if current == want {
+                    None
+                } else if want > 60 {
+                    Some(Command::Lower(slider, want))
+                } else {
+                    Some(Command::Set(slider, want))
+                }
+            );
+        }
+    }
+    assert_eq!(Slider::Brightness.step(2, -2, 60), None);
 }
