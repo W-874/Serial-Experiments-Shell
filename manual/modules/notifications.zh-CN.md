@@ -5,8 +5,7 @@
 要让 SES 接收通知，打开通知模块即可。隐藏顶栏时也能接收。如果想继续用原有的通知程序，就保持默认的关闭状态。
 
 ```toml
-[modules]
-notifications = true
+modules.notifications.enable = true
 ```
 
 同一条会话总线上只能有一个程序接收桌面通知，即使用了多台显示器也一样。已有通知程序时，SES 会等待它退出，等服务名空出来后再接管。原来的历史记录不会导入。只读模式下通知服务关闭。
@@ -15,7 +14,7 @@ notifications = true
 
 ## 通知历史
 
-点击时钟或运行 `ses open notifications` 查看最近的消息。快捷键可以绑定 `ses toggle notifications`。通知没有可直接放进 `bar.right` 的独立按钮。
+点击时钟或运行 `ses open notifications` 查看最近的消息。快捷键可以绑定 `ses toggle notifications`。通知没有可直接放进 `layout.right` 的独立按钮。
 
 新消息排在前面。点击正文会执行应用提供的默认操作，例如打开下载的文件。没有默认操作时，点击可在原处展开正文。点击 × 只移除这条通知。垃圾桶会清空全部历史。
 
@@ -30,15 +29,12 @@ notifications = true
 做演示时，可以让 SES 启动后就进入勿扰模式，少保留一些历史。点击月亮按钮（**勿扰**），或选中后按 Enter，可以恢复弹窗。
 
 ```toml
-[modules]
-notifications = true
-
-[notifications]
-historyLimit = 15
-timeoutMs = 3500
-maxVisible = 3
-quiet = true
-popups = true
+modules.notifications.enable = true
+modules.notifications.historyLimit = 15
+modules.notifications.timeoutMs = 3500
+modules.notifications.maxVisible = 3
+modules.notifications.quiet = true
+modules.notifications.popups = true
 ```
 
 `quiet` 默认关闭。切换时会关闭当前弹窗，恢复后不会补发错过的弹窗。手动选择会保留到通知服务重启，或热重载时配置里的 `quiet` 值发生变化为止。

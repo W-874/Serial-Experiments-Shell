@@ -5,18 +5,14 @@
 The bar includes battery and backlight controls by default. A desktop with no system battery won't show a battery button. Without a usable backlight the sun icon is dim and has no percentage. To remove that button too, merge this into your configuration.
 
 ```toml
-[modules]
-brightness = false
+modules.brightness.enable = false
 ```
 
 On a laptop, you can give the right side of the bar to these two readings and add a choice of power profile.
 
 ```toml
-[bar]
-right = ["brightness", "battery"]
-
-[modules]
-power-profiles = true
+layout.right = ["brightness", "battery"]
+modules.power-profiles.enable = true
 ```
 
 ![Battery details with the balanced power profile selected](../../assets/screenshots/battery.png)
@@ -29,7 +25,7 @@ The bolt means external power is connected, even when charging has stopped. On b
 
 SES reads combined charge from UPower's `DisplayDevice` over the system bus. For one battery, health can come from a valid, nonzero `Capacity`. When all batteries report both full and design energy, SES can divide total full energy by total design energy. Missing estimates stay blank. Battery readings are read-only. Related changes arriving within 60 ms are grouped together.
 
-`ses get battery --json` returns `unsupported` if UPower finds no present system battery. For `unavailable`, check access to `org.freedesktop.UPower` on the system bus. Setting `modules.battery = false` stops battery requests.
+`ses get battery --json` returns `unsupported` if UPower finds no present system battery. For `unavailable`, check access to `org.freedesktop.UPower` on the system bus. Setting `modules.battery.enable = false` stops battery requests.
 
 ## Power profiles
 
@@ -52,16 +48,11 @@ Adjustments go through logind's `org.freedesktop.login1.Session.SetBrightness`. 
 This hides the percentage, enables the on-screen indicator and moves both controls into the control center on the second monitor. Replace `HDMI-A-1` with a name from `ses stats`. Both screens still control the same backlight.
 
 ```toml
-[bar]
-right = ["brightness", "battery", "control-center"]
-iconOnly = ["brightness"]
-
-[modules]
-power-profiles = true
-osd = true
-
-[outputs."HDMI-A-1"]
-right = ["control-center"]
+layout.right = ["brightness", "battery", "control-center"]
+layout.iconOnly = ["brightness"]
+modules.power-profiles.enable = true
+modules.osd.enable = true
+outputs.HDMI-A-1.layout.right = ["control-center"]
 ```
 
 All commands here work in sh, Bash, zsh and fish. For updates, replace `get` with `subscribe`, for example `ses subscribe battery --json`. The [topics](../integration/ipc.md) omit battery identifiers, backlight paths and the applications holding power profiles.

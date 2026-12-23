@@ -25,12 +25,10 @@ The calendar sits beside the other sections when there are at least 720 logical 
 To let SES handle notifications without popup banners, merge the following into your configuration. History stays active with the hub closed. If another program already handles notifications, leave the module off to keep that arrangement.
 
 ```toml
-[modules]
-notifications = true
-
-[notifications]
-popups = false
-historyLimit = 12
+modules.notifications.enable = true
+modules.notifications.popups = false
+modules.notifications.historyLimit = 12
+layout.center = ["clock"]
 ```
 
 ## Calendar
@@ -42,46 +40,20 @@ Click the arrows or press Left and Right to change months. When the media seek b
 To keep the calendar on a shortcut without a clock button or hub, use this configuration.
 
 ```toml
-[modules]
-clock = false
-calendar = true
+modules.clock.enable = false
+modules.calendar.enable = true
 ```
 
 ## Control center
 
-Click the control center or run `ses toggle control-center`. Each screen has its own list, based on what fits on its bar. You can devote the whole right side to one button with `right = ["control-center"]` under `[bar]`.
-
-![A control center with pinned microphone, clipboard and lock buttons](../../assets/screenshots/controls.png)
-
-This layout leaves network and audio on the bar, puts brightness and battery at the top of the list, and pins microphone and lock below it.
+Click the control center or run `ses toggle control-center`. List buttons in the order you want. `[]` clears the list. Explicitly disabled modules stay off. The empty button disappears if no actions are available.
 
 ```toml
-[bar]
-right = ["network", "audio", "control-center"]
-
-[controlCenter]
-pinned = ["microphone", "lock"]
-order = ["brightness", "battery"]
-exclude = ["display", "keyboard"]
+[layout]
+right = ["audio", "network", "control-center"]
+control-center = ["microphone", "brightness", "clipboard", "power-profiles"]
 ```
-
-- `pinned` keeps a button even if it already appears on the bar. A visible tray is never duplicated.
-- `autoCollect` defaults to `true`. It adds enabled controls missing from the visible bar above the pinned buttons. Set it to `false` for pinned buttons alone.
-- `order` puts the named rows first. The rest follow the order below.
-- `exclude` hides items from this panel only. An item can't be both excluded and pinned.
-
-The usual choices, in collection order, are `bluetooth`, `network`, `audio`, `brightness`, `battery`, `power`, `microphone`, `display`, `keyboard`, `lock`, `tray` and `clipboard`. Disabled modules are skipped. Each control appears once in the panel. If the list and pinned area are both empty the bar button disappears. The command can still open an empty panel.
-
-Click a row for details and use the back arrow or Esc to return. For audio and brightness, click the leading icon or adjust the slider directly. The wheel and the Left and Right keys on a focused slider change it by two percentage points. The microphone button toggles mute. Lock asks for [confirmation](session.md).
 
 ## Display and keyboard hints
 
-The default shortcuts include the microphone, display, keyboard and lock. Display and keyboard tell you where to change monitor arrangements and keyboard layouts in the compositor. They don't open a settings application or change devices.
-
-To remove these two hints everywhere, turn off their modules. For different bar layouts and backgrounds, see [multiple monitors](display.md). For text input in search fields, see [input methods](launcher.md).
-
-```toml
-[modules]
-display = false
-keyboard = false
-```
+Use your compositor to arrange monitors, manage workspaces and switch keyboard layouts.

@@ -2,7 +2,7 @@
 
 [简体中文](launcher.zh-CN.md) · [Manual](../README.md) · [Modules](README.md) · [Keyboard shortcuts](../integration/compositors.md) · [Environment](../integration/environment.md)
 
-Click the leftmost button on the default bar, type part of an application's name and press Enter. If you use another bar, bind `ses toggle launcher` in your compositor. No indexing service is needed. Removing `launcher` from `bar.left` keeps the shortcut. Turning off `modules.launcher` disables both. In read-only mode you can search but can't start applications.
+Click the leftmost button on the default bar, type part of an application's name and press Enter. If you use another bar, bind `ses toggle launcher` in your compositor. No indexing service is needed. Removing `launcher` from `layout.left` keeps the shortcut. Turning off `modules.launcher` disables both. In read-only mode you can search but can't start applications.
 
 ## Search and launch
 
@@ -48,9 +48,8 @@ SES follows the `Actions` list in order, accepting up to 24 distinct valid actio
 Use an installed terminal for entries with `Terminal=true`. This example also turns off usage history. See [terminal.toml](../../examples/configs/terminal.toml) for a longer example.
 
 ```toml
-[launcher]
-terminal = ["foot", "--"]
-history = false
+modules.launcher.terminal = ["foot", "--"]
+modules.launcher.history = false
 ```
 
 `terminal` is a list of arguments before the command, including any execute flag the terminal needs. The default `[]` tries `xdg-terminal-exec`, `foot`, `alacritty`, `kitty`, `wezterm`, `gnome-terminal`, `konsole` and `xterm` in order. You can supply up to 32 arguments, each at most 4096 bytes without control characters. The first is a program name or absolute path without `=`.

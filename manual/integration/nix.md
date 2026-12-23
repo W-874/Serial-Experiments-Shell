@@ -2,23 +2,27 @@
 
 [简体中文](nix.zh-CN.md) · [Manual](../README.md) · [Installation](../getting-started/README.md) · [Settings](../configuration/fields.md) · [Autostart](../getting-started/autostart.md)
 
-In a Wayland session with layer-shell support, such as niri or Sway, try SES without editing your flake. Click the clock to open the calendar. Run `nix run github:W-874/Serial-Experiments-Shell/v0.1.0 -- quit` in another terminal to exit.
+These examples target the development branch. Keep the version 0.1.0 instructions if you use the stable package.
+
+In a Wayland session with layer-shell support, such as niri or Sway, try SES without editing your flake. Click the clock to open the calendar. Run `nix run github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuration -- quit` in another terminal to exit.
 
 ```sh
-nix run github:W-874/Serial-Experiments-Shell/v0.1.0 -- daemon
+nix run github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuration -- daemon
 ```
 
 You need `nix-command` and `flakes`, and network access for any uncached inputs. Packages are available for `x86_64-linux` and `aarch64-linux`. The shell commands here work in sh, Bash, zsh and fish.
 
 ## Add SES to an existing flake
 
-Add `inputs.ses.url = "github:W-874/Serial-Experiments-Shell/v0.1.0";` to `flake.nix`. Include `ses` in the argument set of `outputs`. Keep your current host, hardware, account and state versions.
+Add `inputs.ses.url = "github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuration";` to `flake.nix`. Include `ses` in the argument set of `outputs`. Keep your current host, hardware, account and state versions.
 
 Choose how you want to edit the desktop.
 
 - **Edit TOML directly.** Add `ses.packages.${system}.default` to `home.packages` or `environment.systemPackages` where `ses` and `system` are in scope. You can also import `ses.nixosModules.default` in `nixosSystem.modules` and set just `programs.ses.enable = true;`. Start `ses daemon` and edit [config.toml](../configuration/README.md) at any time. This suits frequently changing pictures or themes.
 - **Manage one account.** With [standalone Home Manager](https://nix-community.github.io/home-manager/nix-flakes/standalone.html), add `ses.homeManagerModules.default` to the `modules` list in `home-manager.lib.homeManagerConfiguration`. With [Home Manager inside NixOS](https://nix-community.github.io/home-manager/nix-flakes/nixos.html), include `home-manager.nixosModules.home-manager` once and import the SES Home Manager module under `home-manager.users.<name>.imports`. A separate `home.nix` can receive `ses` via `extraSpecialArgs = { inherit ses; };` (under `home-manager` on NixOS).
 - **Set system defaults.** Add `ses.nixosModules.default` to the module list in `nixpkgs.lib.nixosSystem`. Put `programs.ses` in a system module. Users can supply their own file.
+
+`programs.ses.enable = true;` alone installs SES without writing a configuration file. Add `systemd.enable = true;` under `programs.ses` for a user service. Choose either `settings` for Nix or `configFile = ./config.toml;` for a complete TOML file. Setting both is an error. `settings = {};` deliberately creates an empty configuration with no bar.
 
 ### A clock and volume control
 
@@ -29,10 +33,10 @@ With either SES module imported, add the following to your Nix configuration. If
   programs.ses = {
     enable = true;
     settings = {
-      bar.left = [ ];
-      bar.center = [ "clock" ];
-      bar.right = [ "audio" ];
-      outputs."DP-1".height = 30;
+      layout.left = [ ];
+      layout.center = [ "clock" ];
+      layout.right = [ "audio" ];
+      outputs."DP-1".layout.height = 30;
       services.readOnly = true;
     };
   };
@@ -42,12 +46,12 @@ With either SES module imported, add the following to your Nix configuration. If
 Nix combines your settings and writes one TOML file. SES reads it the same way as a handwritten file. You can share defaults across hosts, install fonts and roll back a generation together. You only maintain the Nix version. Here is the equivalent TOML for comparison.
 
 ```toml
-[bar]
+[layout]
 left = []
 center = ["clock"]
 right = ["audio"]
 
-[outputs."DP-1"]
+[outputs."DP-1".layout]
 height = 30
 
 [services]
@@ -56,7 +60,7 @@ readOnly = true
 
 ### Apply your changes
 
-Home Manager manages `~/.config/ses/config.toml` even with empty `settings`. If you wrote that file by hand, back it up and move it out of the way before switching. If you set `XDG_CONFIG_HOME`, look there instead of `~/.config`.
+Home Manager writes `~/.config/ses/config.toml` only with `settings` or `configFile`. Back up a handwritten file before handing it over, or install SES alone to keep editing it yourself.
 
 From your own flake directory, build and switch using the command pair for your setup. Substitute your output name for `alice` or `laptop`. Standalone Home Manager uses the first pair.
 
@@ -76,36 +80,25 @@ Run `ses daemon` from the desktop unless you enabled [autostart](#autostart). Af
 
 ## Image files
 
-For a public image you want to deploy with your system, put `wallpaper.png` next to the Nix file containing this example, or change the Nix path to point elsewhere in the flake. In a Git flake, add the image to the index. Files imported this way are copied into the Nix store and may be readable by other users.
+For daily changes use `programs.ses.settings.modules.wallpaper.enable = true;` and run `ses wallpaper set ~/Pictures/lake.jpg`. To pin a file in Nix, add an image instead.
 
 ```nix
 programs.ses.settings = {
-  modules.wallpaper = true;
-  wallpaper = {
-    mode = "fill";
-    image = "${./wallpaper.png}";
-  };
+  modules.wallpaper.image = ./wallpaper.png;
 };
 ```
 
-`"${./wallpaper.png}"` tells Nix to supply the file. A plain string like `"wallpaper.png"` survives unchanged. SES resolves that string beside the generated TOML, which lives in the store during the build. The builder generally cannot open an absolute path inside your home directory either. This is why an image beside `home.nix` can still produce a file-not-found error.
-
-For a private or frequently changed image, use the package-only setup above and put the path in [your own TOML](../modules/display.md#wallpaper). You can replace the file at the same location and run `ses reload`. In either setup `modules.wallpaper` turns on the wallpaper service. `wallpaper.enable` already defaults to true for all screens. `mode` defaults to `"solid"`, which ignores the image.
+A Nix path such as `./wallpaper.png` or its interpolation `"${./wallpaper.png}"` adds a Store dependency. Track the file in Git if the flake uses Git. With `image = "/mnt/pictures/lake.jpg";` the path stays a string. SES reads it at login, even if the build sandbox cannot see it. A relative string starts at the installed configuration link, e.g. `~/.config/ses/`. It has no knowledge of the original Nix source directory. The build runs `ses check-config --schema-only`. Use `ses check-config` in your session for resource warnings.
 
 ## Enable the tray
 
-If you started with the clock and audio example, remove `services.readOnly = true;`. If you passed `--read-only` at startup, restart SES without it. Replace any existing `modules.tray = false;`.
-
-In an existing settings block, add `modules.tray = true;` and include `"tray"` in one of the bar lists. The first starts the service, the second places the icons. Merge the example with your current list to keep the other buttons.
+Include `tray` in `layout.right`. SES asks for the tray watcher name when necessary. A tray with no registered applications takes no space. Leave read-only mode to receive items.
 
 ```nix
 programs.ses.settings = {
-  modules.tray = true;
-  bar.right = [ "tray" "network" "audio" "control-center" ];
+  layout.right = [ "tray" "audio" ];
 };
 ```
-
-If one screen has its own `outputs` layout, include `"tray"` in that screen’s list too. An empty [tray](../modules/tray.md) can also mean no application has registered an icon.
 
 ## Autostart
 
@@ -120,9 +113,9 @@ systemctl --user start ses.service
 
 ### Which file is in use?
 
-Home Manager always manages `$XDG_CONFIG_HOME/ses/config.toml` (usually `~/.config/ses/config.toml`) when enabled. The NixOS module creates `/etc/xdg/ses/config.toml` only with nonempty settings or an enabled user service.
+Home Manager installs a managed file under `$XDG_CONFIG_HOME/ses/config.toml`. NixOS uses `/etc/xdg/ses/config.toml`. Autostart alone creates neither file.
 
-Manual startup follows the [file search order](../configuration/README.md#file-locations). The NixOS unit explicitly selects the system file and skips users with `%E/ses/config.toml`. A Home Manager user unit takes precedence. SES reads a single file. If an edit seems to have no effect, compare `ses check-config` with `ExecStart` in `systemctl --user cat ses.service`. See `journalctl --user -u ses.service -b -n 50` for startup errors.
+A service with managed settings specifies the installed path. Otherwise it uses the [normal search order](../configuration/README.md#file-locations). The NixOS user unit skips accounts with their own configuration. Check `systemctl --user cat ses.service` for the exact arguments.
 
 ## Module options
 
@@ -131,7 +124,8 @@ All names below are relative to `programs.ses`. See the [shared options](../../n
 | Option | Default | Purpose |
 | --- | --- | --- |
 | `enable` | `false` | Install SES and use this module |
-| `settings` | `{ }` | Set any [configuration field](../configuration/fields.md). Omitted fields use SES defaults |
+| `settings` | `null` | Native Nix attributes |
+| `configFile` | `null` | Import one TOML file |
 | `package` | Flake package for `pkgs.stdenv.hostPlatform.system` | Provide `bin/ses` for the session and build-time checks |
 | `extraPackages` | `[ ]` | Install other programs such as `pkgs.foot` |
 | `fontPackages` | `[ ]` | Install fonts and Fontconfig tools. Home Manager also enables font discovery by default. Choose families under `settings.theme` |

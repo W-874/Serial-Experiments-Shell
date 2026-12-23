@@ -8,11 +8,11 @@
 
 如果还在用 `panels.toml` 只读试用，先运行 `ses quit`。
 
-在 `~/.config/ses/config.toml` 里关掉 SES 顶栏。如果已经有 `[bar]`，在里面添加或修改 `enable` 这一行。
+在 `~/.config/ses/config.toml` 里关掉 SES 顶栏。如果已经有 `[layout]`，在里面添加或修改 `enable` 这一行。
 
 ```toml
-[bar]
-enable = false
+modules.audio.enable = true
+layout.enable = false
 ```
 
 如果某块屏幕单独设置了 `enable = true`，例如写在 `[outputs."DP-1"]` 下，那块屏幕仍会显示顶栏。想继续用单独的文件，就在自启动的 `ses daemon` 后加 `--config` 和文件的绝对路径。去掉 `--read-only` 才能调节音量。
@@ -40,13 +40,12 @@ bindsym --no-repeat Mod4+a exec ses toggle audio
 
 ## 换用 SES 顶栏
 
-决定换顶栏时，移除 Waybar 的启动命令。如果是服务启动的，在原来的管理工具里停用它。两条顶栏同时运行，可能会各占一行屏幕空间。把之前的 `[bar]` 换成下面这段就能显示新的布局。
+决定换顶栏时，移除 Waybar 的启动命令。如果是服务启动的，在原来的管理工具里停用它。两条顶栏同时运行，可能会各占一行屏幕空间。把之前的 `[layout]` 换成下面这段就能显示新的布局。
 
 ```toml
-[bar]
-left = ["workspaces", "window-title"]
-center = ["clock"]
-right = ["audio", "network", "battery", "control-center"]
+layout.left = ["workspaces", "window-title"]
+layout.center = ["clock"]
+layout.right = ["audio", "network", "battery", "control-center"]
 ```
 
 SES 使用 TOML，没有导入 Waybar JSONC 和 CSS 的功能。可以按照原来的习惯选择[模块](../modules/README.zh-CN.md)和[配色](../integration/themes.zh-CN.md)。自定义脚本和菜单继续作为独立程序使用。
@@ -56,7 +55,7 @@ SES 使用 TOML，没有导入 Waybar JSONC 和 CSS 的功能。可以按照原�
 | 工作区和当前窗口 | 左侧的 `workspaces` 和 `window-title`，取决于[合成器支持](../integration/compositors.zh-CN.md) |
 | 时钟与日历 | 中间的 `clock`。用 `ses toggle hub` 也能看到可用的媒体和通知。 |
 | 音量、背光、Wi-Fi、电池 | 右侧的 `audio`、`brightness`、`network`、`battery`。外接显示器继续用原来的亮度工具。 |
-| 系统托盘 | 打开 `modules.tray`，在 `bar.right` 加入 `"tray"`。 |
+| 系统托盘 | 打开 `modules.tray`，在 `layout.right` 加入 `"tray"`。 |
 | 菜单 | 给 `ses toggle control-center` 或单个面板绑定快捷键。 |
 
 从顶栏移除一个按钮后，它可能出现在控制中心。要连面板一起关闭，使用[模块开关](../configuration/README.zh-CN.md)。[共用配置示例](../../examples/configs/coexist.toml)把应用启动器和后台服务留给其他程序。
@@ -66,8 +65,8 @@ SES 使用 TOML，没有导入 Waybar JSONC 和 CSS 的功能。可以按照原�
 如果只想换用 SES 的应用启动器，关掉 SES 顶栏，给 `ses toggle launcher` 绑定快捷键即可。不想记录启动历史时，再加上下面两行。
 
 ```toml
-[launcher]
-history = false
+modules.launcher.history = false
+layout.hidden = ["launcher"]
 ```
 
 只想用媒体控制的话，可以参考[独立播放器面板](../../examples/media.toml)，用 `ses toggle hub` 打开。歌曲信息和播放操作仍由原来的播放器提供。
@@ -78,9 +77,9 @@ history = false
 
 以下功能在新配置里默认关闭。套用较完整的示例时要留意，[隐藏顶栏](../modules/bar.zh-CN.md)不会停掉这些服务。
 
-- **通知**。停用旧通知服务及其自启动项后，再设置 `modules.notifications = true`。如果总线名称被占用，SES 会等待。原服务退出后，SES 可能接手后续通知。[通知历史](../modules/notifications.zh-CN.md)从新收到的通知开始记录。
+- **通知**。停用旧通知服务及其自启动项后，再设置 `modules.notifications.enable = true`。如果总线名称被占用，SES 会等待。原服务退出后，SES 可能接手后续通知。[通知历史](../modules/notifications.zh-CN.md)从新收到的通知开始记录。
 - **系统托盘**。Watcher 负责登记应用，Host 负责显示图标。SES 可以共用已有的 Watcher，也可以自己提供。两个 Host 同时显示时，图标会重复。旧式 [XEmbed 应用](../modules/tray.zh-CN.md)需要额外的桥接程序。
-- **剪贴板历史**。选好用哪个程序记录复制内容。在 SES 面板里按 F2 可以清空并暂停[历史记录](../modules/clipboard.zh-CN.md)，再按一次恢复。其他管理器的记录不会随之清空，已经保存在磁盘上的记录也会保留。
+- **剪贴板**。按 F2 暂停采集并隐藏已有记录，再按 F2 恢复。重新连接时会跳过当时剪贴板里的内容。F3 或垃圾桶按钮会先询问，再按 Enter 或点确认才会清空全部记录。Esc 取消。
 - **壁纸和屏幕提示**。每块屏幕留一个壁纸程序即可。关闭重复的提示层，同一硬件按键只绑定一条命令，避免按一次音量键却调了两次。详见[多显示器与屏幕提示](../modules/display.zh-CN.md)。
 
 嵌套运行合成器时，两个桌面仍可能共用会话总线、用户服务和应用启动历史。需要让通知或托盘服务完全独立时，可以用另一个账户登录。

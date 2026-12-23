@@ -5,43 +5,37 @@
 Clipboard history is off by default. Enable it to keep recently copied text and images in memory. Recording continues with the panel closed and with the bar hidden. If you already use another clipboard manager, you can leave this module off.
 
 ```toml
-[modules]
-clipboard = true
+modules.clipboard.enable = true
 ```
 
 Copy something new after enabling the module. SES skips whatever was on the clipboard when it connected. Run `ses open clipboard`, choose an item and paste in the destination application. SES puts the original data back on the clipboard and closes the panel. It doesn't type or paste into the other window.
 
 ![Search, pause and clear buttons above a selected note](../../assets/screenshots/clipboard.png)
 
-Add `"clipboard"` to `bar.right` for a button, use the control center, or bind `ses toggle clipboard` in the compositor. All screens share the same history.
+Add `"clipboard"` to `layout.right` for a button, use the control center, or bind `ses toggle clipboard` in the compositor. All screens share the same history.
 
 ## Find or remove an item
 
 - Type part of the text. Search ignores case and compares up to 256 query characters with the first 4096 characters of each item. Try `image`, `PNG` or `JPEG` for pictures.
 - Scroll or press Up, Down, Tab or Shift+Tab. With an empty query, Home and End jump to the ends of the list. Page Up and Page Down move seven places.
 - Click an item or press Enter to restore it. If you're using an input method, commit the search first.
-- Click × or press Shift+Delete to remove the selected entry. Delete alone also works with an empty search. The trash button and F3 clear the **entire** history, even during a search. Recording continues.
+- Click × or press Shift+Delete to remove one item. New arrivals keep the selection on the same item.
 - Esc or `ses close` dismisses the panel without pausing.
 
 ## Pause before copying a secret
 
-Click the lock or press F2. Privacy mode stops listening, cancels transfers and clears the history. Press F2 again to resume with an empty list. SES skips the initial selection each time. A manual pause survives configuration reloads while the module stays enabled.
+Press F2 to pause and hide existing entries. Resume with F2. SES skips the current selection when reconnecting. Press F3 or click the trash button, then confirm with Enter or click Confirm to clear every entry. Escape cancels.
 
-`clipboard.privacy` defaults to `false`. To start paused after each restart and keep at most 20 entries in 4 MiB, use this configuration.
+`modules.clipboard.privacy` defaults to `false`. To start paused after each restart and keep at most 20 entries in 4 MiB, use this configuration.
 
 ```toml
-[bar]
-right = ["clipboard", "audio", "control-center"]
-
-[modules]
-clipboard = true
-
-[clipboard]
-privacy = true
-historyLimit = 20
-maxBytes = 4194304
-filterSensitive = true
-shortNumberFilter = "otp"
+layout.right = ["clipboard", "audio", "control-center"]
+modules.clipboard.enable = true
+modules.clipboard.privacy = true
+modules.clipboard.historyLimit = 20
+modules.clipboard.maxBytes = 4194304
+modules.clipboard.filterSensitive = true
+modules.clipboard.shortNumberFilter = "otp"
 ```
 
 Clearing history releases any selection served by SES. It can't erase another application's selection or another manager's history. Other managers may also record items you restore. The panel can expose previews when you share your screen. With text-input-v3, SES withholds surrounding text from clipboard search, but an input method can still see what you type.
@@ -66,7 +60,7 @@ SES skips an entire offer when its MIME types include a recognized sensitive mar
 
 For each copy, SES chooses PNG, then JPEG, then UTF-8 text in order of preference. Text is limited to 1 MiB. Images are limited to 8 MiB, 4096 pixels per side and 8,388,608 pixels in total. A smaller history budget may exclude an otherwise valid entry. A new selection cancels an unfinished read. One incoming and up to eight outgoing transfers can run with five-second deadlines.
 
-Clipboard history never goes to a file. Changing clipboard settings, losing the connection, disabling the module or exiting SES discards it.
+History stays in memory during reconnection and ordinary reloads. Lowering a limit drops the oldest items first. Changing sensitive-content filters, disabling the module or exiting discards history.
 
 ## If history stays empty
 

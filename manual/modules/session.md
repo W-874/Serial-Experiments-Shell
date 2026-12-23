@@ -23,7 +23,7 @@ Esc or the back arrow cancels before confirmation. You can also click outside or
 
 ## Lock requests
 
-The padlock in the [control center](panels.md), Lock in the session menu and `ses open lock` all ask for confirmation. To place a padlock directly on the right of the bar, use `right = ["lock"]` in `[bar]`.
+The padlock in the [control center](panels.md), Lock in the session menu and `ses open lock` all ask for confirmation. To place a padlock directly on the right of the bar, use `right = ["lock"]` in `[layout]`.
 
 **Keep a working screen locker and a shortcut to it.** SES asks logind to lock the session. A separate locker must protect the displays and handle authentication. The SES confirmation panel leaves the desktop accessible.
 
@@ -34,27 +34,18 @@ After sending the request SES waits up to three seconds for logind's `LockedHint
 If your keyboard shortcut already invokes the locker, keep only the session menu on a shortcut such as `ses toggle power`. This example also hides the bar.
 
 ```toml
-[bar]
-enable = false
-
-[modules]
-power = true
-lock = false
+layout.enable = false
+modules.power.enable = true
+modules.lock.enable = false
 ```
 
 To keep just the lock shortcut in the control center, disable the session menu and pin the padlock. `ses open lock` still works. Disabling `power` disables the `session` topic, and there is no separate `lock` topic or key command that bypasses confirmation.
 
 ```toml
-[bar]
-right = ["control-center"]
-
-[modules]
-power = false
-lock = true
-
-[controlCenter]
-autoCollect = false
-pinned = ["lock"]
+layout.right = ["control-center"]
+modules.power.enable = false
+modules.lock.enable = true
+layout.control-center = ["lock"]
 ```
 
 ## Why an action is unavailable

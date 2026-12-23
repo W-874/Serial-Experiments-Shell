@@ -17,7 +17,7 @@ ses daemon
 如果用的是 Nix，开启 flakes 后也可以直接运行发布版，省去安装这一步。
 
 ```sh
-nix run github:W-874/Serial-Experiments-Shell/v0.1.0 -- daemon
+nix run github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuration -- daemon
 ```
 
 SES 会在前台运行，先别关掉这个终端。没有配置文件时，屏幕顶部会出现默认顶栏。点击时间打开日历，按 Esc 关闭面板。点击扬声器可以打开音量面板。
@@ -34,14 +34,15 @@ SES 会在前台运行，先别关掉这个终端。没有配置文件时，屏�
 mkdir -p ~/.config/ses
 ```
 
-把下面两行写入文件。已有 `[bar]` 的话，只改里面的 `height` 即可。
+想要高一点的时钟栏，可以保存下面的内容。已有 `[layout]` 时只改 `height` 那一行。
 
 ```toml
-[bar]
+[layout]
 height = 32
+center = ["clock"]
 ```
 
-保存后，顶栏会从 26 个逻辑像素增高到 32 个。如果设置了 `XDG_CONFIG_HOME`，文件放在它下面的 `ses` 目录。原先读的是系统配置时，需要重启一次 SES 才会改用新建的[用户配置](../configuration/README.zh-CN.md)。由 [Home Manager](../integration/nix.zh-CN.md) 管理配置的用户，直接在 Nix 里改 `programs.ses.settings.bar.height`。
+保存后顶栏就会变成 32 个逻辑像素高。使用 Home Manager 时修改 `programs.ses.settings.layout.height`。
 
 ## 退出或随桌面启动
 
@@ -54,7 +55,7 @@ ses quit
 如果刚才用 `nix run` 启动，其他命令也用同样的前缀。
 
 ```sh
-nix run github:W-874/Serial-Experiments-Shell/v0.1.0 -- quit
+nix run github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuration -- quit
 ```
 
 想每天使用 SES，可以让它[随桌面启动](autostart.zh-CN.md)。接下来还可以[调整顶栏布局](../modules/bar.zh-CN.md)、[换个配色](../integration/palettes.zh-CN.md)，或[绑定快捷键](../integration/compositors.zh-CN.md)。
@@ -63,13 +64,13 @@ nix run github:W-874/Serial-Experiments-Shell/v0.1.0 -- quit
 
 已经在用 Waybar、DMS 或 Noctalia，可以保留原来的顶栏，单独用 SES 的面板。如果当前 Wayland 会话中已经运行了 SES，先退出这个实例。
 
-还没[安装 SES](README.zh-CN.md) 的话，也可以用启用了 flakes 的 Nix。把两个终端里命令开头的 `ses` 都换成 `nix run github:W-874/Serial-Experiments-Shell/v0.1.0 --`。
+还没[安装 SES](README.zh-CN.md) 的话，也可以用启用了 flakes 的 Nix。把两个终端里命令开头的 `ses` 都换成 `nix run github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuration --`。
 
 把下面的内容另存为 `~/.config/ses/panels.toml`。目录不存在时先创建。单独用一份文件，不会改动日常的顶栏布局。
 
 ```toml
-[bar]
-enable = false
+modules.audio.enable = true
+layout.enable = false
 ```
 
 用这份配置启动 SES。

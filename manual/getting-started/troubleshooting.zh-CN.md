@@ -32,11 +32,11 @@
 
 ### 没有顶栏或顶栏是空的
 
-试试 `ses open audio`。能看到面板时，看看有没有 `bar.enable = false` 或单屏覆盖。只用面板的配置会隐藏顶栏。可以先把 `"clock"` 放进 `bar.center` 并检查 `modules.clock`。没有相应硬件时，设备按钮可能不出现。
+试试 `ses open audio`。能看到面板时，看看有没有 `layout.enable = false` 或单屏覆盖。只用面板的配置会隐藏顶栏。可以先把 `"clock"` 放进 `layout.center` 并检查 `modules.clock`。没有相应硬件时，设备按钮可能不出现。
 
 ### 顶栏出现了两次
 
-检查启动项里有没有 Waybar、swaybar 或其他桌面 Shell。想保留原来的顶栏，可以在 SES 的 `[bar]` 中设置 `enable = false`。共用服务见[迁移指南](migration.zh-CN.md)。
+检查启动项里有没有 Waybar、swaybar 或其他桌面 Shell。想保留原来的顶栏，可以在 SES 的 `[layout]` 中设置 `enable = false`。共用服务见[迁移指南](migration.zh-CN.md)。
 
 ### 快捷键没有反应
 
@@ -50,17 +50,17 @@
 
 ### 看不到工作区或窗口标题
 
-检查 `bar.left` 和模块开关。niri 下的用户服务需要拿到当前的 `NIRI_SOCKET`。其他合成器缺少工作区分组或活动窗口信息时，相关位置可能为空。[切换工作区](../integration/compositors.zh-CN.md)还需要协议支持激活操作，并允许写入。
+检查 `layout.left` 和模块开关。niri 下的用户服务需要拿到当前的 `NIRI_SOCKET`。其他合成器缺少工作区分组或活动窗口信息时，相关位置可能为空。[切换工作区](../integration/compositors.zh-CN.md)还需要协议支持激活操作，并允许写入。
 
 ## 配置
 
 ### 修改配置没有生效
 
-看 `ses check-config` 输出的路径。启动时指定的文件优先，用户和系统文件不会合并。SES 监听启动时选中的文件，换路径后要重启。如果配置由 [Nix](../integration/nix.zh-CN.md) 管理，先修改 Nix 源文件并重新应用配置，再运行 `ses reload`。
+用 `ses check-config` 查看当前文件。自动查找会切到优先级最高的配置。显式指定的 `--config` 会一直使用指定路径。用 `ses config show` 查看推导结果。
 
 ### 保存后还是原来的设置
 
-运行 `ses reload` 查看重载错误。常见原因有重复的表、字段拼错、颜色对比度不够和引用文件不存在。发生错误时会保留原设置。只替换了图片也需要手动重载。原地替换字体可能要重启。
+用 `ses reload` 查看拒绝原因。先检查拼写、颜色对比度和重复表名。壁纸会自动刷新。想手动重读图片可用 `ses wallpaper reload`。
 
 ### 导出的配色不对
 
@@ -90,7 +90,7 @@
 
 ### 音量面板没有设备或数值不对
 
-运行 `pactl info` 和 `pactl list short sinks`。使用 PipeWire 需要其 PulseAudio 兼容服务。对照[音频面板](../modules/audio.zh-CN.md)里的默认输出和各个应用。SES 显示音量最高的声道。静音、只读模式和 `services.volumeLimit` 都会影响调节。
+运行 `pactl info` 和 `pactl list short sinks`。使用 PipeWire 需要其 PulseAudio 兼容服务。对照[音频面板](../modules/audio.zh-CN.md)里的默认输出和各个应用。SES 显示音量最高的声道。静音、只读模式和 `modules.audio.volumeLimit` 都会影响调节。
 
 ### 找不到麦克风或静音状态不对
 
@@ -110,7 +110,7 @@ SES 需要 NetworkManager 和已开启的无线网卡。有线联网时 Wi-Fi �
 
 ### 电池或电源模式没有出现
 
-没有系统电池的台式机可以不显示电池按钮。笔记本上检查 UPower 和 `ses get battery`。有电量也可能没有剩余时间或健康度。[电源模式](../modules/power.zh-CN.md)还需要 `modules.power-profiles = true` 和兼容服务。
+没有系统电池的台式机可以不显示电池按钮。笔记本上检查 UPower 和 `ses get battery`。有电量也可能没有剩余时间或健康度。[电源模式](../modules/power.zh-CN.md)还需要 `modules.power-profiles.enable = true` 和兼容服务。
 
 ### 没有亮度选项或调不动亮度
 
@@ -120,7 +120,7 @@ SES 需要 NetworkManager 和已开启的无线网卡。有线联网时 Wi-Fi �
 
 ### 托盘图标变成字母、小点或重复出现
 
-`modules.tray = true` 启动托盘，顶栏列表里的 `"tray"` 决定位置。字母或小点表示应用已注册，但图标缺失或未被接受。对照 `ses get tray` 里的 `count` 和 `icons`。当前版本无法加载只提供 512 × 512 位图的图标，也不接受指向应用缓存目录的 PNG 路径。两个托盘宿主可能重复显示。见[托盘限制](../modules/tray.zh-CN.md)。
+`modules.tray.enable = true` 启动托盘，顶栏列表里的 `"tray"` 决定位置。字母或小点表示应用已注册，但图标缺失或未被接受。对照 `ses get tray` 里的 `count` 和 `icons`。当前版本无法加载只提供 512 × 512 位图的图标，也不接受指向应用缓存目录的 PNG 路径。两个托盘宿主可能重复显示。见[托盘限制](../modules/tray.zh-CN.md)。
 
 ### 收不到通知，或通知重复出现
 
@@ -138,7 +138,7 @@ SES 需要 NetworkManager 和已开启的无线网卡。有线联网时 Wi-Fi �
 
 ### 壁纸没出现或只有黑色背景
 
-开启 `modules.wallpaper`，把 `wallpaper.mode` 改为 `"fill"` 等图片模式。默认的 `"solid"` 会忽略图片。查看[图片路径和单屏规则](../modules/display.zh-CN.md)，再运行 `ses check-config`。[Nix](../integration/nix.zh-CN.md#图片文件) 中的相对路径字符串会从生成的 TOML 旁边查找。其他壁纸程序也可能盖住同一屏幕。
+运行 `ses config show --module wallpaper`。开启 `modules.wallpaper.enable` 后试试 `ses wallpaper set ~/Pictures/lake.jpg`。配置里的固定图片或纯色可能覆盖这次选择。请检查[优先级](../modules/display.zh-CN.md)，再运行 `ses check-config`。
 
 ### 面板跑到了另一块屏幕，或画面模糊
 

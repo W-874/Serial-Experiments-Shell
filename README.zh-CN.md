@@ -28,22 +28,18 @@ nix run github:W-874/Serial-Experiments-Shell/v0.1.0 -- daemon
 
 ## 调整顶栏
 
-SES 无需配置就能启动。想精简顶栏，可以把下面的内容保存为 `~/.config/ses/config.toml`。使用内置默认值时，保存后顶栏就会更新。如果 SES 启动时读了系统配置，重启一次就能改用[用户配置](manual/configuration/README.zh-CN.md#配置文件位置)。
+本分支使用[新版声明式配置](manual/configuration/README.zh-CN.md)，正式版 v0.1.0 仍使用旧语法。把下面的内容保存到 `~/.config/ses/config.toml` 就能得到精简顶栏。
 
 ```toml
-[bar]
+[layout]
 left = ["workspaces"]
 center = ["clock"]
 right = ["audio", "battery"]
-
-[modules]
-launcher = false
-control-center = false
 ```
 
-![没有电池的电脑上，顶栏只显示工作区、时间和音量](assets/screenshots/live-minimal.png)
+想随时换壁纸，只需开启一次 `modules.wallpaper.enable`，再运行 `ses wallpaper set ~/Pictures/lake.jpg`。这里有完整的[日用 TOML](examples/declarative/daily.toml) 和 [Home Manager 配置](examples/declarative/daily.nix)。
 
-有系统电池时，音量右边还会显示电量。你可以[调整按钮顺序](manual/modules/bar.zh-CN.md)、[给每块屏幕设置不同的布局](manual/modules/display.zh-CN.md)，也可以[隐藏顶栏，只用面板](manual/getting-started/migration.zh-CN.md)。
+![没有电池的电脑上，顶栏只显示工作区、时间和音量](assets/screenshots/live-minimal.png)
 
 ## 日常使用
 

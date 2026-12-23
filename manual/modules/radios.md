@@ -14,10 +14,9 @@ Saved networks and paired devices often work with the defaults. For a new connec
 - To have SES ask while the panel is open, enable the relevant option below. All three switches default to `false`.
 
 ```toml
-[services]
-networkAgent = true
-bluetoothAgent = true
-externalAgents = false
+modules.network.agent = true
+modules.bluetooth.agent = true
+services.externalAgents = false
 ```
 
 SES handles only the device or network you selected. It needs logind to confirm that your session is active and unlocked. Enter secrets in the masked field, never in a command or TOML file. Backspace corrects a mistake and Enter submits. Esc rejects the prompt. Closing the panel, losing keyboard focus or waiting up to 60 seconds cancels a pending prompt. An operation already sent to the service can still finish. Look at the current state before trying again.

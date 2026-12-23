@@ -24,8 +24,7 @@ Changing the level preserves mute and channel balance. The percentage represents
 Select an input in `ses open microphone` to make it the default. The output panel also lists inputs if there are several or no default output. Playback monitors are left out. To keep mute within reach, put both controls on the bar.
 
 ```toml
-[bar]
-right = ["audio", "microphone"]
+layout.right = ["audio", "microphone"]
 ```
 
 Click the microphone control or bind `ses key mic-mute` to mute the current input. Other inputs are unaffected. Use your audio mixer to set input gain. SES reads the sound server's settings without capturing audio. An unmuted microphone doesn't tell you whether an application is recording.
@@ -41,18 +40,11 @@ Click, drag or scroll on a stream slider, or use Left and Right. Stream volume i
 This compact layout pins the microphone, hides the output percentage and caps adjustments made by SES at 80%. The limit applies to output and stream sliders. It leaves existing levels and other mixers alone. The default is 100 and the accepted range is 1–100.
 
 ```toml
-[bar]
-right = ["audio", "control-center"]
-iconOnly = ["audio"]
-
-[controlCenter]
-pinned = ["microphone"]
-
-[modules]
-osd = true
-
-[services]
-volumeLimit = 80
+layout.right = ["audio", "control-center"]
+layout.iconOnly = ["audio"]
+layout.control-center = ["microphone"]
+modules.osd.enable = true
+modules.audio.volumeLimit = 80
 ```
 
 The [on-screen display](display.md) follows the default devices' level and mute changes. Per-application changes don't trigger it.

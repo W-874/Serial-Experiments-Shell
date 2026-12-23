@@ -17,7 +17,7 @@ ses daemon
 Or try the release with Nix flakes directly, without installing it first.
 
 ```sh
-nix run github:W-874/Serial-Experiments-Shell/v0.1.0 -- daemon
+nix run github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuration -- daemon
 ```
 
 Leave the terminal open. SES runs in the foreground and uses its built-in layout if you have no configuration file. Click the time to open the calendar. Press Esc to close it. The speaker opens the audio panel.
@@ -34,14 +34,15 @@ Create `~/.config/ses/config.toml` in your editor. Create the directory if neede
 mkdir -p ~/.config/ses
 ```
 
-Save the following in the file. If you already have a `[bar]` section, change just its `height` line.
+For a tall clock bar, save the following. If you already have `[layout]`, edit its `height` line.
 
 ```toml
-[bar]
+[layout]
 height = 32
+center = ["clock"]
 ```
 
-The bar grows from 26 to 32 logical pixels as soon as you save. If you set `XDG_CONFIG_HOME`, use its `ses` directory. If SES started with a system file, restart it once to pick up your new [user file](../configuration/README.md). For [Home Manager](../integration/nix.md), edit `programs.ses.settings.bar.height` in Nix instead.
+Saving switches to a 32-pixel bar. In Home Manager change `programs.ses.settings.layout.height`.
 
 ## Stop or start at login
 
@@ -54,7 +55,7 @@ ses quit
 If you used `nix run` above, use the same prefix for other commands.
 
 ```sh
-nix run github:W-874/Serial-Experiments-Shell/v0.1.0 -- quit
+nix run github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuration -- quit
 ```
 
 To keep SES, set up [autostart](autostart.md). You can also [rearrange the bar](../modules/bar.md), [try another color scheme](../integration/palettes.md) or [bind a shortcut](../integration/compositors.md).
@@ -63,13 +64,13 @@ To keep SES, set up [autostart](autostart.md). You can also [rearrange the bar](
 
 You can use SES panels alongside Waybar, DMS or Noctalia. If SES is already running, quit it before starting another instance on this display. Leave your existing bar running.
 
-If you haven’t [installed SES](README.md), you can use Nix with flakes. In both terminals, replace `ses` at the start of each command with `nix run github:W-874/Serial-Experiments-Shell/v0.1.0 --`.
+If you haven’t [installed SES](README.md), you can use Nix with flakes. In both terminals, replace `ses` at the start of each command with `nix run github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuration --`.
 
 Save this as `~/.config/ses/panels.toml`, creating the directory if needed. The separate file leaves your normal layout alone.
 
 ```toml
-[bar]
-enable = false
+modules.audio.enable = true
+layout.enable = false
 ```
 
 Start SES with that file.

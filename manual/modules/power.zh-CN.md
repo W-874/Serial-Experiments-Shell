@@ -5,18 +5,14 @@
 默认顶栏包含电池和背光控件。没有系统电池的台式机上，电池按钮会隐藏。没有可用背光时，太阳图标呈灰色，不显示百分比。如果连图标也不需要，把下面的设置合并到配置里。
 
 ```toml
-[modules]
-brightness = false
+modules.brightness.enable = false
 ```
 
 笔记本上可以让顶栏右侧只显示亮度和电量，再加上电源模式选择。
 
 ```toml
-[bar]
-right = ["brightness", "battery"]
-
-[modules]
-power-profiles = true
+layout.right = ["brightness", "battery"]
+modules.power-profiles.enable = true
 ```
 
 ![电池面板中选中了均衡模式](../../assets/screenshots/battery.png)
@@ -29,7 +25,7 @@ power-profiles = true
 
 SES 通过系统总线读取 UPower 的 `DisplayDevice` 综合电量。单块电池的健康度可以取自有效且非零的 `Capacity`。当所有电池都提供满充能量和设计能量时，也可以用两项合计值相除来计算健康度。缺失的估算值会留空。电池信息只读，60 毫秒内接连到达的变化会合并处理。
 
-`ses get battery --json` 返回 `unsupported` 表示 UPower 没有检测到系统电池。返回 `unavailable` 时，可以检查系统总线上的 `org.freedesktop.UPower` 是否可用。设置 `modules.battery = false` 可以停止请求电池信息。
+`ses get battery --json` 返回 `unsupported` 表示 UPower 没有检测到系统电池。返回 `unavailable` 时，可以检查系统总线上的 `org.freedesktop.UPower` 是否可用。设置 `modules.battery.enable = false` 可以停止请求电池信息。
 
 ## 电源模式
 
@@ -52,16 +48,11 @@ SES 从 `/sys/class/backlight` 选择一个有效设备，优先顺序为 `raw`�
 这份配置隐藏了亮度百分比，开启了屏幕提示，并把副屏上的两个控件都收进控制中心。把 `HDMI-A-1` 换成 `ses stats` 里的显示器名称。两块屏幕上的按钮仍然调节同一块背光。
 
 ```toml
-[bar]
-right = ["brightness", "battery", "control-center"]
-iconOnly = ["brightness"]
-
-[modules]
-power-profiles = true
-osd = true
-
-[outputs."HDMI-A-1"]
-right = ["control-center"]
+layout.right = ["brightness", "battery", "control-center"]
+layout.iconOnly = ["brightness"]
+modules.power-profiles.enable = true
+modules.osd.enable = true
+outputs.HDMI-A-1.layout.right = ["control-center"]
 ```
 
 本页命令适用于 sh、Bash、zsh 和 fish。要持续查看变化，把 `get` 换成 `subscribe`，例如 `ses subscribe battery --json`。这些 [IPC 订阅主题](../integration/ipc.zh-CN.md)不包含电池标识、背光路径或占用电源模式的应用名称。

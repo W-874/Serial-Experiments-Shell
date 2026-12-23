@@ -8,34 +8,19 @@
 
 ## 调整布局
 
-在 [config.toml](../configuration/README.zh-CN.md) 的 `[bar]` 下修改布局。每个列表会替换对应区域的全部内容。不写就沿用默认值，写 `[]` 就清空。三个区域合起来，同一个模块只能出现一次。
-
-| 区域 | 默认顺序 | 可以放什么 |
-| --- | --- | --- |
-| `left` | `launcher`、`workspaces`、`window-title` | 从这三项中选择，顺序自定 |
-| `center` | `clock` | 时钟或空列表 |
-| `right` | `bluetooth`、`network`、`audio`、`brightness`、`battery`、`control-center`、`power` | 控制中心及其可收纳的[按钮](panels.zh-CN.md#控制中心) |
-
-在笔记本上，可以保留电量百分比，让音量和网络只显示图标。下面的配置还把麦克风和锁屏固定在控制中心，把亮度和蓝牙排在收纳列表最前面。
+顶栏组件可以放在 `left`、`center` 和 `right` 任一区域。中间可以放多个组件，每个组件在同一条栏上出现一次。点击区域和面板位置会跟着移动。宽度不足时优先压缩窗口和媒体标题，多余的托盘图标收进托盘菜单。`iconOnly` 隐藏百分比，`layout.enable = false` 释放顶栏占用的空间。
 
 ```toml
-[bar]
+[modules.clock]
+format = "%H:%M"
+
+[layout]
 height = 30
-left = ["launcher", "workspaces", "window-title"]
-center = ["clock"]
-right = ["network", "audio", "battery", "control-center"]
-iconOnly = ["network", "audio"]
-
-[controlCenter]
-pinned = ["microphone", "lock"]
-order = ["brightness", "bluetooth"]
+left = ["clock", "audio"]
+center = ["workspaces"]
+right = ["tray", "network", "power"]
+iconOnly = ["network"]
 ```
-
-`height` 的范围是 20–64 个逻辑像素。`iconOnly` 接受 `network`、`audio`、`brightness` 和 `battery`，每个名称只能写一次。把鼠标停在按钮上约半秒，可以看到说明或读数。
-
-空间变窄时，时钟仍在屏幕正中。左侧先留出应用启动器和完整的工作区按钮，余下的宽度用来显示标题。右侧的托盘可以折叠，百分比从左到右依次隐藏，最后才会隐藏整个按钮。放不下的控件还可以在控制中心找到，或用[快捷键](../integration/compositors.zh-CN.md)打开对应面板。
-
-在 `[bar]` 下写 `enable = false` 可以隐藏整条顶栏，释放它占用的空间。独立面板和其他已开启的功能仍然可用。
 
 ## 鼠标操作
 
@@ -45,20 +30,11 @@ order = ["brightness", "bluetooth"]
 
 ## 时钟
 
-时钟按本地时间显示 24 小时制的 `HH:MM`。点击时钟或运行 `ses toggle hub`，可以查看[日历、播放器和通知](panels.zh-CN.md)。时钟或日历可见时，时间和日期会在每分钟开始时更新。
-
-想让顶栏只显示时钟，点击时只打开日历，可以这样写。如果再把 `calendar` 关掉，顶栏仍然显示时间，点击时不会打开面板。
+默认显示本地时间。设 `modules.clock.format = "%H:%M:%S"` 可以显示秒。只写下面两行就有时钟，点击会打开本地日历。若不需要日历，显式设置 `modules.calendar.enable = false`。播放器和通知要分别启用。
 
 ```toml
-[bar]
-left = []
+[layout]
 center = ["clock"]
-right = []
-
-[modules]
-calendar = true
-media = false
-notifications = false
 ```
 
 ## 工作区
@@ -74,11 +50,8 @@ notifications = false
 演示时，可以只在投影仪上隐藏标题和工作区名称。把 `HDMI-A-1` 换成 `ses stats` 中的显示器名称。想在所有屏幕隐藏标题，在 `[modules]` 下设 `window-title = false`。
 
 ```toml
-[bar]
-left = ["workspaces", "window-title"]
-
-[outputs."HDMI-A-1"]
-left = ["launcher"]
+layout.left = ["workspaces", "window-title"]
+outputs.HDMI-A-1.layout.left = ["launcher"]
 ```
 
 如果屏幕足够宽却看不到工作区或标题，可以查阅[合成器支持情况](../integration/compositors.zh-CN.md)。有些合成器只提供其中一项。具体判断方法见[故障排查](../getting-started/troubleshooting.zh-CN.md)。

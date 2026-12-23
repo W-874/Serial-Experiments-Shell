@@ -5,8 +5,7 @@
 To have SES receive notifications, enable the module. It works even with the bar hidden. Leave it off, the default, if you want to keep your current notification server.
 
 ```toml
-[modules]
-notifications = true
+modules.notifications.enable = true
 ```
 
 Only one program can receive desktop notifications on a session bus, even if you use several displays. SES waits for the current server to exit and can take over when the name becomes free. It can't import earlier messages. Read-only mode keeps the service off.
@@ -15,7 +14,7 @@ Only one program can receive desktop notifications on a session bus, even if you
 
 ## Notification history
 
-Click the clock or run `ses open notifications` to see recent messages. To open history from a shortcut use `ses toggle notifications`. There is no separate notification button for `bar.right`.
+Click the clock or run `ses open notifications` to see recent messages. To open history from a shortcut use `ses toggle notifications`. There is no separate notification button for `layout.right`.
 
 New messages appear first. Click the body to run the app’s default action, such as opening a download. If the app supplied none, click to expand the message in place. The × removes just that message. The trash button clears the whole history.
 
@@ -30,15 +29,12 @@ Expired messages normally keep their text but lose their buttons. Expired `trans
 For presentations, you can start in Do Not Disturb mode and keep a shorter history. Click the moon (**勿扰**) or focus it and press Enter to bring popups back.
 
 ```toml
-[modules]
-notifications = true
-
-[notifications]
-historyLimit = 15
-timeoutMs = 3500
-maxVisible = 3
-quiet = true
-popups = true
+modules.notifications.enable = true
+modules.notifications.historyLimit = 15
+modules.notifications.timeoutMs = 3500
+modules.notifications.maxVisible = 3
+modules.notifications.quiet = true
+modules.notifications.popups = true
 ```
 
 `quiet` defaults to `false`. Toggling it closes the current popup. Missed popups don't replay. Your choice lasts until the service restarts or a reload changes the configured `quiet` value.

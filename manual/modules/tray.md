@@ -2,13 +2,10 @@
 
 [简体中文](tray.zh-CN.md) · [Manual](../README.md) · [Modules](README.md) · [Control center](panels.md) · [Multiple monitors](display.md)
 
-The tray shows icons and menus from running applications. It starts off disabled. To put it at the right of the bar, enable the module and add `"tray"` to `bar.right`. The following example replaces the whole right side with just the tray.
+Add `tray` to `layout.right` to receive icons from applications. SES requests the watcher name when necessary. Setting `modules.tray.enable = false` keeps the tray off even if it remains in your layout.
 
 ```toml
-[modules]
-tray = true
-
-[bar]
+[layout]
 right = ["tray"]
 ```
 
@@ -19,21 +16,10 @@ There's no empty space reserved for the tray. The first icon appears when an app
 This layout shows up to four icons. On `DP-1`, the tray moves into the control center instead. Replace the name with one from `ses stats`.
 
 ```toml
-[modules]
-tray = true
-
-[tray]
-maxItems = 4
-
-[bar]
-right = ["tray", "audio", "control-center"]
-
-[outputs."DP-1"]
-right = ["audio", "control-center"]
-
-[controlCenter]
-autoCollect = true
-order = ["tray"]
+modules.tray.maxItems = 4
+layout.right = ["tray", "audio"]
+outputs.DP-1.layout.right = ["audio", "control-center"]
+outputs.DP-1.layout.control-center = ["tray"]
 ```
 
 `maxItems` counts application icons, from 1 to 64, with 64 as the default. A fifth application in this example adds a **更多应用** arrow on a wide screen. Each cell takes 28 logical pixels. On a narrower screen SES may fold more icons, leave only the arrow or hide the tray. The control center can collect a hidden tray unless excluded. It skips a visible tray even if pinned.

@@ -116,3 +116,9 @@ bash scripts/with-test-fonts.sh bash scripts/check-visual.sh target/release/ses
 ## 隔离输入与通知
 
 在测试环境中运行 `python3 scripts/desktop/test_fcitx.py --shuangpin --nested` 验证小鹤双拼。焦点测试只向隔离的外层 Sway 发送按键。通知测试核对私有总线上的目标连接、动作键、关闭原因及顺序。
+
+## 声明式配置
+
+`src/config/declarative.rs` 在分屏合并后才推导模块状态。`Config::screen` 负责单屏呈现，共享服务按已连接输出汇总需求。`src/wayland/reload.rs` 在后台准备候选配置，丢弃已过期的读取结果。壁纸文件事件合并后再解码。
+
+用 `cargo test --test declarative` 检查推导和迁移。测试环境里运行 `python3 scripts/desktop/test_declarative.py --binary target/debug/ses` 验证私有 Sway 和嵌套 niri。`python3 scripts/declarative-examples.py --write` 同步两种示例。`python3 scripts/check-nix-examples.py --binary target/debug/ses` 求值真实 Home Manager 配置，不执行激活。

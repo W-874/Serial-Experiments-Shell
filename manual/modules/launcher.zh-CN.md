@@ -2,7 +2,7 @@
 
 [English](launcher.md) · [手册首页](../README.zh-CN.md) · [模块索引](README.zh-CN.md) · [快捷键](../integration/compositors.zh-CN.md) · [环境变量](../integration/environment.zh-CN.md)
 
-点击默认顶栏最左边的按钮，输入应用名的一部分，按 Enter 启动。如果用的是其他顶栏，可以在合成器中绑定 `ses toggle launcher`。应用启动器无需额外的索引服务。从 `bar.left` 移除 `launcher` 后仍可使用快捷键。关闭 `modules.launcher` 会同时停用按钮和面板。只读模式下能搜索，不能启动应用。
+点击默认顶栏最左边的按钮，输入应用名的一部分，按 Enter 启动。如果用的是其他顶栏，可以在合成器中绑定 `ses toggle launcher`。应用启动器无需额外的索引服务。从 `layout.left` 移除 `launcher` 后仍可使用快捷键。关闭 `modules.launcher` 会同时停用按钮和面板。只读模式下能搜索，不能启动应用。
 
 ## 搜索和启动
 
@@ -48,9 +48,8 @@ SES 按 `Actions` 列表顺序读取最多 24 个互不重复的有效操作。I
 标有 `Terminal=true` 的应用需要已安装的终端。下面的配置使用 Foot，同时关闭使用记录。更完整的例子见 [terminal.toml](../../examples/configs/terminal.toml)。
 
 ```toml
-[launcher]
-terminal = ["foot", "--"]
-history = false
+modules.launcher.terminal = ["foot", "--"]
+modules.launcher.history = false
 ```
 
 `terminal` 是放在应用命令之前的参数列表，需要包含终端要求的执行选项。默认值 `[]` 会依次尝试 `xdg-terminal-exec`、`foot`、`alacritty`、`kitty`、`wezterm`、`gnome-terminal`、`konsole` 和 `xterm`。最多可以写 32 个参数，每项不超过 4096 字节，不能带控制字符。第一项为程序名或绝对路径，不能包含 `=`。

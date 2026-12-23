@@ -14,10 +14,9 @@
 - 想在 SES 面板中处理提示，可以按需开启下面的选项。三个开关的默认值都是 `false`。
 
 ```toml
-[services]
-networkAgent = true
-bluetoothAgent = true
-externalAgents = false
+modules.network.agent = true
+modules.bluetooth.agent = true
+services.externalAgents = false
 ```
 
 SES 只处理当前选中的设备或网络，并通过 logind 判断会话是否处于前台且已解锁。密码填在遮蔽输入内容的输入框里，不要写进命令或 TOML。按 Backspace 修改，Enter 提交，Esc 拒绝。关闭面板、失去键盘焦点或等待超时都会取消提示，最长等待 60 秒。已经发给系统服务的操作仍有可能完成，重试前可以先看看连接状态。

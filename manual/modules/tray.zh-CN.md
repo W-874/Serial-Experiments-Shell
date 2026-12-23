@@ -2,13 +2,10 @@
 
 [English](tray.md) · [手册首页](../README.zh-CN.md) · [模块索引](README.zh-CN.md) · [控制中心](panels.zh-CN.md) · [多显示器](display.zh-CN.md)
 
-系统托盘显示正在运行的应用提供的图标和菜单。默认关闭。想把它放在顶栏右侧，开启模块，再把 `"tray"` 加进 `bar.right`。下面的例子会把整个右侧区域替换成系统托盘。
+把 `tray` 加进 `layout.right` 就能接收程序提供的图标。需要时 SES 会申请托盘注册服务名。显式设置 `modules.tray.enable = false` 后，即使布局里还写着托盘也不会启用。
 
 ```toml
-[modules]
-tray = true
-
-[bar]
+[layout]
 right = ["tray"]
 ```
 
@@ -19,21 +16,10 @@ right = ["tray"]
 这份布局最多显示四个应用图标。在 `DP-1` 上，托盘会收进控制中心。把显示器名称换成 `ses stats` 里的实际名称。
 
 ```toml
-[modules]
-tray = true
-
-[tray]
-maxItems = 4
-
-[bar]
-right = ["tray", "audio", "control-center"]
-
-[outputs."DP-1"]
-right = ["audio", "control-center"]
-
-[controlCenter]
-autoCollect = true
-order = ["tray"]
+modules.tray.maxItems = 4
+layout.right = ["tray", "audio"]
+outputs.DP-1.layout.right = ["audio", "control-center"]
+outputs.DP-1.layout.control-center = ["tray"]
 ```
 
 `maxItems` 只计算应用图标，可设为 1–64，默认值为 64。以上面的配置为例，屏幕足够宽时，第五个应用会收进**更多应用**箭头里。每格宽 28 个逻辑像素。较窄的屏幕上，SES 可能折叠更多图标、只留箭头，或隐藏整个托盘。只要没有排除，控制中心可以收纳隐藏的托盘。已经显示的托盘即使固定了也不会重复出现。

@@ -2,148 +2,120 @@
 
 [简体中文](README.zh-CN.md) · [Manual](../README.md) · [All fields and defaults](fields.md) · [Configuration examples](cookbook.md) · [Modules](../modules/README.md)
 
-Start with `~/.config/ses/config.toml`. There is no need to copy a full configuration. Save only what you want to change. For example, this [minimal layout](../../examples/configs/minimal.toml) leaves workspaces, time, volume and, on a laptop, battery charge on the bar.
+Start with what you want to see. This whole file puts workspaces on the left, a clock in the middle and audio and battery on the right. The battery disappears when there is none.
 
 ```toml
-[bar]
+[layout]
 left = ["workspaces"]
 center = ["clock"]
 right = ["audio", "battery"]
-
-[modules]
-launcher = false
-control-center = false
 ```
-
-![A minimal bar on a desktop with no battery](../../assets/screenshots/live-minimal.png)
-
-Save the file to see the change. If you already have a `[bar]` or `[modules]` table, edit the keys in it. TOML allows each table and key to be defined once. All commands here work in sh, Bash, zsh and fish.
-
-[File locations](#file-locations) · [Hot reload](#hot-reload) · [Bar](#bar-layout) · [Modules and panels](#modules-and-panels) · [Appearance](#appearance) · [Home Manager](#nix-settings) · [Complete files](#complete-files)
 
 ## File locations
 
-`ses check-config` prints the path it selected after `OK`. SES reads **one file**. A user file replaces the system file, including settings you left out. Omitted fields use the built-in defaults.
+SES reads one file. An explicit `--config FILE` wins. Otherwise it looks for `ses/config.toml` under `$XDG_CONFIG_HOME` (usually `~/.config`), then under each directory in `$XDG_CONFIG_DIRS` (normally `/etc/xdg`). Relative paths start at the selected file's directory, including when the file is a symbolic link.
 
-1. `--config FILE` selects that exact file. A relative path starts in the working directory. A missing explicit file is an error.
-2. Otherwise SES looks for `$XDG_CONFIG_HOME/ses/config.toml`. If that variable is unset, empty or relative, it uses `$HOME/.config/ses/config.toml` with an absolute `HOME`.
-3. Next it looks for `ses/config.toml` in the absolute directories in `XDG_CONFIG_DIRS`, in order. This colon-separated list defaults to `/etc/xdg` when unset or empty. A broken link, unreadable file or parse error stops the search.
-4. With no match SES uses its defaults and watches the user path, even if you haven't created the directory yet. That path can appear in `check-config` before it exists. If there is no usable user path and no system file, pass `--config`.
-
-Use a regular UTF-8 file up to 1 MiB. Symlinks work. Relative image paths start beside the selected TOML, even when it's a symlink. For instance, `image = "art/bg.png"` in the usual file refers to `~/.config/ses/art/bg.png`. Font file paths must be absolute. SES doesn't expand `~` or `$HOME` inside TOML. [Environment variables](../integration/environment.md) affect directories, display access and font lookup.
+Without a file, SES uses the [standard desktop](../../examples/declarative/default.toml). An empty file starts no optional modules and reserves no space. `ses config init` writes the standard configuration to a new user file and refuses to replace an existing one. Skip this step if Home Manager owns the file.
 
 ## Hot reload
 
-All settings in the [field reference](fields.md) support hot reload. Saving the file or replacing it, including swapping a symlink, normally applies changes immediately. A color or font change alone keeps the current panel open. Other changes can close it.
+Save the file. SES watches edits, atomic replacements and switches between Home Manager generations. With automatic discovery it also notices a new user file or falls back when that file is removed. A broken link is an error. A failed reload leaves the desktop in place and briefly shows a message. A missing picture affects only the background. A theme change keeps your selection and search text.
 
-| Change | What to do |
-| --- | --- |
-| A typo prevents reload | Correct the line reported by `ses check-config` and save again. SES keeps the last working configuration. |
-| File watching is unavailable, or only an image changed | Run `ses reload`. The selected TOML file must exist. Wallpaper decoding can finish a little later. |
-| A font file changed in place | Restart SES or select another path to refresh the cached font. |
-| New path, environment or startup flag | Restart SES. A running instance reading a system file won't switch to a newly created user file on reload. |
+Use these commands to check the file, inspect one output and find out why a module is on.
 
-If you started with a separate file, check that same file, for example `ses check-config --config ~/.config/ses/panels.toml`. The command works without a running instance. It checks names, types, ranges and layout conflicts even for disabled modules, and decodes configured images where needed. It can't tell you if a font will load, a terminal is installed or a service will grant permission. See [troubleshooting](../getting-started/troubleshooting.md) if an edit doesn't take effect.
+```sh
+ses check-config
+ses config show --output DP-1
+ses config show --module tray
+```
 
 ## Bar layout
 
-`[bar]` controls the top edge. `height` defaults to 26 logical pixels and accepts 20–64. The bar position, spacing, font sizes and 24-hour time format are fixed. SES has no animation settings.
+Place a module once anywhere in `left`, `center` or `right`. Each group follows your order. A group can contain several items. `control-center` is an ordered list of buttons. Set it to `[]` to clear it. When you want just the time, the following is enough.
 
-- `left` accepts `launcher`, `workspaces` and `window-title` in any order.
-- `center` accepts `["clock"]` or `[]`.
-- `right` accepts `control-center` and the [controls it can collect](../modules/panels.md#control-center).
-- `iconOnly` hides percentages for `network`, `audio`, `brightness` and `battery`. The buttons still work.
-
-Lists replace the whole region. A module can occur once across the three regions. `iconOnly` is a separate list without duplicates. The [bar](../modules/bar.md) keeps the clock centered as space shrinks. A percentage button takes 50, 58 or 66 logical pixels for one, two or three digits. An icon alone takes 35.
+```toml
+[layout]
+center = ["clock"]
+```
 
 ### Multiple monitors
 
-Each `[outputs."NAME"]` inherits the global bar. Use a name from `ses stats`. This example restores percentages on `DP-1` and hides the bar on `HDMI-A-1`. The combined layout must be valid even for a disconnected monitor.
-
-```toml
-[bar]
-iconOnly = ["audio", "network"]
-
-[outputs."DP-1"]
-height = 30
-iconOnly = []
-
-[outputs."HDMI-A-1"]
-enable = false
-```
-
-Set monitor scale and arrangement in your [compositor](../integration/compositors.md). The `adapter` setting under `[compositor]` chooses where SES reads workspaces, titles and focus. Leave it at `"auto"` unless you need to select `"wayland"` or `"niri"` explicitly.
+`outputs."DP-1".layout.left = []` clears only the left group. Tables inherit each omitted field. Lists replace the entire list. Use `outputs."DP-1".enable = false` for a clean projector, `outputs."DP-1".layout.enable = false` for no bar, or `outputs."DP-1".modules.wallpaper.enable = false` for no background. [Monitor and wallpaper examples](../modules/display.md).
 
 ## Modules and panels
 
-To remove a button, edit the layout. To turn off the whole feature, use `[modules]`. To keep panels and hide the bar, set `enable = false` under `[bar]`.
+A layout entry turns on the module with its usual settings. A setting such as `modules.audio.volumeLimit = 80` also turns it on. With no placement, the launcher, workspaces and title go left, the clock goes in the middle, and most indicators go right. The microphone, night light, lock, power profiles and clipboard normally go into the control center. An explicit list there takes precedence.
 
-For example, this leaves volume available through `ses open audio` while removing both the bar button and the automatic control center row.
+`enable = false` wins over a layout entry and produces a warning. `layout.hidden` hides the entrance while keeping an enabled module available from the command line. It never turns anything on by itself. Try `ses toggle launcher` with this file.
 
 ```toml
-[bar]
-right = ["network", "control-center"]
+[modules.launcher]
+enable = true
 
-[controlCenter]
-exclude = ["audio"]
+[layout]
+hidden = ["launcher"]
 ```
-
-Under `[controlCenter]`, `pinned` fixes buttons in place, `order` puts selected rows first, and `autoCollect` gathers enabled controls missing from that screen's bar. An item can't appear in both `pinned` and `exclude`.
-
-| To change | Where to look |
-| --- | --- |
-| [Calendar and playback](../modules/panels.md) | `clock` controls the hub. `calendar` and `media` also have their own panels. |
-| [Volume and input](../modules/audio.md) | `audio` and `microphone` are separate. `services.volumeLimit` also applies to app streams. |
-| [Battery and backlight](../modules/power.md) | `battery`, `brightness` and `power-profiles` can be enabled independently. |
-| [Network and Bluetooth](../modules/radios.md) | For `network` and `bluetooth`, choose existing prompts with `externalAgents` or use `networkAgent` and `bluetoothAgent` in `[services]`. |
-| [Session controls](../modules/session.md) | `power` opens the menu, `lock` requests a screen lock. `display` and `keyboard` point to compositor settings. |
-| [Application launcher](../modules/launcher.md) | `[launcher]` selects the `terminal` argument list and whether to keep usage `history`. |
-
-`services.readOnly = true` lets you inspect devices and search apps without changing devices, launching programs, switching workspaces or requesting session actions. It also disables notification hosting, the tray and clipboard history. Starting with `--read-only` keeps the restriction through reloads.
 
 ### Background services
 
-Removing an icon won't stop an enabled service. To leave one to another program, set its switch to `false` in `[modules]`. All five below are off by default.
-
-- [Notifications](../modules/notifications.md) — `notifications` uses `historyLimit`, `maxVisible` and `timeoutMs`. `quiet` and `popups` affect banners only.
-- [System tray](../modules/tray.md) — `tray.maxItems` limits how many app icons appear before the overflow arrow.
-- [Clipboard](../modules/clipboard.md) — History starts recording when enabled. Set `clipboard.privacy = true` to start paused. `historyLimit` and `maxBytes` bound storage. `filterSensitive` and `shortNumberFilter` filter text.
-- [Wallpaper](../modules/display.md#wallpaper) — Set `wallpaper = true` in `[modules]`. Add `image` and `mode = "fill"` in `[wallpaper]` for a picture, or just `color` for a solid background.
-- [On-screen display](../modules/display.md#on-screen-display) — `osd` uses `output`, `position`, `margin` and `timeoutMs` for volume, mute and brightness changes.
+`clipboard` collects text and images in memory. `notifications` requests the desktop notification name. `tray` may own the tray watcher. SES warns when it infers one of these choices. Use explicit `enable = true` once you have chosen which program handles it. Neither network nor Bluetooth takes over authentication just because you show its icon.
 
 ## Appearance
 
-Choose a `preset` under `[theme]`. `font`, `cjkFont` and `iconFont` select the text, CJK and icon families. `mediaCover` supplies a fallback PNG for the player. `radius` currently accepts only `0`.
-
-```toml
-[theme]
-preset = "catppuccin-mocha"
-
-[bar]
-height = 32
-```
-
-![Catppuccin Mocha with a 32-pixel bar](../../assets/screenshots/live-full.png)
-
-Use `[theme.palette]` to override individual colors. `background` and `surface` fill the bar and panels. `foreground` and `secondary` control text. `accent` and `onAccent` pair a selection with its label. `track`, `border`, `hover`, `disabled`, `danger`, `success` and `warning` cover the remaining states. See [contrast and export](../integration/themes.md) or [compare presets](../integration/palettes.md).
+Choose a [theme](../integration/themes.md) under `theme`. To change pictures, enable `modules.wallpaper.enable` and run `ses wallpaper set ~/Pictures/lake.jpg`.
 
 ## Nix settings
 
-With the [NixOS or Home Manager module](../integration/nix.md) enabled, the first example on this page becomes the following. Edit the Nix source if your configuration is generated.
+Use the same field names in [Home Manager](../integration/nix.md). This matches the first example.
 
 ```nix
-programs.ses.settings = {
-  bar.left = [ "workspaces" ];
-  bar.center = [ "clock" ];
-  bar.right = [ "audio" "battery" ];
-  modules.launcher = false;
-  modules.control-center = false;
-};
+{
+  programs.ses = {
+    enable = true;
+    settings = {
+      layout = {
+        left = [ "workspaces" ];
+        center = [ "clock" ];
+        right = [ "audio" "battery" ];
+      };
+    };
+  };
+}
 ```
+
+## Upgrade an existing file
+
+Old Boolean switches and sections such as `[bar]` retain the old defaults. An unversioned file with only theme or service settings is also read as version 1. Use `version = 2` at the top to remove ambiguity. A nested module or `layout` selects version 2 automatically. To keep the old defaults with a formerly empty file, use `version = 1`. Avoid mixing syntaxes. Preview the conversion in a separate file and compare it before switching.
+
+```sh
+ses config migrate --config ~/.config/ses/config.toml > ./ses-preview.toml
+ses check-config --config ./ses-preview.toml
+```
+
+| v1 | v2 |
+| --- | --- |
+| `modules.tray = true` | `modules.tray.enable = true` |
+| `bar.*` | `layout.*` |
+| `controlCenter.pinned / order / autoCollect / exclude` | `layout.control-center / layout.hidden` |
+| `wallpaper / clipboard / notifications / launcher / tray / osd` | `modules.<name>` |
+| `services.volumeLimit` | `modules.audio.volumeLimit` |
+| `services.networkAgent / bluetoothAgent` | `modules.network.agent / modules.bluetooth.agent` |
+| `outputs.<name>.enable / height / left / center / right / iconOnly` | `outputs.<name>.layout.*` |
+| `outputs.<name>.wallpaper / osd` | `outputs.<name>.modules.wallpaper / osd` |
+
+Keep `theme`, `compositor`, `services.readOnly` and `services.externalAgents`. Review relative paths in the destination directory. Migration writes to stdout and preserves the original service choices.
 
 ## Complete files
 
-Open a file below and copy its contents into your configuration. For a separate trial, save it locally and use `ses daemon --config FILE` after quitting any existing SES instance. See [configuration examples](cookbook.md) for smaller changes.
+- default · [TOML](../../examples/declarative/default.toml) · [Nix](../../examples/declarative/default.nix)
+- minimal · [TOML](../../examples/declarative/minimal.toml) · [Nix](../../examples/declarative/minimal.nix)
+- clock · [TOML](../../examples/declarative/clock.toml) · [Nix](../../examples/declarative/clock.nix)
+- standalone · [TOML](../../examples/declarative/standalone.toml) · [Nix](../../examples/declarative/standalone.nix)
+- daily · [TOML](../../examples/declarative/daily.toml) · [Nix](../../examples/declarative/daily.nix)
+- low-memory · [TOML](../../examples/declarative/low-memory.toml) · [Nix](../../examples/declarative/low-memory.nix)
+- multi-monitor · [TOML](../../examples/declarative/multi-monitor.toml) · [Nix](../../examples/declarative/multi-monitor.nix)
+
+### Earlier examples (version 1)
 
 | File | Use it for |
 | --- | --- |
@@ -160,5 +132,4 @@ Open a file below and copy its contents into your configuration. For a separate 
 | [palette.toml](../../examples/configs/palette.toml) | Override selected colors |
 | [terminal.toml](../../examples/configs/terminal.toml) | Launch terminal entries with Foot and use existing authentication agents |
 | [low-memory.toml](../../examples/configs/low-memory.toml) | Skip titles, album art, history services and overlays |
-
 [Expanded defaults](../../examples/configs/defaults.toml) are useful for comparison. Remove the explicit palette before changing presets.

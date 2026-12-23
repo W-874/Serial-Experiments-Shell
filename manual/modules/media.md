@@ -22,16 +22,13 @@ A stream can play without a known duration or position. A missing time appears a
 
 ## A standalone player
 
-Keep your existing bar, put `ses toggle media` on a shortcut and run SES with this configuration. `ses toggle hub` will also show only media. In a bar layout, use `clock` in `bar.center` to reach media. `media` itself is not a bar entry. Turning off `modules.media` disables the panel and its IPC controls.
+Keep your existing bar, put `ses toggle media` on a shortcut and run SES with this configuration. `ses toggle hub` will also show only media. In a bar layout, use `clock` in `layout.center` to reach media. `media` itself is not a bar entry. Turning off `modules.media` disables the panel and its IPC controls.
 
 ```toml
-[bar]
-enable = false
-
-[modules]
-media = true
-calendar = false
-notifications = false
+layout.enable = false
+modules.media.enable = true
+modules.calendar.enable = false
+modules.notifications.enable = false
 ```
 
 ## Cover art

@@ -24,8 +24,7 @@
 运行 `ses open microphone`，选择一个输入设备作为默认输入。有多个输入设备或没有默认输出时，音量面板也会列出输入设备。列表不包含用于监听播放输出的虚拟音源。经常需要静音的话，可以把两个按钮都放在顶栏。
 
 ```toml
-[bar]
-right = ["audio", "microphone"]
+layout.right = ["audio", "microphone"]
 ```
 
 点击麦克风按钮或绑定 `ses key mic-mute` 可以切换当前输入的静音状态，其他输入不受影响。调整输入增益要用系统混音器。SES 读取音频服务的设置，不采集声音。麦克风未静音也不代表有应用正在录音。
@@ -41,18 +40,11 @@ right = ["audio", "microphone"]
 下面的配置把麦克风固定在控制中心，隐藏顶栏上的音量百分比，并把 SES 能调到的最高音量限制在 80%。这个上限同时适用于输出和应用音量，不会主动降低现有音量，也不限制其他混音器。默认值为 100，可设为 1–100。
 
 ```toml
-[bar]
-right = ["audio", "control-center"]
-iconOnly = ["audio"]
-
-[controlCenter]
-pinned = ["microphone"]
-
-[modules]
-osd = true
-
-[services]
-volumeLimit = 80
+layout.right = ["audio", "control-center"]
+layout.iconOnly = ["audio"]
+layout.control-center = ["microphone"]
+modules.osd.enable = true
+modules.audio.volumeLimit = 80
 ```
 
 默认设备的音量或静音状态变化时，会出现[屏幕提示](display.zh-CN.md)。调节单个应用的音量不会触发提示。

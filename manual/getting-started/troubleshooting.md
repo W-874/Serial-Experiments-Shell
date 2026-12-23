@@ -32,11 +32,11 @@ If manual startup works, check the [user service environment](../integration/env
 
 ### The bar is missing or empty
 
-Try `ses open audio`. If the panel appears, look for `bar.enable = false` or a per-screen override. A panels-only profile hides the bar. Put `"clock"` in `bar.center` and check `modules.clock`. Buttons for absent devices can disappear.
+Try `ses open audio`. If the panel appears, look for `layout.enable = false` or a per-screen override. A panels-only profile hides the bar. Put `"clock"` in `layout.center` and check `modules.clock`. Buttons for absent devices can disappear.
 
 ### Two bars are visible
 
-Look for Waybar, swaybar or another shell in your startup entries. To keep that bar, set `enable = false` under `[bar]` in SES. [Migration](migration.md) covers sharing services.
+Look for Waybar, swaybar or another shell in your startup entries. To keep that bar, set `enable = false` under `[layout]` in SES. [Migration](migration.md) covers sharing services.
 
 ### A shortcut does nothing
 
@@ -50,17 +50,17 @@ Check the [panel name](../integration/cli.md), its module switch and the target 
 
 ### Workspaces or the window title are missing
 
-Check `bar.left` and the module switches. On niri the user service needs the current `NIRI_SOCKET`. Elsewhere, missing workspace groups or active-window information can leave a gap. [Workspace switching](../integration/compositors.md) needs activation support and write access.
+Check `layout.left` and the module switches. On niri the user service needs the current `NIRI_SOCKET`. Elsewhere, missing workspace groups or active-window information can leave a gap. [Workspace switching](../integration/compositors.md) needs activation support and write access.
 
 ## Configuration
 
 ### An edit has no effect
 
-Check the path printed by `ses check-config`. An explicit startup path wins. User and system files are never merged. SES watches the file selected at startup. Restart if you switched paths. For a [Nix-managed file](../integration/nix.md), change the source and switch generations before reloading.
+Check `ses check-config`. Automatic discovery switches to the highest priority file. An explicit `--config` keeps using that path. Inspect the effective settings with `ses config show`.
 
 ### The old settings remain after saving
 
-Run `ses reload` to see a rejection. Check repeated tables, misspelled names, color contrast and referenced files. SES keeps working settings after errors. Replacing only an image also needs an explicit reload. A font replaced at the same path may need a restart.
+Run `ses reload` to see a rejection. Check spelling, contrast and duplicate tables. Wallpaper refreshes automatically. To request a fresh read use `ses wallpaper reload`.
 
 ### Theme export uses the wrong colors
 
@@ -90,7 +90,7 @@ An enabled service can be idle until a panel or command needs it. A direct query
 
 ### No output devices or unexpected volume
 
-Check `pactl info` and `pactl list short sinks`. PipeWire needs its PulseAudio compatibility service. Compare the default output and individual applications in [audio](../modules/audio.md). SES reports the loudest channel. Mute, read-only mode and `services.volumeLimit` can limit adjustments.
+Check `pactl info` and `pactl list short sinks`. PipeWire needs its PulseAudio compatibility service. Compare the default output and individual applications in [audio](../modules/audio.md). SES reports the loudest channel. Mute, read-only mode and `modules.audio.volumeLimit` can limit adjustments.
 
 ### The microphone is missing or muted
 
@@ -110,7 +110,7 @@ Check BlueZ, adapter power and a pairing agent. SES uses one adapter. `ses get b
 
 ### No battery or power profiles
 
-Desktops without a system battery can omit the button. On a laptop check UPower and `ses get battery`. Remaining time or health can be absent even with valid charge. [Power modes](../modules/power.md) also need `modules.power-profiles = true` and a compatible service.
+Desktops without a system battery can omit the button. On a laptop check UPower and `ses get battery`. Remaining time or health can be absent even with valid charge. [Power modes](../modules/power.md) also need `modules.power-profiles.enable = true` and a compatible service.
 
 ### Brightness is missing or cannot be changed
 
@@ -120,7 +120,7 @@ Check `ls /sys/class/backlight`. With no Linux backlight device, the brightness 
 
 ### Tray icons are letters, dots or duplicates
 
-`modules.tray = true` starts the tray. `"tray"` in the bar places it. A letter or dot means an item registered but its artwork was rejected or missing. Compare `count` with `icons` in `ses get tray`. A 512 × 512 bitmap alone or an absolute PNG in an application cache won't load in this version. Two hosts can show duplicates. See [tray limits](../modules/tray.md).
+`modules.tray.enable = true` starts the tray. `"tray"` in the bar places it. A letter or dot means an item registered but its artwork was rejected or missing. Compare `count` with `icons` in `ses get tray`. A 512 × 512 bitmap alone or an absolute PNG in an application cache won't load in this version. Two hosts can show duplicates. See [tray limits](../modules/tray.md).
 
 ### Notifications never appear or appear twice
 
@@ -138,7 +138,7 @@ Enable `modules.clipboard`, check privacy mode and copy fresh, non-sensitive tex
 
 ### The wallpaper is missing or solid black
 
-Enable `modules.wallpaper` and set `wallpaper.mode` to `"fill"` or another image mode. The default `"solid"` ignores the image. Check the [image path and output rules](../modules/display.md), then `ses check-config`. In [Nix](../integration/nix.md#image-files), a relative string is resolved beside the generated TOML. Another wallpaper program may cover the same screen.
+Run `ses config show --module wallpaper`. Enable `modules.wallpaper.enable` and try `ses wallpaper set ~/Pictures/lake.jpg`. A declared image or solid background may override this choice. Check the [order of precedence](../modules/display.md) and run `ses check-config`.
 
 ### A panel opens on the wrong screen or looks blurry
 

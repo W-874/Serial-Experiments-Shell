@@ -28,22 +28,18 @@ For a permanent installation, see [NixOS and Home Manager](manual/integration/ni
 
 ## Make it your own
 
-SES runs without a configuration file. To try a compact layout, save this as `~/.config/ses/config.toml`. If SES started with built-in defaults, the bar updates when you save. If SES loaded a system configuration, restart it once to switch to your [user file](manual/configuration/README.md#file-locations).
+This branch uses the new [declarative configuration](manual/configuration/README.md). The v0.1.0 release uses the previous syntax. Save this as `~/.config/ses/config.toml` for a compact desktop.
 
 ```toml
-[bar]
+[layout]
 left = ["workspaces"]
 center = ["clock"]
 right = ["audio", "battery"]
-
-[modules]
-launcher = false
-control-center = false
 ```
 
-![A compact bar on a computer without a battery](assets/screenshots/live-minimal.png)
+To change pictures, enable `modules.wallpaper.enable` once and run `ses wallpaper set ~/Pictures/lake.jpg`. See [daily TOML](examples/declarative/daily.toml) and [Home Manager](examples/declarative/daily.nix).
 
-The battery indicator appears when a system battery is present. You can [change the order of the buttons](manual/modules/bar.md), [pick different layouts for each screen](manual/modules/display.md) or [hide the bar and keep the panels](manual/getting-started/migration.md).
+![A compact bar on a computer without a battery](assets/screenshots/live-minimal.png)
 
 ## Daily use
 

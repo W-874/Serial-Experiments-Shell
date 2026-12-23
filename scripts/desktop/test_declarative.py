@@ -34,6 +34,7 @@ def pixels(s, wanted, output="HEADLESS-1"):
 
 
 def clock(s, shots):
+    s.env["XDG_DATA_DIRS"] = str(s.root / "empty-share")
     s.seat()
     s.start(config=CLOCK)
     state = s.wait(lambda st: st["outputs"][0]["bar"], "clock")
@@ -82,6 +83,26 @@ control-center=["launcher","calendar","power"]
             s.wait(lambda st: not st["outputs"][0]["panel"], "closed")
     s.stop()
     print("Left clock, right audio and ordered controls at six sizes/scales OK")
+
+
+def centered_workspaces(s, shots):
+    s.seat()
+    s.nest_niri()
+    config = 'layout.left=["clock"]\nlayout.center=["workspaces"]\nlayout.right=["audio"]'
+    s.start("--fixed-time", config=config)
+    s.spawn("foot", "-c", "/dev/null", "sleep", "45")
+    st = s.wait(lambda st: st["niri"] and st["outputs"][0]["workspaces"] >= 2, "nested workspaces")
+    count = st["outputs"][0]["workspaces"]
+    x = (1366 - count * 32) // 2 + 48
+    second = next(w["id"] for w in s.niri_msg("workspaces") if w["idx"] == 2)
+    for pos in (x-4, x-1, x):
+        s.swaymsg(f"seat seat0 cursor set {pos} 12")
+    s.click(x, 12)
+    s.wait(lambda st: st["outputs"][0]["activeWorkspace"] == second, "center workspace click")
+    assert next(w["id"] for w in s.niri_msg("workspaces") if w["is_focused"]) == second
+    save(s, shots, "niri-centered")
+    s.stop()
+    print("Nested niri switched workspace using the center group")
 
 
 def wallpaper(s, shots):
@@ -168,6 +189,6 @@ if __name__ == "__main__":
     parser.add_argument("--binary", type=Path, default=Path("target/debug/ses"))
     parser.add_argument("--shots", type=Path)
     args = parser.parse_args()
-    for scenario in [clock, layout, wallpaper]:
+    for scenario in [clock, layout, centered_workspaces, wallpaper]:
         with Session(args.binary) as session:
             scenario(session, args.shots)

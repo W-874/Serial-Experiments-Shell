@@ -22,16 +22,13 @@
 
 ## 单独使用播放器
 
-保留原来的顶栏，把 `ses toggle media` 绑到快捷键，再用下面的配置启动 SES。此时 `ses toggle hub` 也只显示媒体。如果要从 SES 顶栏进入播放器，在 `bar.center` 里放 `clock`。`media` 不能直接放进顶栏。关闭 `modules.media` 会同时停用媒体面板和相关 IPC 控制。
+保留原来的顶栏，把 `ses toggle media` 绑到快捷键，再用下面的配置启动 SES。此时 `ses toggle hub` 也只显示媒体。如果要从 SES 顶栏进入播放器，在 `layout.center` 里放 `clock`。`media` 不能直接放进顶栏。关闭 `modules.media` 会同时停用媒体面板和相关 IPC 控制。
 
 ```toml
-[bar]
-enable = false
-
-[modules]
-media = true
-calendar = false
-notifications = false
+layout.enable = false
+modules.media.enable = true
+modules.calendar.enable = false
+modules.notifications.enable = false
 ```
 
 ## 封面

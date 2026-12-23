@@ -36,13 +36,11 @@ A taller bar leaves more room around the same text. Use your compositor's displa
 For a narrow screen, keep the buttons and hide their percentages. Here the external monitor restores those values. Replace `DP-1` with a name from `ses stats`.
 
 ```toml
-[bar]
-height = 30
-iconOnly = ["audio", "network", "brightness", "battery"]
-
-[outputs."DP-1"]
-height = 26
-iconOnly = []
+layout.height = 30
+layout.iconOnly = ["audio", "network", "brightness", "battery"]
+outputs.DP-1.layout.height = 26
+outputs.DP-1.layout.iconOnly = []
+layout.right = ["audio", "network", "brightness", "battery"]
 ```
 
 Sizes below use logical pixels. At 1.25× a 32-pixel bar occupies 40 physical pixels. See [HiDPI settings](../../examples/configs/hidpi.toml) and [scaling requirements](compositors.md#wayland-requirements).

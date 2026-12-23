@@ -9,22 +9,18 @@ Run SES as the user logged into the desktop. By default it leaves clipboard hist
 `ses daemon --read-only` lets you inspect live readings. It blocks device writes, workspace changes, application launches, clipboard capture, notifications and tray hosting for the lifetime of the process. It can still display private information. This [configuration](configuration/README.md) leaves panels such as `ses open audio` available without a bar.
 
 ```toml
-[bar]
-enable = false
-
-[modules]
-window-title = false
-launcher = false
-clipboard = false
-notifications = false
-tray = false
-wallpaper = false
-osd = false
-lock = false
-power = false
-
-[services]
-readOnly = true
+layout.enable = false
+modules.window-title.enable = false
+modules.launcher.enable = false
+modules.clipboard.enable = false
+modules.notifications.enable = false
+modules.tray.enable = false
+modules.wallpaper.enable = false
+modules.osd.enable = false
+modules.lock.enable = false
+modules.power.enable = false
+services.readOnly = true
+modules.audio.enable = true
 ```
 
 ## What appears on screen
@@ -41,11 +37,11 @@ Visible controls, panels, background services and subscriptions can all request 
 
 ## Before copying a password
 
-If you enabled [clipboard history](modules/clipboard.md), open `ses open clipboard`. If collection is active press F2 to enter privacy mode, stop transfers and discard history. F2 again resumes with an empty list. F3 clears history but keeps recording. Closing the panel leaves collection running. A pause survives reloads while enabled. Set `clipboard.privacy = true` to start paused, or `modules.clipboard = false` to turn collection off.
+Press F2 to pause and hide existing entries. Resume with F2. SES skips the current selection when reconnecting. Press F3 or click the trash button, then confirm with Enter or click Confirm to clear every entry. Escape cancels.
 
 With data-control, SES follows the regular clipboard on the first seat. It skips the initial selection and ignores primary selection. Later UTF-8, PNG and JPEG copies can be stored in memory. The default limits are 50 records and 16 MiB, oldest first, with no time limit. [Sensitive MIME markers](../src/clipboard/history.rs) can prevent a read. `filterSensitive` examines text after receipt and can miss secrets, particularly in pictures.
 
-Selecting a record [offers the original data](../src/clipboard/wayland.rs) to other applications. Changing clipboard settings, disconnecting, disabling or quitting clears history. Clearing releases a selection owned by SES. Some [buffers](../src/clipboard/transfer.rs) are wiped when released. Other applications, swap, frame buffers and crash dumps can retain copies.
+Selecting a record [offers the original data](../src/clipboard/wayland.rs) to other applications. History stays in memory during reconnection and ordinary reloads. Lowering a limit drops the oldest items first. Changing sensitive-content filters, disabling the module or exiting discards history. Clearing releases a selection owned by SES. Some [buffers](../src/clipboard/transfer.rs) are wiped when released. Other applications, swap, frame buffers and crash dumps can retain copies.
 
 ## Notifications and tray menus
 

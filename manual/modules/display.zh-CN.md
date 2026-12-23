@@ -10,78 +10,53 @@
 
 运行 `ses stats`，在 `outputs[].name` 中找到显示器名称。下面的例子要换成自己的名称，大小写也要一致。合成器还没提供完整信息时，`wl-3` 这样的名字可能只是临时名称。屏幕位置、旋转、分辨率和缩放在合成器中设置。
 
-只想在投影仪上隐藏顶栏，可以这样写。面板、通知和音量提示仍然可能出现在投影仪上。
-
 ```toml
-[outputs."HDMI-A-1"]
-enable = false
-```
-
-要让顶栏**只在指定屏幕上显示**，先全局关闭，再分别打开。这个例子在笔记本上保留默认左侧布局，在外接显示器上去掉窗口标题。
-
-```toml
-[bar]
-enable = false
-right = ["audio", "battery", "control-center"]
-
-[outputs."eDP-1"]
+[modules.wallpaper]
 enable = true
-iconOnly = ["audio"]
 
-[outputs."DP-1"]
-enable = true
-height = 30
+[layout]
+center = ["clock"]
+
+[outputs.DP-1.layout]
 left = ["launcher", "workspaces"]
-right = ["audio", "control-center"]
+right = ["tray", "audio", "network"]
+
+[outputs.HDMI-A-1.layout]
+left = ["workspaces"]
+right = ["window-title"]
+
+[outputs.HDMI-A-1.modules.wallpaper]
+color = "#192f40"
+
+[outputs.DP-2]
+enable = false
 ```
 
-每台显示器都继承未写出的全局设置，可以单独改 `enable`、`height`、`left`、`center`、`right` 和 `iconOnly`。列表会替换整个区域。各屏幕的[控制中心](panels.zh-CN.md)因此可能收纳不同的按钮。另见 [multi-output.toml](../../examples/multi-output.toml)。
-
-点击哪块屏幕上的顶栏按钮，面板就在哪块屏幕上打开。命令默认选择有焦点的屏幕，无法判断时选第一块。`ses open hub --output DP-1` 可以指定屏幕，即使它的顶栏已关闭。名称不存在时返回 `output-unavailable`。打开第二个面板会关闭第一个，拔掉显示器也会关闭上面的面板。
-
-布局采用逻辑像素。分数缩放需要 `wp_viewporter` 和 `wp_fractional_scale_manager_v1`，否则使用整数缩放。把 `ses stats` 中的 `scale120` 除以 120 就是缩放倍数，例如 150 表示 1.25 倍。各屏幕共用设备读数，但各自需要独立的图层表面和缓冲区，可查看 `surfaces` 和 `shmBytes`。
+`outputs.DP-2.enable = false` 关闭该屏的所有 SES 界面。`outputs.DP-1.layout.enable = false` 只关顶栏，`outputs.DP-1.modules.wallpaper.enable = false` 只关壁纸。剪贴板、托盘和通知服务在各屏之间共享。
 
 ## 壁纸
 
-如果你已经有喜欢的壁纸程序，可以继续用它。SES 默认不接管壁纸。目前 SES 自带的壁纸功能通过配置文件选图，没有选图面板。
-
-手写 TOML 时，可以直接使用图片原来的位置。把下面的 `image` 换成自己的 PNG 或 JPEG 的绝对路径。用 NixOS 或 Home Manager 生成配置时，见 [Nix 中的图片文件](../integration/nix.zh-CN.md#图片文件)。
+只需开启一次壁纸功能。Home Manager 写 `programs.ses.settings.modules.wallpaper.enable = true;`。直接用 TOML 就写下面这一行。
 
 ```toml
-[modules]
-wallpaper = true
-
-[wallpaper]
-mode = "fill"
-image = "/mnt/pictures/mountains.png"
+modules.wallpaper.enable = true
 ```
 
-保存后，各屏幕都会居中裁切这张图，铺满屏幕。也可以用相对路径，这时才从配置文件所在目录开始查找。路径不展开 `~` 或 Shell 变量，也不支持网址。图片没有覆盖的地方用 `color` 指定的 `#RRGGBB` 底色填充。
+以后换图无需重建系统。第一条设置全局背景，第二条单独给 DP-1 选图。重置 DP-1 后恢复全局背景。
 
-### 只关闭一块屏幕的壁纸
-
-例如，想让投影仪继续用原来的壁纸程序，把下面两行加到文件末尾。把 `HDMI-A-1` 换成投影仪的名称。其他屏幕不受影响。
-
-```toml
-[outputs."HDMI-A-1".wallpaper]
-enable = false
+```sh
+ses wallpaper set ~/Pictures/lake.jpg
+ses wallpaper set ~/Pictures/dusk.webp --output DP-1
+ses wallpaper get --output DP-1
+ses wallpaper reset --output DP-1
+ses wallpaper reload
 ```
 
-反过来，如果只想让笔记本显示 SES 壁纸，可以把所有屏幕的默认值设为关闭，再给内屏单独开启。
+SES 先验证 PNG、JPEG 或静态 WebP，再原子替换 `$XDG_DATA_HOME/ses/wallpapers/current`，通常是 `~/.local/share/ses/wallpapers/current`。分屏副本保存在旁边的 `outputs/` 下。移动原图、重启、切换 Home Manager 配置都不会删掉副本。`get` 显示该范围内的托管文件，`reset` 只删这个副本。
 
-```toml
-[modules]
-wallpaper = true
+关闭屏幕或壁纸模块优先。接下来依次看该屏声明的图片或纯色、该屏保存的图片、全局声明的图片或纯色、全局保存的图片、背景底色。声明覆盖了你的选择时，命令会提示。只写 `color` 表示纯色，要给图片加底色可以同时写 `mode = "fit"`。
 
-[wallpaper]
-enable = false
-
-[outputs."eDP-1".wallpaper]
-enable = true
-color = "#172033"
-```
-
-`[wallpaper]` 下的 `enable` 默认为 `true`，只有想改变各屏幕继承的默认值时才需要写。单屏设置可以覆盖 `enable`、`mode`、`color` 和 `image`。要让所有屏幕都停用 SES 壁纸，包括单独开启的屏幕，在 `[modules]` 下改为 `wallpaper = false`。
+想跟随某个文件的变化，就指定 `modules.wallpaper.image`。原地更新、替换和修复文件都会触发刷新。找不到文件或图片损坏时保留上次有效图片，第一次加载则显示底色。使用不超过 32 MiB、单边不超过 8192 像素且总计不超过 33,554,432 像素的本地文件。可以用 `ses stats` 查看 `wallpaper.error`。
 
 ### 图片如何铺放
 
@@ -95,14 +70,6 @@ color = "#172033"
 | `center` | 按原始物理像素居中，超出屏幕的部分裁掉 |
 | `tile` | 按原始物理像素从左上角开始平铺 |
 
-### 图片限制和替换方法
-
-使用本地普通文件，大小在 1 字节到 32 MiB 之间，每边不超过 8192 像素，总计不超过 33,554,432 像素。所有已启用的图片路径都会检查，包括暂时没接上的屏幕。缺少路径、找不到文件或文件大小不合要求时，热重载会失败。`ses check-config` 还会尝试解码图片。只替换了图片时，运行 `ses reload` 即可。
-
-配置生效后，SES 在后台逐张解码。路径相同的屏幕共用解码结果。每份配置的总解码上限为 67,108,864 像素，显示缓冲区另计。解码失败时保留上一张图，首次加载失败则显示底色。可以查看 `ses stats` 的 `wallpaper.loading`、`wallpaper.error` 和 `outputs[].wallpaper`。
-
-如果屏幕缩放后的缓冲区超过 33,554,432 像素，SES 会尽量用 `wp_viewporter` 拉伸纯色背景，无法拉伸时跳过这一层。大屏幕用纯色背景可以节省缓冲区内存。如果看到的是其他壁纸，可以看看是否还有另一个壁纸程序在运行。
-
 ## 屏幕提示
 
 开启 `modules.osd` 后，音量、麦克风音量、静音状态或背光亮度变化时会出现短暂的提示。在其他应用里调节也会触发。鼠标点击可以穿过提示，键盘焦点不受影响。
@@ -112,20 +79,24 @@ color = "#172033"
 下面的设置让投影仪以外的屏幕都显示提示。笔记本上的提示放在右上角，其他屏幕放在底部。
 
 ```toml
-[modules]
-osd = true
+[modules.audio]
+enable = true
 
-[osd]
+[modules.brightness]
+enable = true
+
+[modules.osd]
+enable = true
 output = "all"
 position = "bottom"
 margin = 36
 timeoutMs = 1100
 
-[outputs."eDP-1".osd]
+[outputs."eDP-1".modules.osd]
 position = "top-right"
 margin = 32
 
-[outputs."HDMI-A-1".osd]
+[outputs."HDMI-A-1".modules.osd]
 enable = false
 ```
 

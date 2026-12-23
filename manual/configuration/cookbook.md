@@ -2,77 +2,54 @@
 
 [简体中文](cookbook.zh-CN.md) · [Manual](../README.md)
 
-Each TOML block works on its own in `~/.config/ses/config.toml`. When combining examples, merge fields into existing tables and keep one copy of each key. An assignment to `left`, `center` or `right` replaces that entire list. [Home Manager](../integration/nix.md) users can put the same fields under `programs.ses.settings`.
+These files are independent. Copy one to `~/.config/ses/config.toml`. When combining them, edit each table in place. See [upgrade instructions](README.md#upgrade-an-existing-file) for older files.
 
 ## Show just the time
 
 ```toml
-[bar]
-left = []
+[layout]
 center = ["clock"]
-right = []
 ```
-
-Click the clock for the calendar. To turn off the extra panels too, see [clock.toml](../../examples/configs/clock.toml). For a small bar with workspaces and sound, start with [minimal.toml](../../examples/configs/minimal.toml).
 
 ## Change the height and order
 
 ```toml
-[bar]
+[layout]
 height = 32
-left = ["workspaces", "launcher"]
-center = ["clock"]
-right = ["network", "audio", "battery", "control-center"]
+left = ["clock", "audio"]
+center = ["workspaces", "window-title"]
+right = ["network", "battery"]
 iconOnly = ["audio"]
 ```
 
-The launcher now follows the workspaces. Volume is an icon without a number. Heights range from 20 to 64 logical pixels. [Laptop](../../examples/configs/laptop.toml), [desktop](../../examples/configs/desktop.toml) and [workstation](../../examples/configs/workstation.toml) layouts show different ways to use the space.
-
 ## Hide a button or stop a service
 
-Removing `"bluetooth"` from the bar leaves `ses open bluetooth` available. The control center can collect it. To keep it out of both places while retaining the command, exclude it there too.
+Keep `ses open bluetooth` available without a button. To stop Bluetooth integration, change `true` to `false`.
 
 ```toml
-[bar]
-right = ["network", "audio", "control-center"]
-
-[controlCenter]
-exclude = ["bluetooth"]
-```
-
-To disable Bluetooth in SES altogether, use `[modules]`. This also stops SES from requesting Bluetooth data. It leaves the radio and system BlueZ service alone. Clipboard, notification and tray services can continue running with no visible button. Turn them off here to stop them.
-
-```toml
-[modules]
-bluetooth = false
-clipboard = false
-notifications = false
-tray = false
+modules.bluetooth.enable = true
+layout.hidden = ["bluetooth"]
 ```
 
 ## Keep Waybar and use the launcher
 
 ```toml
-[bar]
-enable = false
+[modules.launcher]
+enable = true
 
-[modules]
-launcher = true
+[layout]
+hidden = ["launcher"]
 ```
 
-Bind `ses toggle launcher` in the [compositor](../integration/compositors.md). This leaves only the launcher visible when requested. Other enabled panels still respond to commands. For a volume shortcut use `ses toggle audio`.
+Bind `ses toggle launcher` in your compositor.
 
 ## Keep the bar on one screen
 
-Use a name from `ses stats` in place of `DP-1`. The panel command `ses open audio --output DP-1` can also select a screen. [Wallpaper and on-screen indicators](../modules/display.md) have independent rules.
-
 ```toml
-[bar]
-enable = false
-
-[outputs."DP-1"]
-enable = true
+version = 2
+[outputs.DP-1.layout]
 height = 30
+center = ["clock"]
 ```
 
 ## Change fonts and colors
@@ -89,37 +66,19 @@ Install the fonts first or substitute local families. Try `"catppuccin-mocha"` f
 
 ## Switch from another shell
 
-For a bar alone, remove the old bar startup once your layout works. To take over notifications and the tray too, stop the old notification server and remove its tray. Then merge the following into your file. To show the tray on the bar, add `"tray"` to `bar.right`. You can also reach it from the control center or with `ses open tray`.
+Stop your previous notification service before applying this example. The [daily configuration](../../examples/declarative/daily.toml) also records clipboard history in memory.
 
 ```toml
-[modules]
-notifications = true
-tray = true
-
-[bar]
-right = ["tray", "network", "audio", "control-center"]
+modules.notifications.enable = true
+modules.tray.enable = true
+layout.right = ["tray", "network", "audio", "notifications"]
 ```
-
-[daily.toml](../../examples/daily.toml) adds wallpaper, indicators and in-memory clipboard history. [Migration](../getting-started/migration.md) covers trying panels first and switching back. Back up your working file before an upgrade. If an edit fails, use `ses check-config` and restore that file. A running SES keeps the previous valid settings.
 
 ## Use less memory
 
-Start with this [light layout](../../examples/configs/low-memory.toml). It avoids title tracking, application indexing, artwork, extra backgrounds and history. For a script that reads sound levels without keeping a panel open, see [IPC](../integration/ipc.md). All shell commands on this page work in sh, Bash, zsh and fish.
-
 ```toml
-[bar]
+[layout]
 left = ["workspaces"]
-right = ["audio", "battery"]
-iconOnly = ["audio"]
-
-[modules]
-window-title = false
-launcher = false
-media = false
-clipboard = false
-notifications = false
-tray = false
-wallpaper = false
-osd = false
-control-center = false
+center = ["clock"]
+right = ["battery"]
 ```

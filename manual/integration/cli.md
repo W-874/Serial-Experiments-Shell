@@ -19,7 +19,23 @@ To put the launcher on a shortcut, bind `ses toggle launcher` in your compositor
 
 One instance can run on each display. Use `--config` and `--read-only` together if needed. The latter lasts until exit. You can search applications, view panels and display a bar, wallpaper or on-screen indicators. Launching programs, switching workspaces, controlling devices and running the clipboard, notification or tray services are blocked. See [using SES alongside another shell](../getting-started/migration.md).
 
-`check-config` prints `OK` and the path. A missing default file selects built-in settings. An explicit file must exist. This check can't tell whether your session provides the required fonts, protocols or devices. The daemon watches the selected path and keeps its last working settings on an invalid edit. An explicit reload needs a file. Restart to change paths or arguments. Exiting leaves [autostart](../getting-started/autostart.md) in place.
+An explicit `--config` must exist. Automatic discovery follows user files and system fallbacks. A bad edit leaves your previous settings active. A missing picture produces a warning.
+
+## Configuration and pictures
+
+```sh
+ses config init
+ses config defaults
+ses config show --output DP-1 --module clock
+ses config migrate --config ./old.toml
+ses check-config --schema-only --config ./config.toml
+ses wallpaper set ~/Pictures/lake.jpg
+ses wallpaper get
+ses wallpaper reset --output DP-1
+ses wallpaper reload
+```
+
+`init` creates a new user file. `defaults` prints the standard desktop. `show` resolves declarations from disk, so it may differ from the running session after a rejected edit. `migrate` prints a conversion without changing the original. `--schema-only` skips external images and live services. [Wallpaper precedence and storage](../modules/display.md).
 
 ## Open a panel
 
@@ -44,7 +60,7 @@ To select a monitor, append `--output` and the exact name from `ses stats`, as i
 | `power` or `session`, `lock` | [Session actions](../modules/session.md) or a lock confirmation |
 | `notifications`, `clipboard`, `tray` | Notification history, clipboard history or application menus |
 
-Enable `notifications`, `clipboard`, `tray` and `power-profiles` individually under `[modules]` before using them. The clock panel needs at least one available section. The lock action needs an external locker. Check the spelling for `invalid-panel`, the configuration for `disabled` and the device or service for `unavailable`. With `no-output` or `output-unavailable`, check the display name and connection.
+Use `ses config show --module tray` to check why a module is enabled. For `output-unavailable`, check the display name in `ses stats`. Read-only sessions cannot take ownership of notifications, clipboard or tray.
 
 ## Bind a hardware key
 
@@ -52,7 +68,7 @@ A command such as `ses key mute` affects the current device. Run only the action
 
 | Key after `ses key` | Effect |
 | --- | --- |
-| `volume-up`, `volume-down` | Change output volume by five percentage points, from 0 to the lower of 100% and `services.volumeLimit` |
+| `volume-up`, `volume-down` | Change output volume by five percentage points, from 0 to the lower of 100% and `modules.audio.volumeLimit` |
 | `mute`, `mic-mute` | Toggle mute for the default output or microphone |
 | `brightness-up`, `brightness-down` | Change a writable backlight by five points within 5–100% |
 | `play-pause`, `previous`, `next` | Ask the current player for a supported action |

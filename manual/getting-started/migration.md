@@ -8,11 +8,11 @@ You can keep your current shell while trying SES. A good first step is to bind a
 
 If you started the read-only trial with `panels.toml`, run `ses quit` first.
 
-In `~/.config/ses/config.toml`, turn off the SES bar. If you already have a `[bar]` table, add or change the `enable` line there.
+In `~/.config/ses/config.toml`, turn off the SES bar. If you already have a `[layout]` table, add or change the `enable` line there.
 
 ```toml
-[bar]
-enable = false
+modules.audio.enable = true
+layout.enable = false
 ```
 
 A per-screen `enable = true` under `[outputs."DP-1"]` overrides this setting on that screen. To keep using a separate file, pass `--config` with its absolute path to `ses daemon` at startup and omit `--read-only` to allow volume changes.
@@ -40,13 +40,12 @@ You can also put `"on-click": "ses toggle audio"` in the Waybar module you use f
 
 ## Replace the bar
 
-Remove Waybar’s startup command when you are ready to switch. Two bars can both reserve space at the top of each screen. Disable any corresponding service in the tool that started it. Replace the previous `[bar]` section with a layout like this one.
+Remove Waybar’s startup command when you are ready to switch. Two bars can both reserve space at the top of each screen. Disable any corresponding service in the tool that started it. Replace the previous `[layout]` section with a layout like this one.
 
 ```toml
-[bar]
-left = ["workspaces", "window-title"]
-center = ["clock"]
-right = ["audio", "network", "battery", "control-center"]
+layout.left = ["workspaces", "window-title"]
+layout.center = ["clock"]
+layout.right = ["audio", "network", "battery", "control-center"]
 ```
 
 SES reads TOML. Recreate your Waybar layout by choosing [module IDs](../modules/README.md) and [colors](../integration/themes.md). There is no JSONC or CSS importer. Keep custom scripts and menus as separate programs.
@@ -56,7 +55,7 @@ SES reads TOML. Recreate your Waybar layout by choosing [module IDs](../modules/
 | Workspaces and focused window | `workspaces` and `window-title` on the left, subject to [compositor support](../integration/compositors.md) |
 | Clock and calendar | `clock` in the center. `ses toggle hub` also opens media and notifications when available. |
 | Sound, backlight, Wi-Fi, battery | `audio`, `brightness`, `network`, `battery` on the right. Keep your external monitor brightness tool. |
-| Tray | Enable `modules.tray` and add `"tray"` to `bar.right`. |
+| Tray | Enable `modules.tray` and add `"tray"` to `layout.right`. |
 | Menus | Bind `ses toggle control-center` or a particular panel to a key. |
 
 An item removed from the bar may move into the control center. To turn off a panel entirely, use its [module switch](../configuration/README.md). The [coexistence example](../../examples/configs/coexist.toml) leaves background services and the launcher to other programs.
@@ -66,8 +65,8 @@ An item removed from the bar may move into the control center. To turn off a pan
 If you only want the SES launcher, keep the bar off and bind `ses toggle launcher`. To avoid recording launches, add
 
 ```toml
-[launcher]
-history = false
+modules.launcher.history = false
+layout.hidden = ["launcher"]
 ```
 
 The [media-only layout](../../examples/media.toml) opens playback controls with `ses toggle hub`. Your player continues to supply the track and handle playback.
@@ -78,9 +77,9 @@ Before retiring the rest of your old shell, find out which parts of it provide s
 
 All of the following are off in a fresh SES configuration. If you reuse a larger example, [hiding the bar](../modules/bar.md) leaves these settings intact.
 
-- **Notifications.** Stop the previous notification server and remove any automatic restart before setting `modules.notifications = true`. SES waits for the bus name and can take over later if the other server exits. [History](../modules/notifications.md) starts with the next notification.
+- **Notifications.** Stop the previous notification server and remove any automatic restart before setting `modules.notifications.enable = true`. SES waits for the bus name and can take over later if the other server exits. [History](../modules/notifications.md) starts with the next notification.
 - **System tray.** A watcher tracks apps and a host displays them. SES can share a watcher or provide one. Two visible hosts can show the same icons. [Legacy XEmbed apps](../modules/tray.md) need a bridge.
-- **Clipboard history.** Decide which tool should remember new copies. F2 clears and pauses [SES history](../modules/clipboard.md) or resumes it. Other managers keep their own records, including any history saved on disk.
+- **Clipboard**. Press F2 to pause and hide existing entries. Resume with F2. SES skips the current selection when reconnecting. Press F3 or click the trash button, then confirm with Enter or click Confirm to clear every entry. Escape cancels.
 - **Wallpaper and on-screen indicators.** Choose one wallpaper provider per output. Disable duplicate overlays and keep a single binding per hardware key so a volume press changes the level only once. See [displays and OSD](../modules/display.md).
 
 A nested compositor may share the session bus, user services and launcher history with your main desktop. For fully independent notification or tray ownership, use a separate account and login.

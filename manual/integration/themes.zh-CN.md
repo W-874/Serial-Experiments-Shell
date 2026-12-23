@@ -36,13 +36,11 @@ radius = 0
 小屏幕上可以隐藏百分比，保留按钮。下面的例子在外接屏上恢复百分比。把 `DP-1` 换成 `ses stats` 列出的名称。
 
 ```toml
-[bar]
-height = 30
-iconOnly = ["audio", "network", "brightness", "battery"]
-
-[outputs."DP-1"]
-height = 26
-iconOnly = []
+layout.height = 30
+layout.iconOnly = ["audio", "network", "brightness", "battery"]
+outputs.DP-1.layout.height = 26
+outputs.DP-1.layout.iconOnly = []
+layout.right = ["audio", "network", "brightness", "battery"]
 ```
 
 下表使用逻辑像素。缩放为 1.25 倍时，高 32 的顶栏占 40 个物理像素。另见[高分屏示例](../../examples/configs/hidpi.toml)和[缩放所需的协议](compositors.zh-CN.md#wayland-协议要求)。

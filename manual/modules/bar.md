@@ -8,34 +8,19 @@ The bar sits at the top of each display. It normally reserves 26 logical pixels 
 
 ## Arrange the bar
 
-Edit `[bar]` in [config.toml](../configuration/README.md). Each list replaces that part of the layout. Leave out a list to keep its default, or set it to `[]` to clear it. A module can appear only once across the three regions.
-
-| Region | Default order | What fits here |
-| --- | --- | --- |
-| `left` | `launcher`, `workspaces`, `window-title` | Any of these in any order |
-| `center` | `clock` | The clock or an empty list |
-| `right` | `bluetooth`, `network`, `audio`, `brightness`, `battery`, `control-center`, `power` | The control center and its [buttons](panels.md#control-center) |
-
-On a laptop, you might want to see the battery percentage but only icons for sound and network. This gives the microphone and lock fixed places in the control center and puts brightness and Bluetooth first in its list.
+Move any bar item between `left`, `center` and `right`. Use each item once. Several items can share the center. Click targets and panels follow them. On narrow screens the title and media label shrink first. Extra tray items go into the tray menu. Use `iconOnly` to hide percentages and `layout.enable = false` to free the space above your windows.
 
 ```toml
-[bar]
+[modules.clock]
+format = "%H:%M"
+
+[layout]
 height = 30
-left = ["launcher", "workspaces", "window-title"]
-center = ["clock"]
-right = ["network", "audio", "battery", "control-center"]
-iconOnly = ["network", "audio"]
-
-[controlCenter]
-pinned = ["microphone", "lock"]
-order = ["brightness", "bluetooth"]
+left = ["clock", "audio"]
+center = ["workspaces"]
+right = ["tray", "network", "power"]
+iconOnly = ["network"]
 ```
-
-`height` accepts 20–64 logical pixels. `iconOnly` accepts `network`, `audio`, `brightness` and `battery`, each at most once. Hover for about half a second to see a description or reading.
-
-The clock stays centered when space gets tight. The title takes the space left after the launcher and whole workspace buttons. On the right, the tray can fold up and percentage labels disappear from left to right before SES drops whole buttons. A control that no longer fits can still be in the control center or opened from a [keyboard shortcut](../integration/compositors.md).
-
-`enable = false` under `[bar]` removes the bar and frees the reserved space. It keeps standalone panels and other enabled features.
 
 ## Mouse controls
 
@@ -45,20 +30,11 @@ The clock stays centered when space gets tight. The title takes the space left a
 
 ## Clock
 
-The clock uses local time in 24-hour `HH:MM` format. Click it or run `ses toggle hub` for the [calendar, player and notifications](panels.md). The time and date refresh on minute boundaries while visible.
-
-To show only the clock and open just the calendar when clicked, use this layout. Turning off `calendar` here as well leaves the time with no panel to open.
+The clock uses local time. Set `modules.clock.format = "%H:%M:%S"` for seconds. The two lines below give you a clock that opens a local calendar on click. Set `modules.calendar.enable = false` to turn the calendar off. Media and notifications each need their own declaration.
 
 ```toml
-[bar]
-left = []
+[layout]
 center = ["clock"]
-right = []
-
-[modules]
-calendar = true
-media = false
-notifications = false
 ```
 
 ## Workspaces
@@ -74,11 +50,8 @@ The title follows the active window reported for each output. SES can use the ap
 When presenting, you can hide both the title and workspace names on the projector. Replace `HDMI-A-1` with its name from `ses stats`. To hide titles everywhere, set `window-title = false` under `[modules]`.
 
 ```toml
-[bar]
-left = ["workspaces", "window-title"]
-
-[outputs."HDMI-A-1"]
-left = ["launcher"]
+layout.left = ["workspaces", "window-title"]
+outputs.HDMI-A-1.layout.left = ["launcher"]
 ```
 
 If either part is missing on a wide screen, see [compositor support](../integration/compositors.md). A compositor may provide only one of the two. The [troubleshooting guide](../getting-started/troubleshooting.md) explains how to tell.

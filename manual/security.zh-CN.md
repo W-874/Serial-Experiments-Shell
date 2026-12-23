@@ -9,22 +9,18 @@
 `ses daemon --read-only` 可以查看实时读数。在进程退出前，它禁止操作设备、切换工作区、启动应用、记录剪贴板、接管通知和托盘。屏幕上仍可能出现私人信息。下面的[配置](configuration/README.zh-CN.md)隐藏顶栏，保留 `ses open audio` 等面板。
 
 ```toml
-[bar]
-enable = false
-
-[modules]
-window-title = false
-launcher = false
-clipboard = false
-notifications = false
-tray = false
-wallpaper = false
-osd = false
-lock = false
-power = false
-
-[services]
-readOnly = true
+layout.enable = false
+modules.window-title.enable = false
+modules.launcher.enable = false
+modules.clipboard.enable = false
+modules.notifications.enable = false
+modules.tray.enable = false
+modules.wallpaper.enable = false
+modules.osd.enable = false
+modules.lock.enable = false
+modules.power.enable = false
+services.readOnly = true
+modules.audio.enable = true
 ```
 
 ## 屏幕上可能出现的信息
@@ -41,11 +37,11 @@ readOnly = true
 
 ## 复制密码之前
 
-启用了[剪贴板历史](modules/clipboard.zh-CN.md)时，运行 `ses open clipboard`。如果正在记录，按 F2 进入隐私模式，停止传输并清空历史。再次按 F2 会从空列表恢复。F3 只清空历史，之后还会继续记录。关掉面板也不会停止记录。模块保持开启时，手动暂停可以跨重载保留。想启动时就暂停，设 `clipboard.privacy = true`。彻底关闭使用 `modules.clipboard = false`。
+按 F2 暂停采集并隐藏已有记录，再按 F2 恢复。重新连接时会跳过当时剪贴板里的内容。F3 或垃圾桶按钮会先询问，再按 Enter 或点确认才会清空全部记录。Esc 取消。
 
 有 data-control 权限时，SES 监听第一个输入席位的常规剪贴板，跳过连接时的内容和主选择区。之后复制的 UTF-8 文字、PNG 和 JPEG 可以保存在内存中。默认最多 50 条、16 MiB，先淘汰最旧的记录，没有按时间过期的限制。[敏感内容标记](../src/clipboard/history.rs)可以阻止读取。`filterSensitive` 收到文字后才检查，可能漏掉秘密，尤其是图片里的信息。
 
-选中记录后，SES 会向其他应用[提供原始数据](../src/clipboard/wayland.rs)。修改剪贴板设置、断开连接、停用模块或退出会清空历史。清空时 SES 也会释放自己持有的选择内容。部分[缓冲区](../src/clipboard/transfer.rs)释放时会擦除，其他程序、交换空间、画面缓冲区和崩溃转储仍可能留有副本。
+选中记录后，SES 会向其他应用[提供原始数据](../src/clipboard/wayland.rs)。历史只存在内存里，断线重连和普通重载都会保留。缩小容量时先删最旧的条目。更改敏感内容过滤策略、关闭模块或退出进程会清空历史。清空时 SES 也会释放自己持有的选择内容。部分[缓冲区](../src/clipboard/transfer.rs)释放时会擦除，其他程序、交换空间、画面缓冲区和崩溃转储仍可能留有副本。
 
 ## 通知和托盘菜单
 

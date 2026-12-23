@@ -23,7 +23,7 @@
 
 ## 锁屏
 
-[控制中心](panels.zh-CN.md)的挂锁、会话菜单中的锁定和 `ses open lock` 都会先询问是否锁屏。如果想直接在顶栏右侧放一把锁，在 `[bar]` 下写 `right = ["lock"]`。
+[控制中心](panels.zh-CN.md)的挂锁、会话菜单中的锁定和 `ses open lock` 都会先询问是否锁屏。如果想直接在顶栏右侧放一把锁，在 `[layout]` 下写 `right = ["lock"]`。
 
 **保留可用的锁屏程序和直接启动它的快捷键。** SES 通过 logind 请求锁屏，实际遮住屏幕和验证身份由独立的锁屏程序负责。只打开确认面板时，桌面仍可操作。
 
@@ -34,27 +34,18 @@
 如果快捷键已经直接调用锁屏程序，可以只给会话菜单绑定 `ses toggle power`，去掉菜单中的锁屏项。下面的配置还会隐藏顶栏。
 
 ```toml
-[bar]
-enable = false
-
-[modules]
-power = true
-lock = false
+layout.enable = false
+modules.power.enable = true
+modules.lock.enable = false
 ```
 
 如果只想在控制中心保留锁屏按钮，可以关闭会话菜单，固定挂锁。`ses open lock` 仍然可用。关掉 `power` 也会停用 `session` 订阅主题。锁屏没有独立的订阅主题，也没有跳过确认的按键命令。
 
 ```toml
-[bar]
-right = ["control-center"]
-
-[modules]
-power = false
-lock = true
-
-[controlCenter]
-autoCollect = false
-pinned = ["lock"]
+layout.right = ["control-center"]
+modules.power.enable = false
+modules.lock.enable = true
+layout.control-center = ["lock"]
 ```
 
 ## 有些操作不可用

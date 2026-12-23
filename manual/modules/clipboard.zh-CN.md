@@ -5,43 +5,37 @@
 剪贴板历史默认关闭。开启后，SES 会把最近复制的文字和图片保存在内存里。关掉面板或隐藏顶栏后仍会记录。如果已经有常用的剪贴板管理器，可以保持这个模块关闭。
 
 ```toml
-[modules]
-clipboard = true
+modules.clipboard.enable = true
 ```
 
 启用后再复制一段文字。SES 会跳过连接时剪贴板里已有的内容。运行 `ses open clipboard`，选中一条记录，再到目标应用里粘贴。SES 会把原内容放回剪贴板并关闭面板，粘贴这一步由你自己完成。
 
 ![搜索框、暂停和清空按钮下方选中了一条笔记](../../assets/screenshots/clipboard.png)
 
-可以把 `"clipboard"` 加到 `bar.right`，也可以从控制中心打开，或在合成器里绑定 `ses toggle clipboard`。所有屏幕共用一份历史。
+可以把 `"clipboard"` 加到 `layout.right`，也可以从控制中心打开，或在合成器里绑定 `ses toggle clipboard`。所有屏幕共用一份历史。
 
 ## 查找或删除记录
 
 - 输入文字片段进行搜索。搜索忽略大小写，最多用 256 个字符匹配每条记录的前 4096 个字符。查找图片时可以输入 `image`、`PNG` 或 `JPEG`。
 - 用滚轮、上下键、Tab 或 Shift+Tab 移动。搜索框为空时，Home 和 End 跳到列表首尾，Page Up 和 Page Down 每次移动七项。
 - 点击条目或按 Enter 恢复它。用输入法搜索时，先选定候选字。
-- 点击 × 或按 Shift+Delete 删除选中项。搜索框为空时也可按 Delete。垃圾桶按钮和 F3 会清空**全部历史**，即使当前只显示搜索结果。清空后仍会继续记录。
+- 点击 × 或按 Shift+Delete 删除一条。新记录插到顶部时，原来选中的目标保持不变。
 - 按 Esc 或运行 `ses close` 只关闭面板，不会暂停记录。
 
 ## 复制敏感信息前暂停
 
-点击锁形按钮或按 F2 进入隐私模式。SES 会停止监听、取消传输并清空历史。再按 F2 恢复记录，列表从空白开始。每次恢复时，SES 都会跳过剪贴板中已有的内容。只要模块一直开着，手动暂停会在配置热重载后保留。
+按 F2 暂停采集并隐藏已有记录，再按 F2 恢复。重新连接时会跳过当时剪贴板里的内容。F3 或垃圾桶按钮会先询问，再按 Enter 或点确认才会清空全部记录。Esc 取消。
 
-`clipboard.privacy` 默认为 `false`。如果希望每次启动都先暂停，最多保留 20 条记录、占用 4 MiB，可以这样写。
+`modules.clipboard.privacy` 默认为 `false`。如果希望每次启动都先暂停，最多保留 20 条记录、占用 4 MiB，可以这样写。
 
 ```toml
-[bar]
-right = ["clipboard", "audio", "control-center"]
-
-[modules]
-clipboard = true
-
-[clipboard]
-privacy = true
-historyLimit = 20
-maxBytes = 4194304
-filterSensitive = true
-shortNumberFilter = "otp"
+layout.right = ["clipboard", "audio", "control-center"]
+modules.clipboard.enable = true
+modules.clipboard.privacy = true
+modules.clipboard.historyLimit = 20
+modules.clipboard.maxBytes = 4194304
+modules.clipboard.filterSensitive = true
+modules.clipboard.shortNumberFilter = "otp"
 ```
 
 清空历史会释放由 SES 提供的剪贴板内容，其他应用正在提供的内容和其他管理器的历史不会被抹掉。恢复的内容也可能被其他管理器再次记录。共享屏幕时，面板上的预览可能被他人看到。使用 text-input-v3 时，SES 不会把剪贴板搜索框的上下文交给输入法，但输入法仍能看到正在输入的文字。
@@ -66,7 +60,7 @@ shortNumberFilter = "otp"
 
 一次复制只保留一种格式，依次优先选择 PNG、JPEG 和 UTF-8 文本。文本上限 1 MiB，图片上限 8 MiB、每边 4096 像素、总计 8,388,608 像素。历史容量设得更小时，符合格式限制的内容也可能放不下。新的复制会取消尚未完成的读取。同时最多接收一项、发出八项，每次传输限时五秒。
 
-剪贴板历史不写入文件。更改剪贴板设置、连接断开、关闭模块或退出 SES 都会丢弃历史。
+历史只存在内存里，断线重连和普通重载都会保留。缩小容量时先删最旧的条目。更改敏感内容过滤策略、关闭模块或退出进程会清空历史。
 
 ## 列表一直是空的
 

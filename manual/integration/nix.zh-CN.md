@@ -2,23 +2,27 @@
 
 [English](nix.md) · [手册首页](../README.zh-CN.md) · [安装](../getting-started/README.zh-CN.md) · [配置字段](../configuration/fields.zh-CN.md) · [自动启动](../getting-started/autostart.zh-CN.md)
 
-在 niri、Sway 等支持 layer-shell 的 Wayland 会话中直接运行下面的命令，就能试用 SES。点击时钟打开日历。想退出时，在另一个终端运行 `nix run github:W-874/Serial-Experiments-Shell/v0.1.0 -- quit`。
+以下是开发分支的配置。仍在使用稳定版 0.1.0 时，请继续按对应版本的说明操作。
+
+在 niri、Sway 等支持 layer-shell 的 Wayland 会话中直接运行下面的命令，就能试用 SES。点击时钟打开日历。想退出时，在另一个终端运行 `nix run github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuration -- quit`。
 
 ```sh
-nix run github:W-874/Serial-Experiments-Shell/v0.1.0 -- daemon
+nix run github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuration -- daemon
 ```
 
 需要启用 `nix-command` 和 `flakes`。本地没有缓存时，Nix 会联网下载。软件包支持 `x86_64-linux` 和 `aarch64-linux`。本页命令适用于 sh、Bash、zsh 和 fish。
 
 ## 加入现有 flake
 
-在 `flake.nix` 中添加 `inputs.ses.url = "github:W-874/Serial-Experiments-Shell/v0.1.0";`，并在 `outputs` 的参数列表里加上 `ses`。保留原来的主机、硬件、用户和状态版本设置。
+在 `flake.nix` 中添加 `inputs.ses.url = "github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuration";`，并在 `outputs` 的参数列表里加上 `ses`。保留原来的主机、硬件、用户和状态版本设置。
 
 接下来按平时修改桌面的习惯选一种方式。
 
 - **直接编辑 TOML**。在能访问 `ses` 和 `system` 的地方，将 `ses.packages.${system}.default` 加到 `home.packages` 或 `environment.systemPackages`。也可以在 `nixosSystem` 的 `modules` 中导入 `ses.nixosModules.default`，只设置 `programs.ses.enable = true;`。安装后运行 `ses daemon`，随时都可以编辑 [config.toml](../configuration/README.zh-CN.md)。经常换壁纸或调颜色，用这种方式比较方便。
 - **用 Home Manager 管理一个用户**。[独立使用 Home Manager](https://nix-community.github.io/home-manager/nix-flakes/standalone.html) 时，将 `ses.homeManagerModules.default` 加入 `home-manager.lib.homeManagerConfiguration` 的 `modules` 列表。[随 NixOS 一起管理](https://nix-community.github.io/home-manager/nix-flakes/nixos.html) 时，系统里导入一次 `home-manager.nixosModules.home-manager`，在 `home-manager.users.<用户名>.imports` 下导入 SES 的 Home Manager 模块。如果单独的 `home.nix` 需要用到 `ses`，可以通过 `extraSpecialArgs = { inherit ses; };` 传入，嵌入 NixOS 时这个选项写在 `home-manager` 下。
 - **给所有用户提供默认配置**。将 `ses.nixosModules.default` 加入 `nixpkgs.lib.nixosSystem` 的模块列表，在系统模块里配置 `programs.ses`。每个用户仍然可以单独配置。
+
+只写 `programs.ses.enable = true;` 会安装 SES，已有配置保持原样。想用用户服务自动启动，再在 `programs.ses` 下写 `systemd.enable = true;`。用 Nix 管理就写 `settings`，已有整份 TOML 可以用 `configFile = ./config.toml;`，两项同时指定会报错。显式写 `settings = {};` 会创建空配置，顶栏也会关闭。
 
 ### 只显示时间和音量
 
@@ -29,10 +33,10 @@ nix run github:W-874/Serial-Experiments-Shell/v0.1.0 -- daemon
   programs.ses = {
     enable = true;
     settings = {
-      bar.left = [ ];
-      bar.center = [ "clock" ];
-      bar.right = [ "audio" ];
-      outputs."DP-1".height = 30;
+      layout.left = [ ];
+      layout.center = [ "clock" ];
+      layout.right = [ "audio" ];
+      outputs."DP-1".layout.height = 30;
       services.readOnly = true;
     };
   };
@@ -42,12 +46,12 @@ nix run github:W-874/Serial-Experiments-Shell/v0.1.0 -- daemon
 Nix 会合并设置，生成一份 TOML。SES 读取它的方式和读取手写配置一样。用 Nix 可以让多台电脑共用配置、同时安装字体，也能一起回滚。平时只需要维护 Nix 文件。下面是对应的 TOML，方便对照。
 
 ```toml
-[bar]
+[layout]
 left = []
 center = ["clock"]
 right = ["audio"]
 
-[outputs."DP-1"]
+[outputs."DP-1".layout]
 height = 30
 
 [services]
@@ -56,7 +60,7 @@ readOnly = true
 
 ### 让配置生效
 
-即使 `settings` 为空，启用 SES 的 Home Manager 模块也会接管 `~/.config/ses/config.toml`。如果已有手写配置，切换前先备份，再移走原文件。设置了 `XDG_CONFIG_HOME` 时，以该目录为准。
+只有显式提供了 `settings` 或 `configFile`，Home Manager 才会管理 `~/.config/ses/config.toml`。已有手写文件时，先备份再切换，或只安装 SES 并继续使用原文件。
 
 在自己的 flake 目录里运行与安装方式对应的一组命令。把 `alice` 或 `laptop` 换成自己的配置名称。独立使用 Home Manager 时运行这组命令。
 
@@ -76,36 +80,25 @@ sudo nixos-rebuild switch --flake '.#laptop'
 
 ## 图片文件
 
-如果想让一张公开图片随系统一起部署，可以把 `wallpaper.png` 放在下面这段 Nix 代码所在的文件旁，也可以改成 flake 内其他位置的路径。用 Git 管理 flake 时，记得把图片加入 Git 索引。这样引用的图片会复制到 Nix store，其他本机用户也可能读到。
+日常换图只需在 Nix 里开启一次 `programs.ses.settings.modules.wallpaper.enable = true;`，以后执行 `ses wallpaper set ~/Pictures/lake.jpg`。想用 Nix 固定图片时才需要指定文件。
 
 ```nix
 programs.ses.settings = {
-  modules.wallpaper = true;
-  wallpaper = {
-    mode = "fill";
-    image = "${./wallpaper.png}";
-  };
+  modules.wallpaper.image = ./wallpaper.png;
 };
 ```
 
-`"${./wallpaper.png}"` 会让 Nix 把图片一起带过去。写成 `"wallpaper.png"` 只会得到原样的字符串。SES 会从生成的 TOML 所在目录查找图片，构建时这个目录在 Nix store 里。这就是为什么图片明明在 `home.nix` 旁边，仍然可能报找不到文件。构建沙箱通常也读不到主目录里的绝对路径。
-
-私人图片或经常更换的壁纸，适合用上面的“直接编辑 TOML”方式安装。在[自己的 TOML](../modules/display.zh-CN.md#壁纸) 中写入图片路径，以后替换同一位置的图片，运行 `ses reload` 即可。无论使用哪种方式，`modules.wallpaper` 负责开启壁纸功能。各屏幕继承的 `wallpaper.enable` 默认已经是 `true`。`mode` 默认是 `"solid"`，会忽略图片。
+Nix 路径 `./wallpaper.png` 和插值 `"${./wallpaper.png}"` 都会建立 Store 依赖。Git flake 需要把图片加入版本控制。写 `image = "/mnt/pictures/lake.jpg";` 则保留普通路径字符串，构建沙箱看不到文件也能构建，登录后由 SES 读取。普通相对字符串从安装后的配置链接所在目录算起，例如 `~/.config/ses/`，无法推断原始 Nix 文件的位置。构建只执行 `ses check-config --schema-only`，登录后执行 `ses check-config` 可查看资源警告。
 
 ## 显示系统托盘
 
-如果沿用了前面的时钟和音量示例，先去掉 `services.readOnly = true;`。启动时加过 `--read-only` 的话，去掉这个参数再重启 SES。已有 `modules.tray = false;` 时，直接把它改为 `true`。
-
-在现有设置里加入 `modules.tray = true;`，再把 `"tray"` 放进顶栏的某个区域。前者启动托盘服务，后者决定位置。想保留其他按钮，就把 `"tray"` 加进原来的列表。
+把 `tray` 放进 `layout.right` 即可。需要时 SES 会申请托盘注册服务名。没有程序注册图标时托盘不占空间。请退出只读模式再使用托盘。
 
 ```nix
 programs.ses.settings = {
-  modules.tray = true;
-  bar.right = [ "tray" "network" "audio" "control-center" ];
+  layout.right = [ "tray" "audio" ];
 };
 ```
-
-如果某块屏幕在 `outputs` 中单独设置了右侧列表，也要把 `"tray"` 加到那份列表里。如果还没有应用注册图标，[托盘](../modules/tray.zh-CN.md)也可能是空的。
 
 ## 自动启动
 
@@ -120,9 +113,9 @@ systemctl --user start ses.service
 
 ### 实际读取的是哪个文件
 
-启用 Home Manager 模块后，它会管理 `$XDG_CONFIG_HOME/ses/config.toml`，通常是 `~/.config/ses/config.toml`。NixOS 模块只有在 `settings` 非空或启用用户服务时才生成 `/etc/xdg/ses/config.toml`。
+Home Manager 把托管文件放在 `$XDG_CONFIG_HOME/ses/config.toml`，NixOS 则放在 `/etc/xdg/ses/config.toml`。只开自动启动不会生成配置。
 
-手动启动时按[配置文件查找顺序](../configuration/README.zh-CN.md#配置文件位置)选择。NixOS 用户服务指定系统配置文件，发现用户已有 `%E/ses/config.toml` 就会跳过启动。Home Manager 的同名用户服务优先。SES 一次只读一个文件。修改没生效时，可以对照 `ses check-config` 打印的路径和 `systemctl --user cat ses.service` 中的 `ExecStart`。启动错误可以用 `journalctl --user -u ses.service -b -n 50` 查看。
+启用托管配置后，服务会显式指定已安装的文件。没有托管配置时使用[常规查找顺序](../configuration/README.zh-CN.md#配置文件位置)。NixOS 的系统级用户服务会跳过已有个人配置的用户。用 `systemctl --user cat ses.service` 查看启动参数。
 
 ## 模块选项
 
@@ -131,7 +124,8 @@ systemctl --user start ses.service
 | 选项 | 默认值 | 用途 |
 | --- | --- | --- |
 | `enable` | `false` | 安装 SES 并启用模块 |
-| `settings` | `{ }` | 填写[配置字段](../configuration/fields.zh-CN.md)，省略的字段使用 SES 默认值 |
+| `settings` | `null` | 原生 Nix 属性集 |
+| `configFile` | `null` | 导入一份 TOML 文件 |
 | `package` | flake 中对应 `pkgs.stdenv.hostPlatform.system` 的软件包 | 提供登录后运行和构建时检查用的 `bin/ses` |
 | `extraPackages` | `[ ]` | 一并安装 `pkgs.foot` 等程序 |
 | `fontPackages` | `[ ]` | 安装字体和 Fontconfig 工具。Home Manager 默认也会启用字体发现。在 `settings.theme` 中指定字体族 |

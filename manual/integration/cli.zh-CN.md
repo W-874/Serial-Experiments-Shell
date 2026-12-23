@@ -19,7 +19,23 @@
 
 同一个 Wayland 显示只能运行一个实例。`--config` 和 `--read-only` 可以一起用。只读限制持续到退出，期间仍能搜索应用、查看面板，显示顶栏、壁纸和屏幕提示。启动程序、切换工作区、操作设备，以及剪贴板、通知和托盘服务都会停用。详见[和其他桌面 Shell 共用](../getting-started/migration.zh-CN.md)。
 
-`check-config` 检查通过时会输出 `OK` 和路径。默认文件不存在时使用内置设置，显式指定的文件必须存在。这条命令无法判断当前会话是否具备所需的字体、协议或设备。SES 会监听选定路径，配置写错时保留上一次可用的设置。手动重载需要文件已经存在。换路径或启动参数需要重启。退出后原有的[自动启动](../getting-started/autostart.zh-CN.md)设置仍然有效。
+显式指定的 `--config` 必须存在。自动查找会跟踪用户文件和系统回退文件。改错配置时保留上次有效设置。缺少图片会给出警告。
+
+## 配置与图片
+
+```sh
+ses config init
+ses config defaults
+ses config show --output DP-1 --module clock
+ses config migrate --config ./old.toml
+ses check-config --schema-only --config ./config.toml
+ses wallpaper set ~/Pictures/lake.jpg
+ses wallpaper get
+ses wallpaper reset --output DP-1
+ses wallpaper reload
+```
+
+`init` 新建用户文件，`defaults` 输出标准配置。`show` 解析磁盘上的声明，重载失败时它可能和正在运行的会话不同。`migrate` 输出转换结果，原文件不变。`--schema-only` 跳过外部图片和会话服务。详见[壁纸优先级与存放位置](../modules/display.zh-CN.md)。
 
 ## 打开面板
 
@@ -44,7 +60,7 @@ ses close
 | `power` 或 `session`、`lock` | [会话操作](../modules/session.zh-CN.md)或锁屏确认 |
 | `notifications`、`clipboard`、`tray` | 通知历史、剪贴板历史或应用菜单 |
 
-`notifications`、`clipboard`、`tray` 和 `power-profiles` 要先在 `[modules]` 下分别开启。时钟面板至少需要一项可用的内容，锁屏需要外部锁屏程序。遇到 `invalid-panel` 时看面板名有没有拼错，`disabled` 看配置，`unavailable` 看设备或服务。`no-output` 和 `output-unavailable` 与屏幕连接或名称有关。
+可用 `ses config show --module tray` 检查启用原因。遇到 `output-unavailable` 时用 `ses stats` 核对显示器名称。只读会话不会接管通知、剪贴板或托盘。
 
 ## 绑定硬件按键
 
@@ -52,7 +68,7 @@ ses close
 
 | `ses key` 后面的按键名 | 效果 |
 | --- | --- |
-| `volume-up`、`volume-down` | 每次调节五个百分点，最低 0，上限取 100% 和 `services.volumeLimit` 中较低的值 |
+| `volume-up`、`volume-down` | 每次调节五个百分点，最低 0，上限取 100% 和 `modules.audio.volumeLimit` 中较低的值 |
 | `mute`、`mic-mute` | 切换默认输出或麦克风的静音状态 |
 | `brightness-up`、`brightness-down` | 在 5–100% 范围内调节可写背光，每次五个百分点 |
 | `play-pause`、`previous`、`next` | 请求当前播放器执行支持的操作 |

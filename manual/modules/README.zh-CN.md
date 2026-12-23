@@ -4,7 +4,7 @@
 
 可以从[默认顶栏](../gallery.zh-CN.md)开始，或只用[时钟和日历](../../examples/configs/clock.toml)。已有顶栏时，可以只用[独立面板](../../examples/standalone.toml)。
 
-在 [config.toml](../configuration/README.zh-CN.md) 的 `[modules]` 下按**模块名**开关功能。例如，`audio = false` 会停用所有播放音量控件。如果还想用快捷键打开音量面板，只从 `bar.right` 删掉 `"audio"`，保留模块。
+模块 ID 可以写进 `layout` 和 `modules`。`modules.audio.enable = false` 会关闭音频功能。想保留快捷键，就启用音频并写 `layout.hidden = ["audio"]`。下表默认值对应没有配置文件的情况。
 
 **面板**列的名称用于 `ses open` 和 `ses toggle`，**订阅主题**列的名称用于 `ses get` 和 `ses subscribe`。横线表示没有对应的独立命令。
 

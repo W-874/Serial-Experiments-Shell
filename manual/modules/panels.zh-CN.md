@@ -25,12 +25,10 @@
 想让 SES 接收通知、保留历史，又不希望弹窗打断工作，可以把下面的设置合并到现有配置。关掉信息中心后，SES 仍会记录通知。想继续用原来的通知程序，就保持通知模块关闭。
 
 ```toml
-[modules]
-notifications = true
-
-[notifications]
-popups = false
-historyLimit = 12
+modules.notifications.enable = true
+modules.notifications.popups = false
+modules.notifications.historyLimit = 12
+layout.center = ["clock"]
 ```
 
 ## 日历
@@ -42,46 +40,20 @@ historyLimit = 12
 只想用快捷键打开月历，不需要时钟按钮和信息中心，可以这样设置。
 
 ```toml
-[modules]
-clock = false
-calendar = true
+modules.clock.enable = false
+modules.calendar.enable = true
 ```
 
 ## 控制中心
 
-点击控制中心按钮，或运行 `ses toggle control-center`。默认情况下，每块屏幕的控制中心都会收纳该屏顶栏未显示的控件。想把右侧精简到只剩一个入口，在 `[bar]` 下写 `right = ["control-center"]`。
-
-![控制中心固定了麦克风、剪贴板和锁屏按钮](../../assets/screenshots/controls.png)
-
-下面的布局把网络和音量留在顶栏，亮度和电池排在收纳列表最前面，麦克风和锁屏固定在列表下方。
+点控制中心或运行 `ses toggle control-center`。按想要的顺序列出按钮，写 `[]` 就能清空列表。显式关闭的模块不会重新出现。没有可用按钮时入口会隐藏。
 
 ```toml
-[bar]
-right = ["network", "audio", "control-center"]
-
-[controlCenter]
-pinned = ["microphone", "lock"]
-order = ["brightness", "battery"]
-exclude = ["display", "keyboard"]
+[layout]
+right = ["audio", "network", "control-center"]
+control-center = ["microphone", "brightness", "clipboard", "power-profiles"]
 ```
-
-- `pinned` 固定按钮。即使顶栏上已有同名按钮，这里也会保留。系统托盘例外，已经显示时不会重复出现。
-- `autoCollect` 默认开启，把已启用但顶栏没有显示的控件收纳到固定按钮上方。改为 `false` 后只保留固定按钮。
-- `order` 指定哪些项目排在收纳列表前面，其余按下方的顺序排列。
-- `exclude` 只从控制中心隐藏指定项目。同一项不能同时写进 `exclude` 和 `pinned`。
-
-常用项目按收纳顺序依次为 `bluetooth`、`network`、`audio`、`brightness`、`battery`、`power`、`microphone`、`display`、`keyboard`、`lock`、`tray` 和 `clipboard`。已关闭的模块会跳过，面板内同一个控件只出现一次。收纳列表和固定按钮都为空时，顶栏上的控制中心按钮会隐藏，用命令仍然可以打开空面板。
-
-点击一行查看详情，用返回箭头或 Esc 回到控制中心。音量和亮度可以点击左侧图标查看详情，也可以直接拖动滑块。滚动滚轮或在选中滑块后按左右方向键，每次调节两个百分点。麦克风按钮切换静音，锁屏操作需要[确认](session.zh-CN.md)。
 
 ## 显示器和键盘提示
 
-默认可见的固定按钮包括麦克风、显示器、键盘和锁屏。点击显示器或键盘，会提示到合成器中调整显示器排列或键盘布局。这两个按钮不会打开设置程序，也不会修改设备。
-
-如果不需要这两条提示，可以关掉对应模块。各屏幕的顶栏和壁纸设置见[多显示器](display.zh-CN.md)，搜索框中的输入法设置见[应用启动器](launcher.zh-CN.md)。
-
-```toml
-[modules]
-display = false
-keyboard = false
-```
+显示器排列、工作区策略和键盘布局都在合成器里设置，相关快捷键也由合成器处理。

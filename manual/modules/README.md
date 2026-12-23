@@ -4,7 +4,7 @@
 
 Start with the [default bar](../gallery.md), a [clock and calendar](../../examples/configs/clock.toml) or [panels alongside another bar](../../examples/standalone.toml).
 
-Use the **module ID** under `[modules]` in [config.toml](../configuration/README.md). For example, `audio = false` turns off playback controls everywhere. To keep the panel on a shortcut, leave audio enabled and remove it from `bar.right`.
+Module IDs work in `layout` and `modules`. Set `modules.audio.enable = false` to disable audio or enable it and use `layout.hidden = ["audio"]` to keep the panel on a shortcut. The following defaults apply when no file is present.
 
 The **panel** column gives the names for `ses open` and `ses toggle`. **Topic** lists the names you can use with `ses get` and `ses subscribe`. A dash means there's no separate command of that kind.
 

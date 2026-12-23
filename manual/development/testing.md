@@ -116,3 +116,9 @@ The subscriber sees the new value, another client's `ses key mute` and finally t
 ## Isolated input and notification checks
 
 Run `python3 scripts/desktop/test_fcitx.py --shuangpin --nested` in the test environment for Rime Flypy. The focus test targets only the isolated outer Sway seat. Notification tests check the private bus destination, action key, close reason and signal order.
+
+## Declarative configuration
+
+`src/config/declarative.rs` keeps TOML presence through per-output merges. `Config::screen` resolves local presentation, while demand for shared services is combined across connected outputs. `src/wayland/reload.rs` prepares one candidate off the display thread and discards superseded reads. Wallpaper watches coalesce changes before decoding.
+
+Use `cargo test --test declarative` for inference and migration. In the test shell, `python3 scripts/desktop/test_declarative.py --binary target/debug/ses` exercises private Sway and nested niri. `python3 scripts/declarative-examples.py --write` updates paired examples. `python3 scripts/check-nix-examples.py --binary target/debug/ses` evaluates the actual Home Manager consumers without activating them.
