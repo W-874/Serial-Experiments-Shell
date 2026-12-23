@@ -8,9 +8,11 @@ Click the leftmost button on the default bar, type part of an application's name
 
 The search matches localized and original names, desktop IDs, generic names, keywords and descriptions. It ignores case and folds full-width ASCII. Initials can work too, so `vs` can find *Video Studio*. Every term must match. Exact names rank first.
 
-- Scroll or use Up and Down to move. Home and End jump to the ends. Page Up and Page Down move seven places at a time.
+- Scroll or use Up and Down to move. With an empty query, Home and End jump to the ends of the list. Page Up and Page Down move seven places at a time.
 - Backspace removes the preceding character, including its combining marks. The field holds 512 UTF-8 bytes. Queries longer than 256 characters or 16 terms return no results.
 - Click the main area of a row or press Enter to start the application. A successful launch closes the panel. Esc closes it without submitting a new request. A previous request can still complete.
+
+Move with Left and Right, hold Ctrl to move by word and Shift to select. Home and End go to the start and end of the line. Double-click a word or drag to select. Ctrl+A/C/X/V select all, copy, cut and paste. These controls also work in clipboard search. Copy and paste work with history disabled.
 
 ## Input methods
 
@@ -22,7 +24,7 @@ For Chinese input, use a Wayland input method such as Fcitx5 with Rime on a comp
 
 ## Desktop Actions
 
-Some applications offer extra actions such as opening a new window. Click the arrow on the right, right-click the app, or select it and press Tab or Right. Choose an action with the wheel or arrow keys and Enter. Click the back heading or press Left, Backspace or Esc to return to the same search.
+Some applications offer extra actions such as opening a new window. Click the arrow on the right, right-click the app, or select it and press Tab. Choose an action with the wheel or arrow keys and Enter. Click the back heading or press Left, Backspace or Esc to return to the same search.
 
 Actions come from the application's `.desktop` file. For example, this entry works with Foot installed. It belongs in a desktop file, separate from SES configuration.
 

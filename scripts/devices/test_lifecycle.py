@@ -62,7 +62,7 @@ def exercise(s):
                 # Private bus deliberately has no owner for these names.
                 observed = info["status"] == "unavailable" and st["services"]["connections"] == 1
             return (observed and st["keyboardFocus"] and output["panel"] and output["slots"] > base[1]
-                    and output["surfaces"] == 3 and st["services"]["subscriptions"] == 1)
+                    and output["surfaces"] == 2 and st["services"]["subscriptions"] == 1)
 
         s.wait(mapped, f"live {adapter} mapping")
         s.ses("close")

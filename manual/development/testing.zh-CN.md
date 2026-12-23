@@ -112,3 +112,7 @@ bash scripts/with-test-fonts.sh bash scripts/check-visual.sh target/release/ses
 {"ok":true,"requestId":11,"result":{"apps":2,"feedback":"idle","mode":"mock","muted":true,"outputs":2,"status":"ready","topic":"audio","volume":69},"v":1}
 {"end":true,"ok":true,"requestId":11,"v":1}
 ```
+
+## 隔离输入与通知
+
+在测试环境中运行 `python3 scripts/desktop/test_fcitx.py --shuangpin --nested` 验证小鹤双拼。焦点测试只向隔离的外层 Sway 发送按键。通知测试核对私有总线上的目标连接、动作键、关闭原因及顺序。

@@ -60,7 +60,7 @@ Use `ses get tray --json` or `ses subscribe tray --json` in sh, Bash, zsh or fis
 
 Check whether the application has a tray option. SES understands the KDE and freedesktop StatusNotifierItem interfaces and `com.canonical.dbusmenu`. XEmbed-only icons need a separate bridge. A running tray with zero items is normal when no application has registered. In read-only mode the host is off.
 
-If you see a letter or a dot, the application has registered but SES could not load its icon. Compare `count` and `icons` in `ses get tray --json`. SES can look up a theme name or use a supplied bitmap up to 256 × 256. An application that sends only a 512 × 512 bitmap will get a text label. For a PNG supplied by path, SES only accepts restricted files owned by you at `$XDG_RUNTIME_DIR/tray-icon/tray-icon-*.png`. An image in the application cache or a custom theme directory will be ignored.
+If you see a generic icon, compare `count` and `icons` in `ses get tray --json`. SES accepts bitmaps up to 1024 × 1024, theme icons, restricted PNG exports and matching desktop entry icons. Cache exports must be inside the app’s own `tray-icon` directory.
 
 Menus belong to applications. A menu can disappear when its application changes the layout or loses the bus name. Reopen it to see the new choices. Commands already sent may have taken effect.
 

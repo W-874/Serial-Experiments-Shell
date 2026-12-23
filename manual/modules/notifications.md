@@ -17,15 +17,11 @@ Only one program can receive desktop notifications on a session bus, even if you
 
 Click the clock or run `ses open notifications` to see recent messages. To open history from a shortcut use `ses toggle notifications`. There is no separate notification button for `bar.right`.
 
-Newest messages come first. The list shows up to four rows, or two below the player in the hub. Low urgency uses the secondary color and critical urgency uses the danger color.
+New messages appear first. Click the body to run the app’s default action, such as opening a download. If the app supplied none, click to expand the message in place. The × removes just that message. The trash button clears the whole history.
 
-- Click a row or the text of a popup for details. Scroll over the list, or select a row with Tab, Shift+Tab or Up and Down and use Page Up or Page Down.
-- Select **打开** for the application's default action, when offered, or choose a named button. Press Enter or Space to activate a focused control and Esc to go back. Popups never take keyboard focus.
-- Delete removes the selected row. You can also click **移除** in the details or close a popup. The trash button (**清空通知**) removes everything, including active notices. Closing the panel keeps the list.
+The app’s buttons appear below the message. Use **更多** to reach extra actions in a crowded popup. Most actions dismiss the message. An app can mark it `resident` to keep it in history. Buttons expire when the sender disconnects.
 
-The sender supplies the name and buttons. An action can do something in that application. A popup shows up to two named actions and details show up to eight. Using an action removes the message unless the sender marked it `resident`, in which case only the popup closes.
-
-Clicking the text of a popup opens the notification panel. After you act on a message, the history may stay open. Press Esc to close it. `timeoutMs` limits the popup only.
+Up to three popups appear at once. Set `maxVisible` between 1 and 6 to change this. Extra messages wait in order. Hover to pause the timer. Popups leave keyboard focus alone. In history, use Tab to focus a control, Enter to activate it, Delete to remove the selected entry and Page Up or Page Down to scroll.
 
 Expired messages normally keep their text but lose their buttons. Expired `transient` messages, withdrawn messages and dismissed messages disappear. `historyLimit` defaults to 50 active and expired entries combined (1–200). SES trims the oldest expired entries first, then active entries if needed. Lowering the limit takes effect immediately. Disabling the service, losing the bus name or quitting clears the in-memory list.
 
@@ -40,6 +36,7 @@ notifications = true
 [notifications]
 historyLimit = 15
 timeoutMs = 3500
+maxVisible = 3
 quiet = true
 popups = true
 ```
@@ -71,6 +68,6 @@ If history is empty, `busctl --user status org.freedesktop.Notifications` shows 
 
 ## Application support
 
-SES implements the freedesktop Notifications 1.3 `body` and `actions` capabilities. It uses plain text and ignores supplied icon paths, image data and URLs. App name, summary and body are limited to 96, 256 and 512 characters respectively.
+SES implements the freedesktop Notifications 1.3 `body` and `actions` capabilities. It uses plain text and accepts theme icons, action icons and bounded inline thumbnails. It ignores external paths and URLs. App name, summary and body are limited to 96, 256 and 512 characters respectively.
 
-Only the original connection can replace or withdraw an active ID. Identical text alone creates another entry. Actions send `ActionInvoked` to the original connection. Replacement or expiry can invalidate an open detail view. During bursts SES batches updates and can return `LimitsExceeded` if its queue fills.
+Only the original connection can replace or withdraw an active ID. Identical text alone creates another entry. Actions send `ActionInvoked` to the original connection. Replacing a message invalidates its previous actions. During bursts SES batches updates and can return `LimitsExceeded` if its queue fills.

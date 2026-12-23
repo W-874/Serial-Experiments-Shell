@@ -18,9 +18,9 @@ Add `"clipboard"` to `bar.right` for a button, use the control center, or bind `
 ## Find or remove an item
 
 - Type part of the text. Search ignores case and compares up to 256 query characters with the first 4096 characters of each item. Try `image`, `PNG` or `JPEG` for pictures.
-- Scroll or press Up, Down, Tab or Shift+Tab. Home and End jump to the ends. Page Up and Page Down move seven places.
+- Scroll or press Up, Down, Tab or Shift+Tab. With an empty query, Home and End jump to the ends of the list. Page Up and Page Down move seven places.
 - Click an item or press Enter to restore it. If you're using an input method, commit the search first.
-- Click × or press Delete to remove the selected entry. The trash button and F3 clear the **entire** history, even during a search. Recording continues.
+- Click × or press Shift+Delete to remove the selected entry. Delete alone also works with an empty search. The trash button and F3 clear the **entire** history, even during a search. Recording continues.
 - Esc or `ses close` dismisses the panel without pausing.
 
 ## Pause before copying a secret

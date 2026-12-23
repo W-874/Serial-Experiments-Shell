@@ -112,3 +112,7 @@ The subscriber sees the new value, another client's `ses key mute` and finally t
 {"ok":true,"requestId":11,"result":{"apps":2,"feedback":"idle","mode":"mock","muted":true,"outputs":2,"status":"ready","topic":"audio","volume":69},"v":1}
 {"end":true,"ok":true,"requestId":11,"v":1}
 ```
+
+## Isolated input and notification checks
+
+Run `python3 scripts/desktop/test_fcitx.py --shuangpin --nested` in the test environment for Rime Flypy. The focus test targets only the isolated outer Sway seat. Notification tests check the private bus destination, action key, close reason and signal order.

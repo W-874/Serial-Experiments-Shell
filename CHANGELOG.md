@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+Notification buttons now sit on the card. Panels leave clicks on other displays alone. Search fields support selection and clipboard editing. The tray accepts high-resolution icons. Volume above the limit steps down gradually.
+
 The [quick start](manual/getting-started/tutorial.md) now begins with a real desktop session. New guides cover autostart, Nix image paths, keyboard shortcuts and scripting. The handbook also includes new desktop screenshots, a glossary and a symptom-based troubleshooting guide.
 
 The default command help focuses on daily use. [Development options](manual/development/testing.md) remain available explicitly. Missing battery, audio, microphone, backlight, window title and playback information no longer produces placeholder readings in the affected views. Real zero readings remain visible.
