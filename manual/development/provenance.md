@@ -24,11 +24,11 @@ that permission to test an asset includes permission to redistribute it.
 [Cargo.lock](../../Cargo.lock) pins the sources. The [dependency inventory](dependencies.md)
 reports the package declarations for every target, including build tools and tests.
 Check it from the repository root with Cargo and Python 3.11 or newer.
-To update the inventory, save the generator’s output to `docs/development/dependencies.md`.
+To update the inventory, save the generator’s output to `manual/development/dependencies.md`.
 
 ```sh
 cargo fetch --locked
-python3 scripts/dependencies.py | diff -u docs/development/dependencies.md -
+python3 scripts/dependencies.py | diff -u manual/development/dependencies.md -
 cargo tree --locked --target x86_64-unknown-linux-gnu -p ses -e normal -f '{p} {l}'
 ```
 

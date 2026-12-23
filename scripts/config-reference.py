@@ -13,7 +13,7 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCS = ROOT / "docs/configuration"
+DOCS = ROOT / "manual/configuration"
 EXAMPLES = ROOT / "examples/configs"
 CONFIG = (ROOT / "src/config.rs").read_text()
 DISPLAY = (ROOT / "src/config/display.rs").read_text()
@@ -165,7 +165,7 @@ def main():
             subprocess.run([args.binary, "check-config", "--config", recipe], check=True)
     if args.binary:
         with tempfile.TemporaryDirectory() as tmp:
-            pages = sorted(ROOT.glob("README*.md")) + sorted((ROOT / "docs").rglob("*.md"))
+            pages = sorted(ROOT.glob("README*.md")) + sorted((ROOT / "manual").rglob("*.md"))
             snippets = [(page, body) for page in pages
                         for body in re.findall(r"```toml\n(.*?)```", page.read_text(), re.S)]
             for i, (page, body) in enumerate(snippets):

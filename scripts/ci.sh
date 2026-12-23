@@ -9,7 +9,7 @@ cargo build --locked --examples --bin ses
 bash scripts/with-test-fonts.sh cargo test --locked --workspace
 python3 scripts/check-docs.py
 python3 scripts/config-reference.py --binary target/debug/ses
-python3 scripts/dependencies.py | diff -u docs/development/dependencies.md -
+python3 scripts/dependencies.py | diff -u manual/development/dependencies.md -
 for file in example.toml examples/*.toml examples/configs/*.toml; do
     target/debug/ses check-config --config "$file"
 done
