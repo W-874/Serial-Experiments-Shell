@@ -94,8 +94,11 @@ pub(crate) fn decode_wallpaper(path: &Path, budget: u64) -> Option<crate::backen
 
 impl Config {
     pub(crate) fn osd_for(&self, name: &str, active: bool) -> Option<(Position, i32)> {
+        if let Some(screen) = self.resolved.screens.get(name) {
+            return screen.osd_for(name, active);
+        }
         let target = self.osd.output.as_str();
-        if !self.enabled(Module::Osd)
+        if !self.local(Module::Osd)
             || !(target == "all" || (target == "active" && active) || target == name)
         {
             return None;
@@ -165,6 +168,9 @@ impl Config {
             if let Some(wall) = self.wallpaper_for(name)
                 && wall.mode != WallpaperMode::Solid
             {
+                if self.resolved.declarative && wall.image.is_none() {
+                    continue;
+                }
                 let path = wall
                     .image
                     .as_deref()

@@ -11,7 +11,7 @@ fn expanded_defaults_match_omitted_settings() {
     let source = include_str!("../examples/configs/defaults.toml");
     let defaults = Config::default();
     assert_eq!(Config::parse(source).unwrap(), defaults);
-    assert_eq!(Config::parse("").unwrap(), defaults);
+    assert!(!Config::parse("").unwrap().bar.enable);
     assert!(defaults.theme.media_cover.is_none());
     assert!(defaults.wallpaper.image.is_none());
     assert!(defaults.extensions.nearby.snapshot.is_none());

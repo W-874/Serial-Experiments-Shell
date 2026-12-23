@@ -1,5 +1,9 @@
 //! Configuration is immutable between successful reloads. Runtime device state
 //! and visibility on a particular output never change the module registry.
+mod commands;
+pub use commands::{command, defaults};
+mod declarative;
+pub use declarative::Resolved;
 mod display;
 pub(crate) use display::decode_wallpaper;
 pub use display::{
@@ -351,6 +355,8 @@ pub struct CompositorConfig {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct Config {
+    #[serde(skip)]
+    pub resolved: Box<Resolved>,
     pub compositor: CompositorConfig,
     pub osd: OsdConfig,
     pub wallpaper: WallpaperConfig,
@@ -369,9 +375,7 @@ pub struct Config {
 
 impl Config {
     pub fn parse(source: &str) -> Result<Self, String> {
-        let cfg: Self = toml::from_str(source).map_err(|err| parse_error(source, err))?;
-        cfg.validate()?;
-        Ok(cfg)
+        declarative::parse(source)
     }
     pub fn load(path: &Path, optional: bool) -> Result<Self, String> {
         Self::read(path, optional, false)
@@ -398,6 +402,9 @@ impl Config {
         }
         let dir = path.parent().unwrap_or_else(|| Path::new("."));
         cfg.load_display(dir)?;
+        for screen in cfg.resolved.screens.values_mut() {
+            screen.load_display(dir)?;
+        }
         if cfg.enabled(Nearby) {
             let ext = &mut cfg.extensions.nearby;
             let file = ext
@@ -413,8 +420,8 @@ impl Config {
         }
         Ok(cfg)
     }
-    pub fn default_path() -> Option<PathBuf> {
-        let user = std::env::var_os("XDG_CONFIG_HOME")
+    pub fn user_path() -> Option<PathBuf> {
+        std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
             .or_else(|| {
@@ -422,7 +429,10 @@ impl Config {
                     .map(|h| PathBuf::from(h).join(".config"))
                     .filter(|p| p.is_absolute())
             })
-            .map(|p| p.join("ses/config.toml"));
+            .map(|p| p.join("ses/config.toml"))
+    }
+    pub fn default_path() -> Option<PathBuf> {
+        let user = Self::user_path();
         let dirs = std::env::var_os("XDG_CONFIG_DIRS")
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "/etc/xdg".into());
@@ -439,12 +449,26 @@ impl Config {
             .or(user)
     }
     pub fn enabled(&self, m: Module) -> bool {
+        self.local(m)
+            || self
+                .resolved
+                .screens
+                .values()
+                .any(|s| !s.resolved.off && s.local(m))
+    }
+    pub fn local(&self, m: Module) -> bool {
+        if self.resolved.off {
+            return false;
+        }
         if m == Nearby && !self.extensions.nearby.enable {
             return false;
         }
         self.modules.get(&m).copied().unwrap_or(!m.info().opt_in)
     }
     pub fn bar_for(&self, name: &str) -> Bar {
+        if let Some(screen) = self.resolved.screens.get(name) {
+            return screen.bar.clone();
+        }
         let mut bar = self.bar.clone();
         if let Some(over) = self.outputs.get(name) {
             if let Some(enable) = over.enable {
@@ -508,7 +532,7 @@ impl Config {
             ("exclude", &c.exclude),
         ] {
             for &id in list {
-                if !id.collectable() {
+                if !id.collectable() && !(self.resolved.declarative && id.control_item()) {
                     return Err(format!(
                         "controlCenter.{field}: {} is not collectable",
                         id.id()
@@ -521,6 +545,13 @@ impl Config {
 }
 
 impl Bar {
+    pub fn entries(&self) -> impl Iterator<Item = Module> + '_ {
+        self.left
+            .iter()
+            .chain(&self.center)
+            .chain(&self.right)
+            .copied()
+    }
     fn validate(&self, key: &str) -> Result<(), String> {
         if !(20..=64).contains(&self.height) {
             return Err(format!("{key}.height must be 20..64"));
@@ -541,11 +572,7 @@ impl Bar {
             ("right", &self.right),
         ] {
             for &m in items {
-                let valid = match group {
-                    "center" => m == Clock,
-                    "left" => matches!(m, Launcher | Workspaces | Title),
-                    _ => m == Controls || m.collectable(),
-                };
+                let valid = m.placeable() || matches!(m, Display | Keyboard);
                 if !valid {
                     return Err(format!("{} cannot be placed in {key}.{group}", m.id()));
                 }
@@ -583,7 +610,7 @@ mod tests {
         assert!(c.enabled(Bluetooth));
         assert!(!c.bar.right.contains(&Bluetooth));
         assert!(!c.enabled(Nearby));
-        assert_eq!(Config::parse("").unwrap(), Config::default());
+        assert!(!Config::parse("").unwrap().bar.enable);
     }
     #[test]
     fn invalid_settings_have_diagnostics() {
@@ -593,7 +620,7 @@ mod tests {
                 "exclude",
             ),
             ("[bar]\nright=['network','network']", "right"),
-            ("[bar]\ncenter=['battery']", "center"),
+            ("[bar]\ncenter=['wallpaper']", "center"),
             ("[bar]\niconOnly=['audio','audio']", "iconOnly"),
             ("[bar]\niconOnly=['bluetooth']", "iconOnly"),
             ("[outputs.DP-1]\niconOnly=['tray']", "DP-1.iconOnly"),

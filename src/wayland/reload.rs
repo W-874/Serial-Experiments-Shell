@@ -118,6 +118,9 @@ impl App {
             }
             self.dirty = true;
         }
+        if self.shell.cfg.resolved.warnings != cfg.resolved.warnings {
+            cfg.warn();
+        }
         self.renderer.apply(refresh);
         // An explicit reload also refreshes same-path assets, even when
         // settings changed. Automatic palette reloads keep decoded pixels.

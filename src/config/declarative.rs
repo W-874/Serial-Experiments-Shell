@@ -1,0 +1,479 @@
+//! Preserve presence until each output has inherited its declarations.
+//! The existing typed validators remain authoritative for individual settings.
+use super::*;
+use toml::{Table, Value as V};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Resolved {
+    pub declarative: bool,
+    pub off: bool,
+    pub clock: Option<String>,
+    pub reasons: BTreeMap<Module, String>,
+    pub warnings: Vec<String>,
+    pub screens: BTreeMap<String, Config>,
+    pub local_wall: bool,
+    pub fixed_wall: bool,
+    pub declared: Option<String>,
+}
+const REGIONS: [&str; 4] = ["left", "center", "right", "control-center"];
+fn section(t: &mut Table, key: &str) -> Result<Table, String> {
+    match t.remove(key) {
+        None => Ok(Table::new()),
+        Some(V::Table(t)) => Ok(t),
+        _ => Err(format!("{key} expects a table")),
+    }
+}
+fn boolean(t: &mut Table, key: &str) -> Result<Option<bool>, String> {
+    t.remove(key)
+        .map(|v| {
+            v.as_bool()
+                .ok_or_else(|| format!("{key} expects true or false"))
+        })
+        .transpose()
+}
+fn location(source: &str, key: &str) -> String {
+    let key = key.rsplit('.').next().unwrap_or(key);
+    source
+        .lines()
+        .enumerate()
+        .find_map(|(i, line)| {
+            let pos = line.split('#').next()?.find(key)?;
+            Some(format!(
+                "line {}, column {}: ",
+                i + 1,
+                line[..pos].chars().count() + 1
+            ))
+        })
+        .unwrap_or_default()
+}
+fn distance(a: &str, b: &str) -> usize {
+    let mut row: Vec<_> = (0..=b.len()).collect();
+    for (i, x) in a.bytes().take(80).enumerate() {
+        let mut prev = row[0];
+        row[0] = i + 1;
+        for (j, y) in b.bytes().enumerate() {
+            let cost = (prev + usize::from(x != y)).min(row[j].min(row[j + 1]) + 1);
+            prev = row[j + 1];
+            row[j + 1] = cost;
+        }
+    }
+    row[b.len()]
+}
+fn unknown<'a>(key: &str, choices: impl Iterator<Item = &'a str>) -> String {
+    let field = key.rsplit('.').next().unwrap_or(key);
+    let hint = choices
+        .map(|s| (distance(field, s), s))
+        .min()
+        .filter(|(d, _)| *d <= 3)
+        .map_or(String::new(), |(_, s)| format!("; did you mean \"{s}\"?"));
+    let safe = key.len() <= 128
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b));
+    format!(
+        "unknown field or module {}{hint}",
+        if safe { key } else { "(invalid name)" }
+    )
+}
+fn module(key: &str) -> Result<Module, String> {
+    Module::parse(key).ok_or_else(|| unknown(key, Module::ALL.iter().map(|m| m.id())))
+}
+fn ids(t: &mut Table, key: &str) -> Result<Vec<Module>, String> {
+    let Some(list) = t.remove(key) else {
+        return Ok(vec![]);
+    };
+    let mut result = vec![];
+    for v in list
+        .as_array()
+        .ok_or_else(|| format!("layout.{key} expects an array"))?
+    {
+        let m = module(v.as_str().ok_or("layout expects module names")?)?;
+        if result.contains(&m) {
+            return Err(format!("duplicate layout.{key} entry: {}", m.id()));
+        }
+        result.push(m);
+    }
+    Ok(result)
+}
+pub(super) fn overlay(base: &mut Table, patch: Table) {
+    for (k, v) in patch {
+        if let Some(V::Table(target)) = base.get_mut(&k)
+            && let V::Table(p) = v
+        {
+            overlay(target, p);
+        } else {
+            base.insert(k, v);
+        }
+    }
+}
+fn nested(t: &Table, key: &str) -> bool {
+    t.get(key)
+        .and_then(V::as_table)
+        .is_some_and(|t| t.values().any(V::is_table))
+}
+fn legacy(t: &Table) -> bool {
+    !t.is_empty()
+        && !t.contains_key("layout")
+        && !nested(t, "modules")
+        && !t.get("outputs").and_then(V::as_table).is_some_and(|o| {
+            o.values()
+                .any(|v| v.get("layout").is_some() || v.get("modules").is_some())
+        })
+}
+fn parse_typed(source: &str) -> Result<Config, String> {
+    toml::from_str(source).map_err(|e| parse_error(source, e))
+}
+pub(super) fn parse(source: &str) -> Result<Config, String> {
+    let mut raw = toml::from_str::<Table>(source).map_err(|e| parse_error(source, e))?;
+    let version = raw.remove("version");
+    let old = match version {
+        Some(V::Integer(1)) => true,
+        Some(V::Integer(2)) => false,
+        None => legacy(&raw),
+        _ => return Err("version must be 1 or 2".into()),
+    };
+    if old {
+        let cfg = parse_typed(if version.is_none() {
+            source
+        } else {
+            return parse_version_one(raw);
+        })?;
+        cfg.validate()?;
+        return Ok(cfg);
+    }
+    let result = resolve(raw);
+    result.map_err(|e| {
+        let key = e
+            .split_whitespace()
+            .map(|k| k.trim_matches(|c: char| !c.is_alphanumeric() && c != '-'))
+            .find(|k| !k.is_empty() && source.contains(k))
+            .unwrap_or("layout");
+        format!("{}{e}", location(source, key))
+    })
+}
+fn parse_version_one(raw: Table) -> Result<Config, String> {
+    let cfg = parse_typed(&toml::to_string(&raw).map_err(|_| "invalid configuration")?)?;
+    cfg.validate()?;
+    Ok(cfg)
+}
+
+fn resolve(mut raw: Table) -> Result<Config, String> {
+    let source = toml::to_string(&raw).map_err(|_| "invalid configuration")?;
+    let outputs = section(&mut raw, "outputs")?;
+    let mut cfg = scope(raw.clone())?;
+    cfg.resolved.declared = Some(source);
+    for (name, v) in outputs {
+        if name.trim().is_empty() || name.len() > 256 || name.chars().any(char::is_control) {
+            return Err("invalid output name".into());
+        }
+        let V::Table(mut patch) = v else {
+            return Err("outputs expects named tables".into());
+        };
+        let off = boolean(&mut patch, "enable")? == Some(false);
+        if patch
+            .keys()
+            .any(|k| !matches!(k.as_str(), "layout" | "modules"))
+        {
+            return Err(format!("outputs.{name} expects enable, layout or modules"));
+        }
+        let mut base = raw.clone();
+        // A local wallpaper declaration wins over inherited image/solid policy.
+        let local = patch.get("modules").and_then(|v| v.get("wallpaper"));
+        let fixed = local.is_some_and(fixed_wall);
+        if let Some(local) = local
+            && let Some(V::Table(w)) = base.get_mut("modules").and_then(|v| v.get_mut("wallpaper"))
+        {
+            if fixed {
+                w.remove("image");
+            }
+            if local.get("image").is_some() || local.get("color").is_some() && fixed {
+                w.remove("mode");
+            }
+        }
+        let mut suppressed = vec![];
+        if let Some(layout) = patch.get("layout").and_then(V::as_table) {
+            for region in REGIONS {
+                if layout.contains_key(region)
+                    && let Some(items) = raw
+                        .get("layout")
+                        .and_then(|v| v.get(region))
+                        .and_then(V::as_array)
+                {
+                    suppressed.extend(items.iter().filter_map(V::as_str).map(str::to_owned));
+                }
+            }
+        }
+        overlay(&mut base, patch);
+        let mut screen =
+            scope_inner(base, &suppressed).map_err(|e| format!("outputs.{name}: {e}"))?;
+        screen.resolved.off = off;
+        screen.resolved.local_wall = fixed;
+        if off {
+            screen.bar.enable = false;
+        }
+        for warning in &screen.resolved.warnings {
+            if !cfg.resolved.warnings.contains(warning) {
+                cfg.resolved
+                    .warnings
+                    .push(format!("outputs.{name}: {warning}"));
+            }
+        }
+        cfg.resolved.screens.insert(name, screen);
+    }
+    Ok(cfg)
+}
+fn fixed_wall(v: &V) -> bool {
+    v.get("image").is_some()
+        || v.get("mode").and_then(V::as_str) == Some("solid")
+        || (v.get("color").is_some() && v.get("mode").is_none())
+}
+fn scope(raw: Table) -> Result<Config, String> {
+    scope_inner(raw, &[])
+}
+fn scope_inner(mut raw: Table, suppressed: &[String]) -> Result<Config, String> {
+    let mut modules = section(&mut raw, "modules")?;
+    let mut layout = section(&mut raw, "layout")?;
+    for key in raw.keys() {
+        if !matches!(
+            key.as_str(),
+            "theme" | "compositor" | "services" | "extensions"
+        ) {
+            return Err(format!(
+                "{}; use ses config migrate for legacy settings",
+                unknown(
+                    key,
+                    [
+                        "theme",
+                        "compositor",
+                        "modules",
+                        "outputs",
+                        "layout",
+                        "services",
+                        "extensions"
+                    ]
+                    .into_iter()
+                )
+            ));
+        }
+    }
+    let mut services = section(&mut raw, "services")?;
+    let mut res = Resolved {
+        declarative: true,
+        ..Default::default()
+    };
+    let hidden = ids(&mut layout, "hidden")?;
+    let mut places = [vec![], vec![], vec![], vec![]];
+    let mut seen = BTreeSet::new();
+    for (i, key) in REGIONS.iter().enumerate() {
+        places[i] = ids(&mut layout, key)?;
+        for &m in &places[i] {
+            if !m.placeable() || i == 3 && !m.control_item() {
+                return Err(format!("{} has no entry for layout.{key}", m.id()));
+            }
+            if i < 3 && !seen.insert(m) {
+                return Err(format!(
+                    "duplicate layout.{key} module {}: use it once per bar",
+                    m.id()
+                ));
+            }
+        }
+    }
+    let icons = ids(&mut layout, "iconOnly")?;
+    let bar_on = boolean(&mut layout, "enable")?.unwrap_or(true);
+    let height = layout
+        .remove("height")
+        .map(|v| {
+            v.as_integer()
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or("layout.height expects 20..64")
+        })
+        .transpose()?
+        .unwrap_or(26);
+    if let Some(key) = layout.keys().next() {
+        return Err(unknown(
+            &format!("layout.{key}"),
+            REGIONS
+                .into_iter()
+                .chain(["enable", "height", "iconOnly", "hidden"]),
+        ));
+    }
+    for key in modules.keys() {
+        module(key)?;
+    }
+    let mut flags = BTreeMap::new();
+    for &m in Module::ALL {
+        let id = m.id();
+        let mut settings = section(&mut modules, id).map_err(|_| {
+            format!("modules.{id} expects a table; migrate legacy booleans to enable")
+        })?;
+        let explicit = boolean(&mut settings, "enable")
+            .map_err(|_| format!("modules.{id}.enable expects true or false"))?;
+        let pos = places.iter().position(|list| list.contains(&m));
+        let declared = !settings.is_empty();
+        let active = explicit.unwrap_or(declared || pos.is_some());
+        let reason = match explicit {
+            Some(true) => "explicitly enabled",
+            Some(false) => "explicitly disabled",
+            None if declared => "enabled by settings",
+            None if pos.is_some() => "enabled by layout",
+            _ => "not configured",
+        };
+        res.reasons.insert(m, reason.into());
+        if !active && let Some(i) = pos {
+            res.warnings.push(format!(
+                "modules.{id} explicitly disabled; ignored layout.{}",
+                REGIONS[i]
+            ));
+        }
+        if active && explicit.is_none() && matches!(m, Tray | Clipboard | Notifications) {
+            let origin = pos.map_or_else(
+                || format!("modules.{id}"),
+                |i| format!("layout.{}", REGIONS[i]),
+            );
+            let consequence = match m {
+                Clipboard => "collect clipboard contents in memory",
+                Tray => "request system tray ownership",
+                _ => "request notification service ownership",
+            };
+            res.warnings
+                .push(format!("{id} enabled by {origin}. SES will {consequence}."));
+        }
+        flags.insert(m, active);
+        if !active || hidden.contains(&m) {
+            for list in &mut places {
+                list.retain(|&n| n != m);
+            }
+        } else if pos.is_none() && m.placeable() && !suppressed.iter().any(|s| s == id) {
+            places[m.default_region()].push(m);
+        }
+        if m == Wallpaper {
+            res.fixed_wall = fixed_wall(&V::Table(settings.clone()));
+            if !settings.contains_key("mode") {
+                settings.insert(
+                    "mode".into(),
+                    V::from(
+                        if settings.contains_key("image") || !settings.contains_key("color") {
+                            "fill"
+                        } else {
+                            "solid"
+                        },
+                    ),
+                );
+            }
+            if let Some(mode) = settings.get("mode")
+                && !matches!(
+                    mode.as_str(),
+                    Some("fill" | "fit" | "center" | "tile" | "solid")
+                )
+            {
+                return Err(
+                    "modules.wallpaper.mode expects fill, fit, center, tile or solid".into(),
+                );
+            }
+        }
+        if m == Clock
+            && let Some(value) = settings.remove("format")
+        {
+            let format = value
+                .as_str()
+                .ok_or("modules.clock.format expects a string")?;
+            if format.is_empty()
+                || format.len() > 128
+                || format.chars().any(char::is_control)
+                || chrono::format::StrftimeItems::new(format)
+                    .any(|item| matches!(item, chrono::format::Item::Error))
+            {
+                return Err(
+                    "modules.clock.format expects a valid time format such as %H:%M".into(),
+                );
+            }
+            res.clock = Some(format.into());
+        }
+        for (module, field, service) in [
+            (Audio, "volumeLimit", "volumeLimit"),
+            (Network, "agent", "networkAgent"),
+            (Bluetooth, "agent", "bluetoothAgent"),
+        ] {
+            if m == module
+                && let Some(v) = settings.remove(field)
+                && services.insert(service.into(), v).is_some()
+            {
+                return Err(format!(
+                    "conflicting services.{service} and modules.{id}.{field}"
+                ));
+            }
+        }
+        if matches!(
+            m,
+            Wallpaper | Osd | Notifications | Tray | Clipboard | Launcher
+        ) {
+            raw.insert(id.into(), V::Table(settings));
+        } else if let Some(k) = settings.keys().next() {
+            return Err(unknown(
+                &format!("modules.{id}.{k}"),
+                ["enable", "format", "agent", "volumeLimit"].into_iter(),
+            ));
+        }
+    }
+    if !places[3].is_empty() && !flags[&Controls] && res.reasons[&Controls] == "not configured" {
+        flags.insert(Controls, true);
+        res.reasons
+            .insert(Controls, "enabled by layout.control-center".into());
+        if !hidden.contains(&Controls) {
+            places[2].push(Controls);
+        }
+    }
+    raw.insert("services".into(), V::Table(services));
+    let mut cfg = parse_typed(&toml::to_string(&raw).map_err(|_| "invalid module settings")?)?;
+    let [left, center, right, pinned] = places;
+    cfg.bar = Bar {
+        enable: bar_on && !(left.is_empty() && center.is_empty() && right.is_empty()),
+        height,
+        left,
+        center,
+        right,
+        icon_only: icons,
+    };
+    cfg.control_center = ControlCenter {
+        auto_collect: false,
+        pinned,
+        exclude: vec![],
+        order: vec![],
+    };
+    cfg.modules = flags;
+    cfg.resolved = Box::new(res);
+    cfg.validate()?;
+    Ok(cfg)
+}
+impl Module {
+    pub fn placeable(self) -> bool {
+        !matches!(self, Wallpaper | Osd | Display | Keyboard)
+    }
+    pub fn control_item(self) -> bool {
+        self.placeable() && !matches!(self, Controls | Title | Workspaces)
+    }
+    fn default_region(self) -> usize {
+        match self {
+            Launcher | Title | Workspaces => 0,
+            Clock => 1,
+            Mic | Night | Lock | PowerProfiles | Clipboard => 3,
+            _ => 2,
+        }
+    }
+}
+impl Config {
+    pub fn screen(&self, name: &str) -> &Self {
+        self.resolved.screens.get(name).unwrap_or(self)
+    }
+    pub fn on_output(&self, name: &str, m: Module) -> bool {
+        self.screen(name).local(m)
+    }
+    pub fn clock_format(&self) -> &str {
+        self.resolved.clock.as_deref().unwrap_or("%H:%M")
+    }
+    pub fn warn(&self) {
+        for message in &self.resolved.warnings {
+            eprintln!("warning: {message}");
+        }
+    }
+}

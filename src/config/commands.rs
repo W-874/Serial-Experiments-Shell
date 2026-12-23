@@ -1,0 +1,244 @@
+//! Export the checked defaults and migrate without touching the source file.
+use super::*;
+use std::{fs, io::Write, os::unix::fs::OpenOptionsExt};
+use toml::{Table, Value as V};
+fn list(items: &[Module]) -> V {
+    V::Array(items.iter().map(|m| V::from(m.id())).collect())
+}
+fn table(t: &mut Table, key: &str) -> Table {
+    match t.remove(key) {
+        Some(V::Table(t)) => t,
+        _ => Table::new(),
+    }
+}
+fn layout(c: &Config, bar: &Bar, cc: &[Module]) -> Table {
+    let hidden = Module::ALL
+        .iter()
+        .copied()
+        .filter(|m| {
+            m.placeable() && c.local(*m) && !cc.contains(m) && !bar.entries().any(|n| n == *m)
+        })
+        .collect::<Vec<_>>();
+    [
+        ("enable", V::from(bar.enable)),
+        ("height", V::from(i64::from(bar.height))),
+        ("left", list(&bar.left)),
+        ("center", list(&bar.center)),
+        ("right", list(&bar.right)),
+        ("iconOnly", list(&bar.icon_only)),
+        ("control-center", list(cc)),
+        ("hidden", list(&hidden)),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v))
+    .collect()
+}
+fn legacy_controls(cfg: &Config, bar: &Bar) -> Vec<Module> {
+    let c = &cfg.control_center;
+    let mut cc = vec![];
+    for &m in c.pinned.iter().chain(
+        c.order
+            .iter()
+            .chain(Module::COLLECT)
+            .filter(|m| c.auto_collect && !bar.entries().any(|n| n == **m)),
+    ) {
+        if m.control_item() && cfg.local(m) && !c.exclude.contains(&m) && !cc.contains(&m) {
+            cc.push(m);
+        }
+    }
+    cc
+}
+fn export(source: &str, cfg: &Config) -> Result<Table, String> {
+    let mut doc = toml::from_str::<Table>(source).map_err(|_| "invalid document")?;
+    let old = !cfg.resolved.declarative;
+    let mut modules = table(&mut doc, "modules");
+    let mut services = table(&mut doc, "services");
+    for &m in Module::ALL {
+        let mut data = if old {
+            table(&mut doc, m.id())
+        } else {
+            table(&mut modules, m.id())
+        };
+        if m == Clock {
+            data.insert("format".into(), V::from(cfg.clock_format()));
+        }
+        for (kind, field, target) in [
+            (Audio, "volumeLimit", "volumeLimit"),
+            (Bluetooth, "bluetoothAgent", "agent"),
+            (Network, "networkAgent", "agent"),
+        ] {
+            if kind == m
+                && let Some(v) = services.remove(field)
+            {
+                data.insert(target.into(), v);
+            }
+        }
+        let active = cfg.local(m)
+            && !matches!(m, Display | Keyboard)
+            && (m != Wallpaper || cfg.wallpaper.enable);
+        data.insert("enable".into(), V::Boolean(active));
+        modules.insert(m.id().into(), V::Table(data));
+    }
+    doc.remove("bar");
+    doc.remove("controlCenter");
+    let cc = if old {
+        legacy_controls(cfg, &cfg.bar)
+    } else {
+        cfg.control_center.pinned.clone()
+    };
+    doc.insert("version".into(), V::Integer(2));
+    doc.insert("layout".into(), V::Table(layout(cfg, &cfg.bar, &cc)));
+    doc.insert("modules".into(), V::Table(modules));
+    if !services.is_empty() {
+        doc.insert("services".into(), V::Table(services));
+    }
+    if old && let Some(V::Table(screens)) = doc.get_mut("outputs") {
+        for (name, v) in screens {
+            let bar = cfg.bar_for(name);
+            let mut converted = Table::new();
+            converted.insert(
+                "layout".into(),
+                V::Table(layout(cfg, &bar, &legacy_controls(cfg, &bar))),
+            );
+            let mut modules = Table::new();
+            if let Some(o) = v.as_table_mut() {
+                for k in ["wallpaper", "osd"] {
+                    if let Some(mut value) = o.remove(k) {
+                        if !cfg.local(Module::parse(k).unwrap())
+                            && let Some(settings) = value.as_table_mut()
+                        {
+                            settings.insert("enable".into(), V::Boolean(false));
+                        }
+                        modules.insert(k.into(), value);
+                    }
+                }
+            }
+            if !modules.is_empty() {
+                converted.insert("modules".into(), V::Table(modules));
+            }
+            *v = V::Table(converted);
+        }
+    }
+    Ok(doc)
+}
+fn output(t: &Table) -> Result<String, String> {
+    let text = toml::to_string_pretty(t).map_err(|_| "cannot format configuration")?;
+    Config::parse(&text)?;
+    Ok(text)
+}
+pub fn defaults() -> Result<String, String> {
+    output(&export(
+        include_str!("../../examples/configs/defaults.toml"),
+        &Config::default(),
+    )?)
+}
+pub fn command(mut args: impl Iterator<Item = String>) -> Result<String, String> {
+    let op = args
+        .next()
+        .ok_or("expected init, defaults, show or migrate")?;
+    let mut path = None;
+    let mut screen = None;
+    let mut query = None;
+    while let Some(flag) = args.next() {
+        let value = args.next().ok_or("missing argument")?;
+        match flag.as_str() {
+            "--config" => path = Some(PathBuf::from(value)),
+            "--output" if op == "show" => screen = Some(value),
+            "--module" if op == "show" => {
+                query = Some(Module::parse(&value).ok_or("unknown module")?)
+            }
+            _ => return Err("unexpected argument".into()),
+        }
+    }
+    if op == "defaults" {
+        return defaults();
+    }
+    if op == "init" {
+        let path = path
+            .or_else(Config::user_path)
+            .ok_or("no user configuration directory")?;
+        let data = defaults()?;
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir).map_err(|e| e.to_string())?
+        }
+        let mut file = fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(&path)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        file.write_all(data.as_bytes()).map_err(|e| e.to_string())?;
+        return Ok(format!("Created {}\n", path.display()));
+    }
+    if !matches!(&*op, "show" | "migrate") {
+        return Err("expected init, defaults, show or migrate".into());
+    }
+    let optional = path.is_none() && op == "show";
+    let path = path.or_else(Config::default_path).ok_or("no config path")?;
+    let source = if optional && missing(&path) {
+        defaults()?
+    } else {
+        String::from_utf8(
+            read_limited(&path, CONFIG_LIMIT).map_err(|e| format!("{}: {e}", path.display()))?,
+        )
+        .map_err(|_| "expected UTF-8")?
+    };
+    let cfg = Config::parse(&source).map_err(|e| format!("{}: {e}", path.display()))?;
+    if op == "migrate" && cfg.resolved.declarative {
+        return Ok(source);
+    }
+    let target = screen.as_ref().map_or(&cfg, |s| cfg.screen(s));
+    if let Some(m) = query {
+        let reason = target
+            .resolved
+            .reasons
+            .get(&m)
+            .map_or("legacy defaults", String::as_str);
+        let mut status = String::new();
+        if target.local(m)
+            && m.info().observable
+            && let Ok(stats) =
+                crate::ipc::send(crate::ipc::Request::new(crate::ipc::Op::Stats, None, None))
+        {
+            status = match stats["services"][m.topic()]["status"].as_str() {
+                Some("unsupported") => " (unsupported hardware)",
+                Some("unavailable") => " (unavailable service)",
+                Some("loading") => " (initializing)",
+                _ => "",
+            }
+            .into();
+        }
+        return Ok(format!(
+            "modules.{}.enable = {} # {reason}{status}\n",
+            m.id(),
+            target.local(m)
+        ));
+    }
+    let mut doc = export(&source, &cfg)?;
+    if let Some(name) = screen {
+        let bar = cfg.bar_for(&name);
+        let cc = if cfg.resolved.declarative {
+            target.control_center.pinned.clone()
+        } else {
+            legacy_controls(target, &bar)
+        };
+        if let Some(mut patch) = table(&mut doc, "outputs")
+            .remove(&name)
+            .and_then(|v| v.as_table().cloned())
+        {
+            patch.remove("enable");
+            super::declarative::overlay(&mut doc, patch);
+        }
+        doc.insert("layout".into(), V::Table(layout(target, &bar, &cc)));
+        for &m in Module::ALL {
+            doc["modules"][m.id()]["enable"] = V::Boolean(target.local(m));
+        }
+    }
+    let mut text = output(&doc)?;
+    if op == "show" {
+        for (m, reason) in &target.resolved.reasons {
+            text.push_str(&format!("# {} — {reason}\n", m.id()));
+        }
+    }
+    Ok(text)
+}

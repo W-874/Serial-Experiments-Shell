@@ -35,7 +35,7 @@ zeroize = "1.8"
 ses-components = { path = "crates/components" }
 serde.workspace = true
 serde_json.workspace = true
-toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
+toml = { version = "1", default-features = false, features = ["std", "parse", "serde", "display"] }
 smithay-client-toolkit = "0.21.1"
 wayland-client = "0.31.14"
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
@@ -46,6 +46,7 @@ cosmic-text = { version = "0.19", default-features = false, features = ["std", "
 unicode-segmentation = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 rustix = { version = "1", features = ["fs", "process", "net", "rand", "event", "pipe", "time"] }
+image-webp = "0.2"
 
 [profile.release]
 lto = "thin"

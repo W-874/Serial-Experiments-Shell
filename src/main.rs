@@ -18,6 +18,10 @@ fn main() -> ExitCode {
 fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1).peekable();
     let cmd = args.next().unwrap_or_else(|| "help".to_string());
+    if cmd == "config" {
+        print!("{}", ses::config::command(args)?);
+        return Ok(());
+    }
     if cmd == "theme" {
         let text = ses::theme::command(args)?;
         return std::io::Write::write_all(&mut std::io::stdout().lock(), text.as_bytes())
@@ -120,7 +124,13 @@ SCENE  {}", preview::SCENES.join(", "));
                 "quit" => Op::Quit,
                 _ => Op::Stats,
             };
-            let reply = ipc::send(Request::new(op, subject, output))?;
+            let module = subject.clone().unwrap_or_default();
+            let reply = ipc::send(Request::new(op, subject, output)).map_err(|code|match code.as_str(){
+                "disabled"=>format!("{code}: {module} is disabled. Set modules.{module}.enable = true or add it to layout."),
+                "output-unavailable"|"no-output"=>format!("{code}: requested display is not connected."),
+                "unavailable"=>format!("{code}: {module} is unavailable. Check device, service ownership and read-only mode."),
+                _=>code
+            })?;
             println!("{reply}");
             Ok(())
         }
@@ -146,6 +156,7 @@ SCENE  {}", preview::SCENES.join(", "));
                 .or_else(Config::default_path)
                 .ok_or("no XDG_CONFIG_HOME or HOME")?;
             let cfg = Config::read(&path, optional, schema_only)?;
+            cfg.warn();
             if optional && path.symlink_metadata().is_err() {
                 println!("No configuration file found.\nUsing built-in defaults.");
                 return Ok(());
@@ -174,6 +185,7 @@ SCENE  {}", preview::SCENES.join(", "));
   ses reload                                  Reread the configuration
   ses quit                                    Stop SES
 
+  ses config init|defaults|show|migrate [--config FILE]
   ses check-config [--schema-only] [--config FILE]
   ses theme list|licenses|show|check|export|--help
   ses get|subscribe TOPIC [--json]
