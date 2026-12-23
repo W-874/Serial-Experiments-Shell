@@ -7,8 +7,11 @@ cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo build --locked --examples --bin ses
 bash scripts/with-test-fonts.sh cargo test --locked --workspace
-python3 scripts/check-docs.py
+python3 scripts/check-docs.py --binary target/debug/ses
 python3 scripts/config-reference.py --binary target/debug/ses
+python3 scripts/check-palettes.py --binary target/debug/ses
+python3 scripts/wiki.py check
+python3 scripts/test-wiki.py
 python3 scripts/dependencies.py | diff -u manual/development/dependencies.md -
 for file in example.toml examples/*.toml examples/configs/*.toml; do
     target/debug/ses check-config --config "$file"

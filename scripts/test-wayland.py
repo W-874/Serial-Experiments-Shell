@@ -664,11 +664,20 @@ A: brightness=42
     grab(s, "niri-title")
     before = s.niri_msg("workspaces")
     second = next(w["id"] for w in before if w["idx"] == 2)
-    # Outer Sway acknowledges the warp before the nested compositor
-    # necessarily delivers an enter. Wait for the actual workspace hover.
-    s.swaymsg("seat seat0 cursor set 84 12")
-    s.wait(lambda st: st["timers"]["tooltip"] or st["outputs"][0]["surfaces"] == 2,
-           "pointer entered nested workspace control")
+    # The first warp after keyboard use can wake the outer cursor without
+    # delivering motion to the nested bar. Move inside the second workspace
+    # until SES sees the hover, then send exactly one click.
+    x = 83
+
+    def hover(st):
+        nonlocal x
+        if st["timers"]["tooltip"] or st["outputs"][0]["surfaces"] == 2:
+            return True
+        x = 84 if x == 83 else 83
+        s.swaymsg(f"seat seat0 cursor set {x} 12")
+        return False
+
+    s.wait(hover, "pointer entered nested workspace control")
     s.click(85, 12)
     s.wait(lambda st: st["outputs"][0]["activeWorkspace"] == second and
            not st["outputs"][0]["hasTitle"], "niri workspace switch")

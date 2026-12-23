@@ -2,8 +2,15 @@
 set -euo pipefail
 binary=${1:-target/release/ses}
 ref=tests/fixtures/screenshots
-dest=$(mktemp -d)
-trap 'rm -rf "$dest"' EXIT
+if (( $# > 1 )); then
+    # Retain candidates on success or failure. Never write into a previous run.
+    mkdir -- "$2"
+    dest=$(realpath -- "$2")
+    printf 'Keeping captures in %s\n' "$dest"
+else
+    dest=$(mktemp -d)
+    trap 'rm -rf "$dest"' EXIT
+fi
 # Foot is visible in the niri reference. Isolate its font choice and
 # hinting as well as the three font files passed directly to SES.
 export FONTCONFIG_FILE="$dest/fonts.conf"
