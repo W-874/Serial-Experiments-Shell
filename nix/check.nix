@@ -136,6 +136,23 @@ let
   disabled = home (enabled // { enable = false; });
   manual = home { enable = true; };
   standalone = os { enable = true; };
+  runtime = home {
+    enable = true;
+    settings = {
+      layout.center = [ "clock" ];
+      modules.wallpaper.image = "/home/walker874/Pictures/wallpaper.jpg";
+      outputs."DP-2".modules.wallpaper.image = ../tests/fixtures/screenshots/panels/hub.png;
+      outputs."DP-3".modules.wallpaper.image = "${../tests/fixtures/screenshots/panels/hub.png}";
+    };
+  };
+  importFile = home { enable = true; configFile = ../examples/daily.toml; };
+  empty = home { enable = true; settings = { }; };
+  noFile = home { enable = true; systemd.enable = true; };
+  conflicts = builtins.tryEval (home {
+    enable = true;
+    settings = { };
+    configFile = ../examples/daily.toml;
+  }).xdg.configFile."ses/config.toml".source.drvPath;
   daily = home {
     enable = true;
     settings = builtins.fromTOML (builtins.readFile ../examples/daily.toml);
@@ -203,7 +220,10 @@ assert !crossExport.success;
 assert !(lib.elem sesPackage disabled.home.packages);
 assert !(disabled.xdg.configFile ? "ses/config.toml");
 assert !(disabled.systemd.user.services ? ses);
-assert manual.xdg.configFile ? "ses/config.toml";
+assert !(manual.xdg.configFile ? "ses/config.toml");
+assert empty.xdg.configFile ? "ses/config.toml";
+assert !conflicts.success;
+assert lib.toList noFile.systemd.user.services.ses.Service.ExecStart == [ "${exe} daemon" ];
 assert !(manual.systemd.user.services ? ses);
 assert !(standalone.systemd.user.services ? ses);
 assert !(standalone.environment.etc ? "xdg/ses/config.toml");
@@ -234,6 +254,10 @@ pkgs.runCommand "ses-nix-modules"
     nativeBuildInputs = [ pkgs.python3 ];
   }
   ''
+    grep -F /home/walker874/Pictures/wallpaper.jpg ${runtime.xdg.configFile."ses/config.toml".source}
+    grep -F /nix/store/ ${runtime.xdg.configFile."ses/config.toml".source}
+    cmp ${importFile.xdg.configFile."ses/config.toml".source} ${../examples/daily.toml}
+    ${exe} check-config --schema-only --config ${empty.xdg.configFile."ses/config.toml".source}
     ${exe} check-config --config ${file}
     ${exe} check-config --config ${dailyFile}
     for profile in ${bar} ${minimum} ${panels} ${themed}; do

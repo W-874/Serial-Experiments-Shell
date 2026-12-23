@@ -23,7 +23,7 @@ in
   config = lib.mkIf cfg.enable {
     home.packages = common.packages ++ cfg.fontPackages;
     fonts.fontconfig.enable = lib.mkIf (cfg.fontPackages != [ ]) (lib.mkDefault true);
-    xdg.configFile."ses/config.toml".source = common.configFile;
+    xdg.configFile."ses/config.toml" = lib.mkIf common.managed { source = common.configFile; };
 
     systemd.user.services.ses = lib.mkIf cfg.systemd.enable {
       Unit = {
@@ -31,7 +31,7 @@ in
         After = [ "graphical-session-pre.target" ];
         PartOf = [ cfg.systemd.target ];
         ConditionEnvironment = "WAYLAND_DISPLAY";
-        X-Reload-Triggers = [ common.configFile ];
+        X-Reload-Triggers = lib.optional common.managed common.configFile;
       };
       Service = common.service "%E/ses/config.toml";
       Install.WantedBy = [ cfg.systemd.target ];

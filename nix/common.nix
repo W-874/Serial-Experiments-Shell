@@ -7,11 +7,23 @@
 
 let
   format = pkgs.formats.toml { };
-  generated = format.generate "ses.toml" cfg.settings;
+  external = cfg.configFile or null;
+  managed = cfg.settings != null || external != null;
+  generated =
+    if cfg.settings != null && external != null then
+      throw "programs.ses.settings and programs.ses.configFile cannot both be set"
+    else if external != null then external
+    else format.generate "ses.toml" cfg.settings;
   exe = lib.getExe' cfg.package "ses";
 in
 {
+  inherit managed;
   options = {
+    configFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = "Independent TOML file. Mutually exclusive with settings.";
+    };
     enable = lib.mkEnableOption "Serial Experiments Shell";
 
     package = lib.mkOption {
@@ -22,13 +34,13 @@ in
     };
 
     settings = lib.mkOption {
-      type = lib.types.addCheck format.type builtins.isAttrs;
-      default = { };
+      type = lib.types.nullOr (lib.types.addCheck format.type builtins.isAttrs);
+      default = null;
       example = lib.literalExpression ''
         {
-          modules = { tray = true; notifications = false; };
-          bar.right = [ "tray" "audio" "control-center" ];
-          outputs."DP-1".height = 30;
+          modules.tray.enable = true;
+          layout.right = [ "tray" "audio" ];
+          outputs."DP-1".layout.height = 30;
           outputs."HDMI-A-1".enable = false;
           theme.font = "JetBrains Mono";
           theme.preset = "tokyo-night";
@@ -36,7 +48,9 @@ in
         }
       '';
       description = ''
-        SES TOML settings. Omitted fields use the executable's defaults.
+        Native SES settings. A null value leaves the file unmanaged.
+        An empty set enables no optional modules. Runtime relative paths
+        start in the installed configuration directory.
         Use Nix paths for public assets. Never include credentials or
         private files here because the result is stored in the Nix store.
       '';
@@ -92,7 +106,7 @@ in
   # configuration switch and 'ses reload' see the new generation.
   service = path: {
     Type = "exec";
-    ExecStart = "${exe} daemon --config ${path}";
+    ExecStart = "${exe} daemon" + lib.optionalString managed " --config ${path}";
     ExecReload = "${exe} reload";
     # Keep helpers in this unit. The launcher starts desktop apps as
     # independent transient user services, including terminal entries.

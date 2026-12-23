@@ -32,7 +32,7 @@ in
     fonts.packages = lib.mkIf (cfg.fontPackages != [ ]) cfg.fontPackages;
 
     # A package-only installation leaves both XDG configuration trees alone.
-    environment.etc.${file} = lib.mkIf (cfg.settings != { } || cfg.systemd.enable) {
+    environment.etc.${file} = lib.mkIf common.managed {
       source = common.configFile;
     };
 
@@ -47,7 +47,7 @@ in
         ConditionPathExists = "!%E/ses/config.toml";
       };
       enableDefaultPath = false;
-      reloadTriggers = [ common.configFile ];
+      reloadTriggers = lib.optional common.managed common.configFile;
       serviceConfig = common.service "/etc/${file}";
     };
 
