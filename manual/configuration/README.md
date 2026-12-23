@@ -1,8 +1,8 @@
 # Configure SES
 
-[简体中文](README.zh-CN.md) · [Every key, type and default](fields.md) · [Cookbook](#cookbook)
+[简体中文](README.zh-CN.md) · [Manual](../README.md) · [Field reference](fields.md) · [Cookbook](cookbook.md) · [Modules](../modules/README.md)
 
-Start with a small file. This bar shows workspaces, time, volume and battery. Click the time to open the hub. Bluetooth remains available through `ses open bluetooth`.
+Start with [minimal.toml](../../examples/configs/minimal.toml). It shows workspaces and battery where available, the local time and volume. Click the time to open the hub. Bluetooth stays accessible through `ses open bluetooth`. Removing a button changes the layout. Setting `modules.bluetooth = false` would also disable its panel.
 
 ```toml
 [bar]
@@ -15,34 +15,54 @@ launcher = false
 control-center = false
 ```
 
-Run from the checkout with `ses` on your path. The first command only checks a file. The second draws the bar on your Wayland display with live readings and controls disabled.
+From the source tree, with `ses` on PATH, check the file first. The second command starts a foreground trial on a Wayland display with live readings and device controls disabled. Use a display where no other SES instance is running. Even a read-only bar reserves space. For an offline preview see the [cookbook](cookbook.md).
 
 ```sh
-ses check-config --config examples/configs/minimal.toml
+ses check-config --config examples/configs/minimal.toml &&
 ses daemon --read-only --config examples/configs/minimal.toml
 ```
 
-## File selection, validation and reload
+In another terminal on the same display run `ses stats`. Check the `outputs` array and `services.mode`. Try `ses open hub` and press Esc to return focus. When you have finished, run `ses quit` for this trial and wait for the first terminal to return. See [your first session](../getting-started/tutorial.md) for a walkthrough using an editable copy.
 
-- `--config FILE` selects exactly that file. Otherwise SES looks for `ses/config.toml` in `$XDG_CONFIG_HOME` (normally `~/.config`), then each directory in `$XDG_CONFIG_DIRS` (normally `/etc/xdg`). The first match wins. If none exists SES uses the built-in defaults. Missing explicit files, broken links and unreadable files are errors.
-- Use a UTF-8 regular file up to 1 MiB. Symlinks work. Relative asset paths start at the directory of the selected TOML path. Font paths must be absolute. There is no shell expansion of `~` or variables.
-- Tables and fields are optional except for assets required by enabled features. Names are case-sensitive. Arrays replace the entire list, including when empty. Ranges below include both endpoints. Unknown keys, duplicate TOML definitions, invalid values and layout conflicts reject the file, including invalid options for disabled modules. `check-config` also checks enabled snapshots, cover art and wallpaper decoding. Font lookup happens later when creating the renderer.
-- SES watches the selected path for writes and replacements, including link swaps. All settings below can be reloaded. After editing a referenced image in place, or if watching fails, run `ses reload`. To select another path, restart. On validation failure SES keeps the previous configuration. Changing only the theme keeps the current panel open. Other configuration changes close the panel and update service subscriptions.
-- Inspect the daemon's terminal, `ses stats` and `ses get audio --json`. There is no TOML log level. A disabled module rejects requests. An enabled module may still be loading, unavailable, unsupported on this machine or in an error state. Read-only operation allows observation and limits actions. Mock mode uses simulated data and actions. An enabled feature can stay idle until a bar, panel, OSD or IPC reader needs it.
+## Which file wins?
 
-Use these commands from another terminal on the same display while testing.
+`ses daemon` and `ses check-config` use the following order. SES reads **one file**. User and system files never merge.
 
-```sh
-ses stats
-ses open hub
-ses reload
-ses close
-ses quit
-```
+1. `--config FILE` selects exactly that path. Resolve a relative path from the command's working directory. A missing explicit file is an error.
+2. Without `--config`, try `$XDG_CONFIG_HOME/ses/config.toml`. If `XDG_CONFIG_HOME` is unset, empty or relative, try `$HOME/.config/ses/config.toml` with an absolute `HOME`.
+3. Continue with `ses/config.toml` under each absolute directory in the colon-separated `XDG_CONFIG_DIRS`, in order. An unset or empty list uses `/etc/xdg`. The first match wins. A broken link, unreadable file or parse error stops the search.
+4. If no file exists and a user path is available, start with built-in defaults and watch that user path. Without a usable user path or matching system file, supply `--config`.
+
+Run `ses check-config` without arguments to see the selected path after `OK`. With built-in defaults, it can print a path where no file exists yet. An explicit `ses check-config --config examples/configs/minimal.toml` checks only the named file. Neither command contacts the running daemon. `ses render` and `ses theme` use built-ins unless given an explicit source. Details are in [CLI and IPC](../integration/cli.md).
+
+### Paths, environment and validation
+
+Use a UTF-8 regular file up to 1 MiB. Symlinks work. Relative paths for `theme.mediaCover`, wallpaper images and the Nearby snapshot start at the **selected file's parent directory**, including when that file is a symlink. For instance, `image = "art/bg.png"` in `~/.config/ses/config.toml` refers to `~/.config/ses/art/bg.png`. A font file path must be absolute. SES does not expand `~`, `$HOME` or shell expressions in TOML.
+
+Environment variables supply process settings such as XDG directories, `NIRI_SOCKET`, the three font overrides below and the [Wayland display and IPC directory](../integration/cli.md). There is no general environment override for TOML keys. Use the same display and user environment for daemon and client commands.
+
+- All fields are optional except assets required by enabled features. Key names, module IDs and enum values are case-sensitive. Arrays replace the whole list, including when empty. Numeric ranges include both ends.
+- Unknown keys, duplicate definitions, invalid values and layout conflicts reject the file at startup. Disabled modules still require valid key names, types and ranges. Asset loading depends on the enabled features.
+- `check-config` verifies active snapshots, fallback covers and wallpaper decoding. It checks the syntax of font names and paths. The renderer resolves and loads the actual fonts later. A successful check cannot confirm hardware, permissions, installed terminals or service availability.
+- On a parse failure, use the line, column and available key hint on stderr. A validation failure may name a field or conflicting options instead. Fix the reported entry, rerun the same check and inspect the next error. Keep credentials out of the file and redact paths before sharing diagnostics.
+
+### Reload or restart?
+
+SES watches the **selected path** for completed writes and file replacements, including symlink swaps. For a first edit, add `height = 30` within the existing `[bar]` table in your own copy. Save it and inspect the bar. If watching is unavailable, use `ses reload`. Use `ses stats` to compare `reloads`, `rejected` and `reloading` before and after a change.
+
+| Change | What to expect |
+|---|---|
+| An existing TOML setting | All fields support reload. A theme-only change keeps the current panel open. Other effective changes close the panel and refresh subscriptions as needed. |
+| A referenced image or snapshot at the same path | Request `ses reload` explicitly. A successful reply acknowledges the settings. Wallpaper decoding can finish later. |
+| A font file replaced without changing its selection | Unchanged font selections keep their caches. Choose a different path or restart. |
+| Another configuration path, a new process environment or different startup flags | Restart. SES does not repeat the XDG search on reload. A newly created user file cannot override a running daemon that selected the system file. |
+| A missing or invalid file on reload | SES keeps the last accepted settings. Reload requires an actual file even after starting with built-ins. Restore or create the selected file, check it, then reload. |
+
+For a live failure, inspect the daemon's terminal and [troubleshooting guide](../getting-started/troubleshooting.md). There is no TOML log level. A disabled module rejects requests. An enabled module can be idle until a bar, panel, OSD or IPC reader needs it. Check status with a command such as `ses get audio --json`. A provider may still be loading, temporarily unavailable, unsupported or in an error state.
 
 ### Mapping to Nix
 
-Both modules accept the same paths under `programs.ses.settings`. Keep strings quoted, use Nix lists without commas and quote output names. Declare only the fields you want to override. Use Nix paths for redistributable assets. Keep secrets and private files out of the Nix store.
+Both [NixOS and Home Manager](../integration/nix.md) accept every TOML path under `programs.ses.settings`. After importing and enabling the module, express the opening example as follows. Quote strings and output names, use Nix lists without commas and declare only overrides. Use Nix paths for redistributable assets. Keep secrets and private files out of the Nix store.
 
 ```nix
 programs.ses.settings = {
@@ -67,7 +87,7 @@ programs.ses.settings = {
 
 Use each module at most once across the three regions. `iconOnly` is a separate list without duplicates. When space runs out, SES tightens tray spacing, folds tray icons, hides percentage labels from the left and finally drops whole actions. One to three percentage digits take 50, 58 or 66 logical pixels per button. An icon alone takes 35.
 
-`[outputs."DP-1"]` overrides any of those six bar keys. Use a nonempty, exact name reported by `ses stats`. Unmatched outputs inherit the global bar. Nested `osd` and `wallpaper` tables override those roles separately.
+`[outputs."DP-1"]` overrides any of the six bar keys directly. Use the exact nonblank `outputs[].name` reported by `ses stats`. Unmatched outputs inherit the global bar. Nested `osd` and `wallpaper` tables override those roles separately. SES validates the merged layout even for a disconnected output. In this example `DP-1` regains its percentage labels because `[]` replaces the global list. The last output hides only the bar.
 
 ```toml
 [bar]
@@ -85,7 +105,7 @@ enable = false
 
 The collectable IDs in fallback order are `bluetooth`, `network`, `audio`, `brightness`, `battery`, `power`, `nearby`, `microphone`, `night-light`, `display`, `keyboard`, `lock`, `tray` and `clipboard`.
 
-In `[controlCenter]`, `pinned` lists fixed entries. `autoCollect` adds eligible modules missing from the visible bar. `order` puts selected IDs first among automatic entries. `exclude` omits IDs from collection and cannot overlap `pinned`. Only collectable IDs are valid in these lists. Each entry appears once in the panel. The tray stays on the bar if already visible. An empty collection hides the button. To remove a feature entirely, set its `[modules]` flag to `false`.
+In `[controlCenter]`, `pinned` lists fixed entries. `autoCollect` adds eligible modules missing from the visible bar. `order` puts selected IDs first among automatic entries. `exclude` omits IDs from collection and cannot overlap `pinned`. Only collectable IDs are valid in these lists. Repeated IDs within a list are deduplicated at display time. The tray stays on the bar if already visible. The default `pinned` list includes `microphone`, `night-light`, `display`, `keyboard` and `lock`. To exclude any of those, replace `pinned` in the same file. An empty collection hides the button. To remove a feature entirely, set its `[modules]` flag to `false`.
 
 ```toml
 [bar]
@@ -100,7 +120,7 @@ exclude = ["keyboard", "display"]
 
 ## Modules, hardware and permissions
 
-`[modules]` accepts a boolean for each ID in the [field index](fields.md). Choose features independently of placement. The six opt-ins are `notifications`, `tray`, `clipboard`, `osd`, `wallpaper` and `power-profiles`. The `nearby` demo also has its own switch. Device preferences, account data and permissions stay with the providers.
+`[modules]` accepts a boolean for each ID in the [field reference](fields.md#modules). Choose features independently of placement. The six opt-ins are `notifications`, `tray`, `clipboard`, `osd`, `wallpaper` and `power-profiles`. The `nearby` demo also has its own switch. Device preferences, account data and permissions stay with the providers.
 
 | IDs | Behavior and requirements |
 |---|---|
@@ -148,7 +168,7 @@ history = false
 
 ## Background services
 
-Enable only the roles you intend to provide. These settings continue to apply with the bar hidden.
+Enable only the roles you intend to provide. These settings continue to apply with the bar hidden. Use a separate test login before taking over from another shell. Two displays can share the same session bus. In native mode `services.readOnly` or `--read-only` prevents SES from hosting these services. See [migration and rollback](../getting-started/migration.md).
 
 ```toml
 [modules]
@@ -211,13 +231,13 @@ position = "top-right"
 margin = 24
 ```
 
-`wallpaper.enable` controls default visibility once the module is enabled. All four wallpaper fields can be overridden per output. `color` is the `#RRGGBB` base. `mode = "solid"` ignores `image`. Other modes require a local PNG or JPEG. `"fill"` crops to cover, `"fit"` shows the whole image, `"center"` centers original pixels and `"tile"` repeats from the top left. Use 1 byte to 32 MiB, at most 8192 pixels per side and 33,554,432 total pixels. A missing file rejects the configuration. Runtime decoding failure retains the previous wallpaper or uses the base color on first load. Avoid competing background providers.
+`wallpaper.enable` controls default visibility once the module is enabled. All four wallpaper fields can be overridden per output. `color` is the `#RRGGBB` base. `mode = "solid"` ignores `image`. Other modes require a local PNG or JPEG. `"fill"` crops to cover, `"fit"` shows the whole image, `"center"` centers original pixels and `"tile"` repeats from the top left. Use 1 byte to 32 MiB, at most 8192 pixels per side and 33,554,432 total pixels. A missing file rejects the configuration. The daemon first checks file metadata and decodes images asynchronously. Runtime decoding failure retains the previous wallpaper or uses the base color on first load. Each generation has a shared budget of 64 × 1024 × 1024 decoded pixels, so several individually valid images may exceed the total. Avoid competing background providers.
 
 The OSD follows observed volume, mute and backlight changes for enabled sources, including changes from outside SES. The first reading is silent. `osd.output` takes `"active"`, `"all"` or an exact output name. Active selection prefers confirmed focus, an open panel, recent pointer interaction and then the first screen. `timeoutMs` is 100–10000 ms. `position` accepts `"top-left"`, `"top"`, `"top-right"`, `"center"`, `"bottom-left"`, `"bottom"` or `"bottom-right"`. `margin` is 0–4096 logical pixels, clamped to available space. Per output, override `position` or `margin` or exclude that display with `osd.enable = false`. These overrides cannot expand the global target.
 
 ## Theme and fonts
 
-`theme.preset` selects `ses`, `material-3`, `catppuccin-latte`, `catppuccin-frappe`, `catppuccin-macchiato`, `catppuccin-mocha`, `tokyo-night`, `tokyo-night-storm`, `tokyo-night-moon` or `tokyo-night-day`. Each role resolves from preset to `theme.palette` to a legacy flat `theme` key, with the last explicit value winning. Move old color keys under `[theme.palette]` and remove the originals to avoid masking new values.
+Choose `theme.preset` from the [generated preset list](fields.md#theme) or inspect [palette previews and exports](../integration/themes.md). Each role resolves from preset to `theme.palette` to a legacy flat `theme` key, with the last explicit value winning. Move old color keys under `[theme.palette]` and remove the originals to avoid masking new values.
 
 ```toml
 [theme]
@@ -236,9 +256,9 @@ onAccent = "#0c131c"
 - `font`, `cjkFont` and `iconFont` take a nonempty family (up to 128 bytes, no slash) or absolute path (up to 4096 bytes). No control characters. Family lookup uses `fc-match`. Default family selections also accept installed files via `SES_FONT`, `SES_CJK_FONT` and `SES_ICON_FONT`. Missing body fonts may be substituted, but SES needs a usable text face. For CJK it also tries Source Han Sans SC. Missing icon glyphs fall back to short labels. Use `--no-icons` to preview this. Invalid explicit paths for enabled fonts fail loading. To switch font files change the selected path.
 - `theme.mediaCover` is optional local PNG fallback art when media is enabled, up to 4 MiB and 2048 × 2048. Native MPRIS can also supply local artwork. SES does not download remote covers.
 
-## Cookbook
+## Complete configuration files
 
-Pass one file to `ses check-config --config FILE`, then `ses daemon --config FILE`. For previews add `--mock`. Mock skips native application indexing, tray hosting and clipboard history. Review background roles before starting a writable session.
+The [cookbook](cookbook.md) shows how to combine settings, test them and roll back. Pass one file to `ses check-config --config FILE`, then `ses daemon --config FILE`. For previews add `--mock`. Mock skips native application indexing, tray hosting and clipboard history. Review background roles before starting a writable session.
 
 | Goal | Complete file and adjustments |
 |---|---|
@@ -260,11 +280,11 @@ Pass one file to `ses check-config --config FILE`, then `ses daemon --config FIL
 
 ### Maintaining this guide
 
-The [index](fields.md) is shared by both translations. A small Python 3.11+ script reads the Rust field declarations, module flags and palette keys. A Rust test compares the expanded values against `Config::default()`. When adding a key, update the example if applicable, document the behavior in both guides, regenerate and inspect the index. The checker runs every recipe and TOML block through the actual CLI when given a binary.
+The [generator](../../scripts/config-reference.py) uses Python 3.11+ to read Rust field declarations, module flags, enum variants and palette keys. Add bilingual usage notes, examples and any numeric bounds there. Update the expanded defaults and both guides as needed. Regenerate both references before running the [Rust test](../../tests/config_reference.rs). It compares their paths with the fields accepted by the compiled Serde implementation and checks the example defaults against `Config::default()`. With `--binary`, the script passes every configuration example file, README and manual TOML block, individual field sample, numeric boundary and enum choice to the CLI.
 
 ```sh
+python3 scripts/config-reference.py --write
 cargo test --locked --test config_reference
 cargo build --locked --bin ses
-python3 scripts/config-reference.py --write
 python3 scripts/config-reference.py --binary target/debug/ses
 ```

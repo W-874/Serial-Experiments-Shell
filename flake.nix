@@ -70,7 +70,10 @@
             src = lib.fileset.toSource {
               root = ./.;
               fileset = lib.fileset.unions [
-                ./Cargo.toml ./Cargo.lock ./LICENSE ./src ./crates ./fixtures ./example.toml ./examples ./tests
+                ./Cargo.toml ./Cargo.lock ./LICENSE ./THIRD_PARTY_NOTICES.md
+                ./src ./crates ./fixtures ./example.toml ./examples ./tests
+                # The parser test compares every accepted path with both field tables.
+                ./manual/configuration/fields.md ./manual/configuration/fields.zh-CN.md
               ];
             };
             cargoLock.lockFile = ./Cargo.lock;

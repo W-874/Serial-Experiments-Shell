@@ -1,8 +1,8 @@
 # 配置 SES
 
-[English](README.md) · [全部字段、类型与默认值](fields.md) · [配置食谱](#配置食谱)
+[English](README.md) · [手册](../README.zh-CN.md) · [字段参考](fields.zh-CN.md) · [配置食谱](cookbook.zh-CN.md) · [模块](../modules/README.zh-CN.md)
 
-先用一份小配置试试。这条顶栏显示工作区、时间、音量和电池。点击时间打开信息中心。蓝牙仍可通过 `ses open bluetooth` 访问。
+先试试 [minimal.toml](../../examples/configs/minimal.toml)。这条顶栏显示本地时间、音量，以及可用的工作区和电池信息。点击时间打开信息中心。顶栏上虽然没有蓝牙按钮，仍能用 `ses open bluetooth` 打开蓝牙面板。如果还想禁用面板，可以设置 `modules.bluetooth = false`。
 
 ```toml
 [bar]
@@ -15,34 +15,54 @@ launcher = false
 control-center = false
 ```
 
-在仓库根目录运行，确保能从 PATH 找到 `ses`。第一条命令只检查文件。第二条命令在当前 Wayland 显示上绘制顶栏，使用真实读数并禁用控制。
+在源码目录运行，确保能从 PATH 找到 `ses`。第一条命令检查文件。第二条命令在 Wayland 显示上前台运行 SES，使用真实读数并禁用设备控制。请选用没有其他 SES 实例的显示。即使只读，顶栏仍会预留空间。离线预览方法见[配置食谱](cookbook.zh-CN.md)。
 
 ```sh
-ses check-config --config examples/configs/minimal.toml
+ses check-config --config examples/configs/minimal.toml &&
 ses daemon --read-only --config examples/configs/minimal.toml
 ```
 
-## 配置文件选择、校验与重载
+在同一显示的另一终端运行 `ses stats`，查看 `outputs` 数组和 `services.mode`。试着用 `ses open hub` 打开信息中心，按 Esc 把焦点还给终端。试用完毕后用 `ses quit` 退出本次实例，等待第一个终端返回提示符。若想用一份副本边改边试，参见[首次运行教程](../getting-started/tutorial.zh-CN.md)。
 
-- `--config FILE` 只读取指定文件。否则 SES 依次在 `$XDG_CONFIG_HOME`（通常为 `~/.config`）和 `$XDG_CONFIG_DIRS` 的各个目录（通常为 `/etc/xdg`）中查找 `ses/config.toml`。仅读取第一份存在的文件。都找不到时使用内置值。显式指定的文件缺失、链接失效或文件不可读时会报错。
-- 使用不超过 1 MiB 的 UTF-8 普通文件，支持符号链接。相对素材路径基于所选 TOML 路径的父目录。字体路径必须为绝对路径。路径不展开 `~` 或环境变量。
-- 除启用特定功能所需的素材外，所有表和字段均可省略。名称区分大小写。数组整体替换，空数组也有效。下文范围均含两端。未知键、重复 TOML 定义、非法值及布局冲突会导致整份文件被拒绝，禁用模块的参数也须合法。`check-config` 还会检查已启用的快照、封面以及壁纸解码。查找字体要等到创建渲染器时。
-- SES 监听所选路径上的写入、替换和符号链接更新。下列设置均支持热重载。原地修改图片后或监听失效时执行 `ses reload`。改用其他配置路径需重启。校验失败继续使用原配置。单独调整主题会保留当前面板，其他配置变化会收起面板并更新服务订阅。
-- 排错时查看守护进程所在终端、`ses stats` 和 `ses get audio --json`。TOML 不提供日志级别开关。禁用模块会拒绝请求。已启用的模块也可能仍在加载、暂不可用、硬件不支持或出现错误。只读模式允许查看并限制操作。模拟模式使用模拟数据和动作。即使已启用，有些服务也会等到顶栏、面板、OSD 或 IPC 客户端需要时才开始工作。
+## SES 会读取哪个文件？
 
-测试时可在同一显示上的另一终端运行以下命令。
+`ses daemon` 和 `ses check-config` 按以下顺序选择配置。SES **只读一份文件**，不会合并用户和系统配置。
 
-```sh
-ses stats
-ses open hub
-ses reload
-ses close
-ses quit
-```
+1. 指定 `--config FILE` 时只使用该路径。相对路径以运行命令时的工作目录为基准。指定文件缺失会报错。
+2. 未指定 `--config` 时，先查找 `$XDG_CONFIG_HOME/ses/config.toml`。如果 `XDG_CONFIG_HOME` 未设置、为空或为相对路径，且 `HOME` 是绝对路径，则改查 `$HOME/.config/ses/config.toml`。
+3. 然后按顺序在 `XDG_CONFIG_DIRS` 中以冒号分隔的各个绝对路径下查找 `ses/config.toml`。该变量未设置或为空时使用 `/etc/xdg`。找到第一份即停止查找。链接失效、文件不可读或解析出错时直接报错。
+4. 如果找不到文件，但能确定用户配置路径，则使用内置值启动，并监听这个用户路径。如果无法确定用户路径，也没有匹配的系统配置，请显式指定 `--config`。
+
+直接运行 `ses check-config`，`OK` 后会显示所选路径。使用内置值时，该路径上的文件可能尚不存在。显式运行 `ses check-config --config examples/configs/minimal.toml` 只检查指定文件。两种方式都不会连接正在运行的守护进程。`ses render` 和 `ses theme` 在未指定来源时使用内置值。详见 [CLI 与 IPC](../integration/cli.zh-CN.md)。
+
+### 路径、环境变量与校验
+
+使用不超过 1 MiB 的 UTF-8 普通文件，支持符号链接。`theme.mediaCover`、壁纸图片和附近分享快照的相对路径以**所选配置文件所在的目录**为基准。配置文件是符号链接时也遵循此规则。例如，`~/.config/ses/config.toml` 中的 `image = "art/bg.png"` 指向 `~/.config/ses/art/bg.png`。字体文件须用绝对路径。SES 不会展开 TOML 中的 `~`、`$HOME` 或 Shell 表达式。
+
+环境变量可指定 XDG 目录、`NIRI_SOCKET`、下文的三种字体文件，以及 [Wayland 显示和 IPC 目录](../integration/cli.zh-CN.md)等进程环境。没有通过环境变量覆盖任意 TOML 字段的通用机制。请在同一显示和用户环境下运行守护进程与客户端命令。
+
+- 除已启用功能所需的素材外，所有字段均可省略。键名、模块 ID 和枚举值区分大小写。数组整体替换，空数组也有效。数值范围包含两端。
+- 未知键、重复定义、非法值及布局冲突会导致启动时拒绝整份配置。禁用模块的键名、类型和数值范围也必须合法。是否加载素材则取决于对应功能是否启用。
+- `check-config` 检查已启用的快照、备用封面以及壁纸解码。它会检查字体族名和路径格式，实际查找、加载字体要等到创建渲染器时。通过校验也无法保证硬件、权限、终端程序和服务一定可用。
+- 解析出错时，查看标准错误中的行号、列号和可能给出的键名。校验错误有时会直接指出字段或冲突项。修正后重复同一检查，再处理下一处错误。请勿把凭据写入配置，分享诊断信息前请隐去私人路径。
+
+### 什么时候重载，什么时候重启？
+
+SES 监听**所选路径**的写入完成和文件替换事件，包括符号链接更换。初次修改时，可在自己的副本中找到已有的 `[bar]` 表，加入 `height = 30`，保存并观察顶栏。监听不可用时执行 `ses reload`。修改前后可用 `ses stats` 对比 `reloads`、`rejected` 和 `reloading`。
+
+| 变化 | 预期行为 |
+|---|---|
+| 修改已有 TOML 设置 | 全部字段均支持重载。只改主题会保留当前面板。其他生效设置发生变化时，SES 收起面板，按需更新服务订阅。 |
+| 原地替换图片或快照 | 显式执行 `ses reload`。成功回复表示新配置已生效，壁纸解码可能稍后才完成。 |
+| 替换字体文件，配置中的字体选择未变 | SES 保留原有字体缓存。请改选其他路径或重启。 |
+| 更换配置路径、进程环境或启动参数 | 需要重启。重载不会重新搜索 XDG 目录。若现有进程选中了系统文件，新建用户文件不会覆盖它。 |
+| 重载时文件缺失或配置无效 | SES 保留上次成功加载的设置。即使以内置值启动，重载也需要实际文件。恢复或创建所选文件，校验后再重载。 |
+
+运行中遇到问题时，查看守护进程所在的终端和[故障排查指南](../getting-started/troubleshooting.zh-CN.md)。TOML 不提供日志级别开关。禁用的模块会拒绝请求。已启用的模块也可能等到顶栏、面板、OSD 或 IPC 客户端需要时才工作。可用 `ses get audio --json` 等命令查看状态。服务可能仍在加载、暂不可用、硬件不支持或出现错误。
 
 ### 映射到 Nix
 
-NixOS 与 Home Manager 模块都在 `programs.ses.settings` 下接受相同的字段路径。给字符串加引号，列表项之间不加逗号，输出名建议加引号。只需声明要覆盖的字段。可再分发的素材可使用 Nix 路径。请勿把凭据与私人文件写入 Nix store。
+[NixOS 与 Home Manager](../integration/nix.zh-CN.md) 模块都在 `programs.ses.settings` 下接受所有 TOML 路径。导入并启用模块后，开头的配置可写成下列形式。给字符串和输出名加引号，列表项之间不加逗号。只需声明要覆盖的字段。可再分发的素材可使用 Nix 路径。请勿把凭据与私人文件写入 Nix store。
 
 ```nix
 programs.ses.settings = {
@@ -67,7 +87,7 @@ programs.ses.settings = {
 
 每个模块在三个区域中最多出现一次。`iconOnly` 是单独的无重复列表。空间不足时，SES 依次压缩托盘间距、折叠托盘图标、从左到右隐藏百分比，最后才移去整个动作入口。一至三位百分比按钮分别占 50、58、66 个逻辑像素。纯图标按钮占 35 个逻辑像素。
 
-`[outputs."DP-1"]` 可覆盖以上六个顶栏字段中的任意项。使用 `ses stats` 报告的完整非空输出名。未匹配的输出沿用全局顶栏。嵌套的 `osd` 和 `wallpaper` 表分别覆盖对应功能。
+`[outputs."DP-1"]` 可直接覆盖以上六个顶栏字段中的任意项。请使用 `ses stats` 中 `outputs[].name` 给出的完整非空白输出名。未匹配的输出沿用全局顶栏。嵌套的 `osd` 和 `wallpaper` 表分别覆盖对应功能。即使某个输出尚未连接，SES 也会校验合并后的布局。下例中，`DP-1` 的空数组 `[]` 替换了全局列表，因此恢复显示百分比。最后一个输出只隐藏顶栏。
 
 ```toml
 [bar]
@@ -85,7 +105,7 @@ enable = false
 
 可收纳 ID 的默认顺序为 `bluetooth`、`network`、`audio`、`brightness`、`battery`、`power`、`nearby`、`microphone`、`night-light`、`display`、`keyboard`、`lock`、`tray` 和 `clipboard`。
 
-`[controlCenter]` 的 `pinned` 指定固定项。`autoCollect` 自动加入顶栏上看不到的可用项。`order` 用于指定哪些自动收纳项排在前面。`exclude` 排除指定项，与 `pinned` 不得重叠。以上列表只接受可收纳 ID。每项在面板中只出现一次，已经在顶栏显示的托盘会留在顶栏。没有内容时隐藏控制中心按钮。要彻底关掉某项功能，在 `[modules]` 中将其设为 `false`。
+`[controlCenter]` 的 `pinned` 指定固定项。`autoCollect` 自动加入顶栏上看不到的可用项。`order` 用于指定哪些自动收纳项排在前面。`exclude` 排除指定项，与 `pinned` 不得重叠。以上列表只接受可收纳 ID。列表中的重复 ID 在显示时会去重。已经在顶栏显示的托盘会留在顶栏。默认 `pinned` 包含 `microphone`、`night-light`、`display`、`keyboard` 和 `lock`。如需排除其中某项，请在同一文件中一并替换 `pinned`。没有内容时隐藏控制中心按钮。要彻底关掉某项功能，在 `[modules]` 中将其设为 `false`。
 
 ```toml
 [bar]
@@ -100,7 +120,7 @@ exclude = ["keyboard", "display"]
 
 ## 模块、硬件与权限
 
-`[modules]` 中每个 [ID](fields.md) 都接受布尔值。是否启用与放在何处可以分别决定。需显式启用的六项为 `notifications`、`tray`、`clipboard`、`osd`、`wallpaper` 和 `power-profiles`。`nearby` 演示另有开关。设备偏好、账户数据与权限由各自的服务管理。
+`[modules]` 中每个 [ID](fields.zh-CN.md#modules) 都接受布尔值。是否启用与放在何处可以分别决定。需显式启用的六项为 `notifications`、`tray`、`clipboard`、`osd`、`wallpaper` 和 `power-profiles`。`nearby` 演示另有开关。设备偏好、账户数据与权限由各自的服务管理。
 
 | ID | 功能及依赖 |
 |---|---|
@@ -148,7 +168,7 @@ history = false
 
 ## 后台服务
 
-只启用希望由 SES 提供的功能。隐藏顶栏后这些设置仍然生效。
+只启用希望由 SES 提供的功能。隐藏顶栏后这些设置仍然生效。两个显示可能共享会话总线，接管其他 Shell 的功能前，请先在独立登录会话中测试。在真实模式下，`services.readOnly` 或 `--read-only` 会阻止 SES 托管这些服务。详见[迁移与回退](../getting-started/migration.zh-CN.md)。
 
 ```toml
 [modules]
@@ -211,13 +231,13 @@ position = "top-right"
 margin = 24
 ```
 
-启用模块后，`wallpaper.enable` 决定默认是否显示壁纸。四个壁纸字段均可按输出覆盖。`color` 是 `#RRGGBB` 底色。`mode = "solid"` 会忽略 `image`，其他模式需要本地 PNG 或 JPEG。`"fill"` 裁切铺满，`"fit"` 显示整张图片，`"center"` 按原始像素居中，`"tile"` 从左上角平铺。文件大小须为 1 字节至 32 MiB，每边不超过 8192 像素，总像素数不超过 33,554,432。缺少文件会拒绝配置。运行时解码失败保留原壁纸，首次加载失败则显示底色。请避免多个程序竞争背景图层。
+启用模块后，`wallpaper.enable` 决定默认是否显示壁纸。四个壁纸字段均可按输出覆盖。`color` 是 `#RRGGBB` 底色。`mode = "solid"` 会忽略 `image`，其他模式需要本地 PNG 或 JPEG。`"fill"` 裁切铺满，`"fit"` 显示整张图片，`"center"` 按原始像素居中，`"tile"` 从左上角平铺。文件大小须为 1 字节至 32 MiB，每边不超过 8192 像素，总像素数不超过 33,554,432。缺少文件会拒绝配置。守护进程先检查文件元数据，再异步解码。运行时解码失败保留原壁纸，首次加载失败则显示底色。同一代壁纸共享 64 × 1024 × 1024 个解码像素的总预算，多张分别合格的图片加起来仍可能超限。请避免多个程序竞争背景图层。
 
 启用的音量、静音和背光状态变化会触发 OSD，外部调节也能触发，首次读取不弹出。`osd.output` 接受 `"active"`、`"all"` 或精确输出名。活动输出依次参考已确认的焦点、已打开的面板、最近指针交互和首屏。`timeoutMs` 为 100–10000 毫秒。`position` 接受 `"top-left"`、`"top"`、`"top-right"`、`"center"`、`"bottom-left"`、`"bottom"` 或 `"bottom-right"`。`margin` 为 0–4096 个逻辑像素，实际受可用空间限制。每个输出可覆盖 `position` 或 `margin`，或通过 `osd.enable = false` 排除该屏。局部覆盖不会扩大全局选定范围。
 
 ## 主题和字体
 
-`theme.preset` 可选 `ses`、`material-3`、`catppuccin-latte`、`catppuccin-frappe`、`catppuccin-macchiato`、`catppuccin-mocha`、`tokyo-night`、`tokyo-night-storm`、`tokyo-night-moon` 或 `tokyo-night-day`。每个角色先取预设，再由 `theme.palette`、最后由旧版 `theme` 下的同名扁平字段覆盖。迁移时把旧颜色键移至 `[theme.palette]`，删除原键以免覆盖新值。
+可从[自动生成的预设列表](fields.zh-CN.md#theme)中选择 `theme.preset`，或查看[调色板预览与导出](../integration/themes.zh-CN.md)。每个角色先取预设，再由 `theme.palette`、最后由旧版 `theme` 下的同名扁平字段覆盖。迁移时把旧颜色键移至 `[theme.palette]`，删除原键以免覆盖新值。
 
 ```toml
 [theme]
@@ -236,9 +256,9 @@ onAccent = "#0c131c"
 - `font`、`cjkFont` 和 `iconFont` 接受非空字体族名（最多 128 字节，无斜杠）或绝对路径（最多 4096 字节）。均不得包含控制字符。通过 `fc-match` 查找字体族。选用默认字体族时，也可分别使用 `SES_FONT`、`SES_CJK_FONT` 和 `SES_ICON_FONT` 指向已安装文件。正文字体允许替代，至少需要一个可用的正文字体。中文还会尝试 Source Han Sans SC。图标缺字时用短标签回退，可通过 `--no-icons` 预览。已启用的字体显式路径无效会导致加载失败。更换字体文件时请修改所选路径。
 - `theme.mediaCover` 在启用媒体时可指定本地 PNG 备用封面，最多 4 MiB、2048 × 2048 像素。真实 MPRIS 服务还可以提供本地封面。SES 不下载远程封面。
 
-## 配置食谱
+## 完整配置文件
 
-选一份文件，先运行 `ses check-config --config FILE`，再运行 `ses daemon --config FILE`。预览时可加 `--mock`。模拟模式跳过本机应用索引、托盘托管与剪贴板历史。以可写模式启动前请核对后台角色。
+[配置食谱](cookbook.zh-CN.md)介绍如何组合、测试和回退配置。选一份文件，先运行 `ses check-config --config FILE`，再运行 `ses daemon --config FILE`。预览时可加 `--mock`。模拟模式跳过本机应用索引、托盘托管与剪贴板历史。以可写模式启动前请核对后台角色。
 
 | 场景 | 完整文件与调整建议 |
 |---|---|
@@ -260,11 +280,11 @@ onAccent = "#0c131c"
 
 ### 维护本指南
 
-两种语言共用[索引](fields.md)。Python 3.11 以上版本可运行脚本读取 Rust 字段声明、模块标志和调色板键。Rust 测试将展开的默认值与 `Config::default()` 比较。新增字段时视情况更新示例，补充双语行为说明，重新生成并检查索引。为检查脚本指定二进制后，所有食谱与 TOML 代码块都会通过真实 CLI 检查。
+[生成脚本](../../scripts/config-reference.py)通过 Python 3.11 及以上版本读取 Rust 字段声明、模块标志、枚举选项和调色板键。在脚本中补充中英文用途说明、示例和数值范围，并按需更新展开的默认值和双语指南。重新生成两份字段参考后运行 [Rust 测试](../../tests/config_reference.rs)。测试会比对表中路径与编译后的 Serde 实际接受的字段，并核对默认值示例与 `Config::default()`。指定 `--binary` 后，脚本会用真实 CLI 检查所有配置示例文件、README 与手册中的 TOML 代码块、逐字段示例、数值边界和枚举选项。
 
 ```sh
+python3 scripts/config-reference.py --write
 cargo test --locked --test config_reference
 cargo build --locked --bin ses
-python3 scripts/config-reference.py --write
 python3 scripts/config-reference.py --binary target/debug/ses
 ```
