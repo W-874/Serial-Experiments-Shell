@@ -188,19 +188,6 @@ impl Config {
                 *image = dir.join(&*image);
             }
         }
-        // Reject missing files synchronously before replacing a running config.
-        // Reading and decoding compressed pixels stays off the dispatch thread.
-        self.check_wallpapers(|path| {
-            let metadata = path.metadata().map_err(|e| {
-                format!(
-                    "wallpaper.image {:?}: {e}",
-                    path.file_name().unwrap_or_default()
-                )
-            })?;
-            if !metadata.is_file() || metadata.len() > MAX_FILE as u64 || metadata.len() == 0 {
-                return Err("wallpaper.image must be a regular file of 1 byte to 32 MiB".into());
-            }
-            Ok(())
-        })
+        Ok(())
     }
 }

@@ -77,12 +77,12 @@ in
   ++ cfg.extraPackages
   ++ lib.optional (cfg.fontPackages != [ ]) pkgs.fontconfig;
 
-  # Let the real parser validate the final document, including asset paths.
+  # Let the real parser validate the final document, without opening runtime resources.
   # Cross builds cannot normally run a target executable on the build host.
   configFile =
     if pkgs.stdenv.buildPlatform.canExecute pkgs.stdenv.hostPlatform then
       pkgs.runCommand "ses-config.toml" { preferLocalBuild = true; } ''
-        ${exe} check-config --config ${generated}
+        ${exe} check-config --schema-only --config ${generated}
         cp ${generated} "$out"
       ''
     else

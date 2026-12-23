@@ -144,9 +144,9 @@ def exercise(s, shots):
     s.config.parent.mkdir()
     png = s.config.parent / "fixture.png"
     s.config.write_text(scene("fit"))
-    rejected = s.spawn(s.binary, "daemon", "--mock", "--config", s.config)
-    assert rejected.wait(timeout=5) == 1
-    assert "fixture.png" in s.children[-1][1].read_text()
+    s.start("--fixed-time", "--mock", config=scene("fit"))
+    s.wait(lambda st: st["outputs"][0]["bar"], "bar despite missing image")
+    s.stop()
 
     # Disabled consumers must never require the missing image.
     s.start("--fixed-time", "--mock", config=scene("fit", module=False))
@@ -175,12 +175,12 @@ def exercise(s, shots):
     check(s, "fill", revised)
     valid = png.read_bytes()
     png.unlink()
-    assert "fixture.png" in s.run(s.binary, "reload", success=False)
+    s.ses("reload")
     check(s, "fill", revised)
 
     # Decode failures after config validation must retain prior pixels.
     def decode_error():
-        s.run(s.binary, "check-config", "--config", s.config, success=False)
+        assert "OK" in s.run(s.binary, "check-config", "--config", s.config)
         s.ses("reload")
         check(s, "fill", revised, error=True)
         png.write_bytes(valid)
@@ -197,7 +197,7 @@ def exercise(s, shots):
     decode_error()
     with png.open("r+b") as stream:
         stream.truncate(32 * 1024**2 + 1)
-    s.run(s.binary, "reload", success=False)
+    s.ses("reload")
     check(s, "fill", revised)
     png.write_bytes(valid)
     Image.new("RGB", (48, 64), JPEG).save(png.with_name("photo.jpg"), quality=100)

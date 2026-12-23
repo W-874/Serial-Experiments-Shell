@@ -381,7 +381,18 @@ impl Refresh {
         let fonts = fonts_changed
             .then(|| text::Fonts::new(theme, icons))
             .transpose()?;
-        let pixels = load_cover(theme)?;
+        let pixels = match load_cover(theme) {
+            Ok(p) => p,
+            Err(_) => {
+                eprintln!("warning: theme.mediaCover unavailable, retaining previous cover");
+                return Ok(Self {
+                    fonts,
+                    cover: previous,
+                    fonts_changed,
+                    cover_changed: false,
+                });
+            }
+        };
         let cover_changed = previous.as_deref() != pixels.as_ref();
         let cover = if cover_changed {
             pixels.map(Arc::new)
@@ -401,7 +412,12 @@ impl Renderer {
     pub fn new(theme: &Theme, icons: bool) -> Result<Self, String> {
         Ok(Self {
             text: TextMetrics::new(theme, icons)?,
-            cover: load_cover(theme)?.map(Arc::new),
+            cover: load_cover(theme)
+                .unwrap_or_else(|_| {
+                    eprintln!("warning: theme.mediaCover unavailable");
+                    None
+                })
+                .map(Arc::new),
         })
     }
     pub(crate) fn fallback(&self) -> Option<Arc<Pixmap>> {

@@ -563,8 +563,8 @@ mediaCover = "user.png"
     assert color_at_center() == first
 
     cover.write_bytes(b"invalid")
-    assert "PNG" in s.run(s.binary, "reload", success=False)
-    assert panel(s, "clock")["reloads"] == old["reloads"]
+    s.ses("reload")
+    assert panel(s, "clock")["reloads"] > old["reloads"]
     assert color_at_center() == first
 
     Image.new("RGB", (8, 4), second).save(cover)

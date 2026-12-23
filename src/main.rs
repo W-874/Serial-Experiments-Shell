@@ -66,6 +66,7 @@ SCENE  {}", preview::SCENES.join(", "));
     let mut mock = false;
     let mut read_only = false;
     let mut fixed = false;
+    let mut schema_only = false;
     let render = cmd == "render";
     let daemon = cmd == "daemon";
     while let Some(flag) = args.next() {
@@ -74,6 +75,7 @@ SCENE  {}", preview::SCENES.join(", "));
                 .ok_or_else(|| format!("{flag} expects an argument"))
         };
         match flag.as_str() {
+            "--schema-only" if cmd == "check-config" => schema_only = true,
             "--out" if render => dest = Some(PathBuf::from(value()?)),
             "--config" if daemon || render || cmd == "check-config" => {
                 config = Some(PathBuf::from(value()?))
@@ -143,9 +145,19 @@ SCENE  {}", preview::SCENES.join(", "));
             let path = config
                 .or_else(Config::default_path)
                 .ok_or("no XDG_CONFIG_HOME or HOME")?;
-            let cfg = Config::load(&path, optional)?;
-            ses::render::load_cover(&cfg.theme)?;
-            cfg.check_wallpaper_images()?;
+            let cfg = Config::read(&path, optional, schema_only)?;
+            if optional && path.symlink_metadata().is_err() {
+                println!("No configuration file found.\nUsing built-in defaults.");
+                return Ok(());
+            }
+            if !schema_only {
+                if let Err(e) = ses::render::load_cover(&cfg.theme) {
+                    eprintln!("warning: {e}");
+                }
+                if let Err(e) = cfg.check_wallpaper_images() {
+                    eprintln!("warning: wallpaper.image: {e}");
+                }
+            }
             println!("OK {}", path.display());
             Ok(())
         }
@@ -162,7 +174,7 @@ SCENE  {}", preview::SCENES.join(", "));
   ses reload                                  Reread the configuration
   ses quit                                    Stop SES
 
-  ses check-config [--config FILE]
+  ses check-config [--schema-only] [--config FILE]
   ses theme list|licenses|show|check|export|--help
   ses get|subscribe TOPIC [--json]
   ses key KEY [--json]

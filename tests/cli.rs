@@ -300,7 +300,7 @@ fn xdg_selects_one_config_and_only_validates_enabled_assets() {
             format!("OK {}", path.display())
         );
     };
-    expected(&user);
+    assert!(String::from_utf8_lossy(&check().stdout).contains("Using built-in defaults"));
     fs::write(&system, "[osd]\noutput='all'\nposition='bottom-right'\n").unwrap();
     expected(&system);
     std::os::unix::fs::symlink(root.join("dangling"), &user).unwrap();
@@ -312,10 +312,12 @@ fn xdg_selects_one_config_and_only_validates_enabled_assets() {
     fs::write(&user, config.replace("true", "false")).unwrap();
     expected(&user);
     fs::write(&user, config).unwrap();
-    assert!(!check().status.success());
+    expected(&user);
+    assert!(String::from_utf8_lossy(&check().stderr).contains("warning: wallpaper.image"));
     let image = user.with_file_name("photo.png");
     fs::write(&image, b"broken").unwrap();
-    assert!(!check().status.success());
+    expected(&user);
+    assert!(String::from_utf8_lossy(&check().stderr).contains("warning: wallpaper.image"));
     tiny_skia::Pixmap::new(8, 4)
         .unwrap()
         .save_png(&image)

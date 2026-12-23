@@ -374,6 +374,9 @@ impl Config {
         Ok(cfg)
     }
     pub fn load(path: &Path, optional: bool) -> Result<Self, String> {
+        Self::read(path, optional, false)
+    }
+    pub fn read(path: &Path, optional: bool, schema_only: bool) -> Result<Self, String> {
         let mut cfg = match read_limited(path, CONFIG_LIMIT) {
             Ok(bytes) => {
                 let source = std::str::from_utf8(&bytes)
@@ -387,6 +390,12 @@ impl Config {
             }
             Err(e) => return Err(format!("{}: {e}", path.display())),
         };
+        if cfg.enabled(Nearby) && cfg.extensions.nearby.snapshot.is_none() {
+            return Err("extensions.nearby.snapshot is required".into());
+        }
+        if schema_only {
+            return Ok(cfg);
+        }
         let dir = path.parent().unwrap_or_else(|| Path::new("."));
         cfg.load_display(dir)?;
         if cfg.enabled(Nearby) {
