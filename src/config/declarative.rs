@@ -36,7 +36,15 @@ fn location(source: &str, key: &str) -> String {
         .lines()
         .enumerate()
         .find_map(|(i, line)| {
-            let pos = line.split('#').next()?.find(key)?;
+            let line = line.split('#').next()?;
+            let pos = line
+                .match_indices(key)
+                .find(|(i, _)| {
+                    let boundary = |c: char| !c.is_alphanumeric() && c != '-' && c != '_';
+                    line[..*i].chars().next_back().is_none_or(boundary)
+                        && line[i + key.len()..].chars().next().is_none_or(boundary)
+                })?
+                .0;
             Some(format!(
                 "line {}, column {}: ",
                 i + 1,
@@ -132,6 +140,14 @@ pub(super) fn parse(source: &str) -> Result<Config, String> {
         _ => return Err("version must be 1 or 2".into()),
     };
     if old {
+        for name in ["notification", "wallpapper"] {
+            if raw.contains_key(name) || raw.get("modules").is_some_and(|t| t.get(name).is_some()) {
+                return Err(diagnostic(
+                    source,
+                    &unknown(name, Module::ALL.iter().map(|m| m.id())),
+                ));
+            }
+        }
         let cfg = parse_typed(if version.is_none() {
             source
         } else {
@@ -140,15 +156,46 @@ pub(super) fn parse(source: &str) -> Result<Config, String> {
         cfg.validate()?;
         return Ok(cfg);
     }
-    let result = resolve(raw);
-    result.map_err(|e| {
-        let key = e
-            .split_whitespace()
-            .map(|k| k.trim_matches(|c: char| !c.is_alphanumeric() && c != '-'))
-            .find(|k| !k.is_empty() && source.contains(k))
-            .unwrap_or("layout");
-        format!("{}{e}", location(source, key))
-    })
+    resolve(raw).map_err(|e| diagnostic(source, &e))
+}
+
+// The typed validator consumes normalized TOML. Its offsets are meaningless
+// to the user. Recover a field name without echoing its value or comments.
+fn diagnostic(source: &str, error: &str) -> String {
+    let (scope, detail) = error
+        .split_once(": ")
+        .filter(|(k, _)| k.starts_with("outputs."))
+        .unwrap_or(("", error));
+    let mut field = detail.split_whitespace().next().unwrap_or_default();
+    if let Some(unknown) = detail.strip_prefix("unknown field or module ") {
+        field = unknown.split(';').next().unwrap_or_default();
+    }
+    if let Some(duplicate) = detail.strip_prefix("duplicate ") {
+        field = duplicate.split_whitespace().next().unwrap_or_default();
+    }
+    let message = if detail.starts_with("TOML parse error") {
+        if let Some((_, rest)) = detail.split_once(" (")
+            && let Some((key, hint)) = rest.split_once("): ")
+        {
+            field = key;
+            format!("{key}: {hint}")
+        } else {
+            detail
+                .rsplit_once(": ")
+                .map_or("invalid value", |(_, hint)| hint)
+                .to_string()
+        }
+    } else {
+        detail
+            .replace("bar.height", "layout.height")
+            .replace("services.volumeLimit", "modules.audio.volumeLimit")
+    };
+    let prefix = if scope.is_empty() {
+        String::new()
+    } else {
+        format!("{scope}: ")
+    };
+    format!("{}{prefix}{message}", location(source, field))
 }
 fn parse_version_one(raw: Table) -> Result<Config, String> {
     let cfg = parse_typed(&toml::to_string(&raw).map_err(|_| "invalid configuration")?)?;

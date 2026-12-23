@@ -344,7 +344,7 @@ fn color_changes_reuse_masks_and_missing_icon_font_preserves_targets() {
         true,
     )
     .unwrap();
-    let mut fallback = Renderer::new(&Theme::default(), false).unwrap();
+    let mut fallback = Renderer::new(&Theme::default(), true).unwrap();
     assert_pixels(
         &missing.draw(&scene, 1.).unwrap(),
         &fallback.draw(&scene, 1.).unwrap(),

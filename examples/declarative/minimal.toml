@@ -1,0 +1,4 @@
+[layout]
+left = ["workspaces"]
+center = ["clock"]
+right = ["audio", "battery"]

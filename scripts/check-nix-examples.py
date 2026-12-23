@@ -19,6 +19,7 @@ HOME = """
 h: {
   drv = h.home.activationPackage.drvPath;
   inherit (h.programs.ses) enable settings;
+  imported = h.programs.ses.configFile != null;
   installed = builtins.elem h.programs.ses.package h.home.packages;
   files = builtins.attrNames h.xdg.configFile;
 }
@@ -78,7 +79,7 @@ def run(work, args):
     def evaluate(name, attr, expression):
         print(f"Evaluating {name}#{attr}", flush=True)
         result = subprocess.run(
-            [*nix, *flags, f"./{name}#{attr}", "--apply", expression],
+            [*nix, *flags, f"path:{work / name}#{attr}", "--apply", expression],
             cwd=work, capture_output=True, text=True,
         )
         check(result.returncode == 0, result.stderr)
@@ -92,7 +93,7 @@ def run(work, args):
         files = set(home["files"])
         enabled = service != "dms"
         check(home["enable"] == home["installed"] == enabled and
-              ("ses/config.toml" in files) == (enabled and home["settings"] is not None),
+              ("ses/config.toml" in files) == (enabled and (home["settings"] is not None or home["imported"])),
               "Unexpected package or Home Manager configuration")
         for app in ("ses", "dms"):
             for subdir in ("", "graphical-session.target.wants/"):
@@ -169,6 +170,14 @@ def run(work, args):
         (work / "home-bar/home.nix").write_text(module + "\n")
         evaluated[block] = user(homes("home-bar")["demo"])
     check_mappings(evaluated)
+    for example in sorted((ROOT / "examples/declarative").glob("*.nix")):
+        shutil.copyfile(example, work / "home-bar/home.nix")
+        check(user(homes("home-bar")["demo"]) == tomllib.loads(example.with_suffix(".toml").read_text()),
+              f"{example.name} and TOML differ")
+    for option in ("", "settings = {};", "configFile = ./config.toml;"):
+        (work / "home-bar/config.toml").write_text('layout.center=["clock"]')
+        (work / "home-bar/home.nix").write_text("{ programs.ses = { enable = true; " + option + " }; }")
+        user(homes("home-bar")["demo"])
     print(f"Passed {len(FLAKES)} consumer flakes and {len(evaluated)} distinct Nix snippets.")
 
 

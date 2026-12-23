@@ -82,7 +82,7 @@
             # Font-dependent tests run explicitly on the developer's system.
             # Neither the pure build nor the installed package selects fonts.
             cargoTestFlags = [
-              "--workspace" "--lib" "--test" "interaction" "--test" "modules" "--test" "public_components" "--test" "resources" "--test" "services"
+              "--workspace" "--lib" "--test" "interaction" "--test" "modules" "--test" "public_components" "--test" "resources" "--test" "services" "--test" "declarative"
               "--test" "config_reference" "--test" "themes" "--test" "theme_cli"
             ];
           };

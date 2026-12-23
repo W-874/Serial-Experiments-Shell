@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VALID_SUBCOMMANDS = {
     "daemon", "open", "toggle", "close", "reload", "stats", "quit",
     "get", "subscribe", "key", "render", "check-config", "theme",
-    "help", "-h", "--help", "-V", "--version",
+    "config", "wallpaper", "help", "-h", "--help", "-V", "--version",
 }
 VALID_THEME_SUBCOMMANDS = {"list", "licenses", "show", "check", "export", "-h", "--help"}
 SHARED_ONLY = {"manual/development/dependencies.md"}

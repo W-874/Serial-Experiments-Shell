@@ -623,6 +623,11 @@ def sample(path, value):
             lines.append("extensions.nearby.enable = true")
         else:
             lines.append('extensions.nearby.snapshot = "nearby.json"')
+    if path.split(".")[-1] in ("left", "center", "right"):
+        # A slot is legal on its own even if a different inherited group
+        # already contains it. Isolate placement from duplicate detection.
+        prefix, region = path.rsplit(".", 1)
+        lines.extend(f"{prefix}.{other} = []" for other in ("left","center","right") if other != region)
     if path == "controlCenter.exclude":
         # Isolate allowed IDs from the independent pinned/exclude conflict rule.
         lines.append("controlCenter.pinned = []")
@@ -651,13 +656,10 @@ def probes(path, kind):
     elif kind == "Vec<Module>":
         if key.startswith("controlCenter."):
             allowed = module_list("COLLECT")
-        elif key == "bar.right":
-            allowed = ["control-center", *module_list("COLLECT")]
         elif key == "bar.iconOnly":
             allowed = module_list("PERCENTAGES")
         else:
-            # The default left and center arrays include every legal ID.
-            allowed = DEFAULTS["bar"][key.split(".")[-1]]
+            allowed = [m for m in FLAGS if m not in ("osd", "wallpaper")]
         for ident in FLAGS:
             yield [ident], ident in allowed
         yield [allowed[0], allowed[0]], key.startswith("controlCenter.")

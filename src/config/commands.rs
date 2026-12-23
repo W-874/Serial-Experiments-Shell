@@ -236,6 +236,23 @@ pub fn command(mut args: impl Iterator<Item = String>) -> Result<String, String>
             doc["modules"][m.id()]["enable"] = V::Boolean(target.local(m));
         }
     }
+    if op == "show" {
+        // Resolve omitted module parameters from the checked standard example.
+        // A preset provides its own palette. Never mix in another preset.
+        let mut base =
+            toml::from_str::<Table>(&defaults()?).map_err(|_| "invalid standard configuration")?;
+        base.remove("theme");
+        super::declarative::overlay(&mut base, doc);
+        doc = base;
+        let mode = format!("{:?}", target.wallpaper.mode).to_ascii_lowercase();
+        doc["modules"]["wallpaper"]["mode"] = V::from(mode);
+        if target.wallpaper.image.is_none() {
+            doc["modules"]["wallpaper"]
+                .as_table_mut()
+                .unwrap()
+                .remove("image");
+        }
+    }
     let mut text = output(&doc)?;
     if op == "show" {
         for (m, reason) in &target.resolved.reasons {

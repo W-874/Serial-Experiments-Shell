@@ -9,6 +9,7 @@ cargo build --locked --examples --bin ses
 bash scripts/with-test-fonts.sh cargo test --locked --workspace
 python3 scripts/check-docs.py --binary target/debug/ses
 python3 scripts/config-reference.py --binary target/debug/ses
+python3 scripts/declarative-examples.py --binary target/debug/ses
 python3 scripts/check-palettes.py --binary target/debug/ses
 python3 scripts/wiki.py check
 python3 scripts/test-wiki.py

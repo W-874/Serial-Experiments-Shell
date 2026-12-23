@@ -165,41 +165,6 @@ fn placement(width: i32, height: i32, bar: i32, position: Position, margin: i32)
     Rect::new(x.clamp(0, width - w), y.clamp(bar, height - h), w, h)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn never_overlay_bar_or_overflow_tiny_outputs() {
-        for pos in [
-            Position::TopRight,
-            Position::Bottom,
-            Position::Center,
-            Position::TopLeft,
-        ] {
-            assert_eq!(placement(140, 60, 32, pos, 4096), Rect::new(0, 32, 140, 28));
-        }
-    }
-    #[test]
-    fn skips_priming_disappearing_and_disabled_devices() {
-        let level = |percent| {
-            Some(Level {
-                percent,
-                muted: false,
-            })
-        };
-        let mut cfg = Config::default();
-        let start = Levels([None; 3]);
-        let first = Levels([level(10), None, None]);
-        assert!(first.changed(start, &cfg).is_none());
-        assert!(first.changed(first, &cfg).is_none());
-        assert!(start.changed(first, &cfg).is_none());
-        let second = Levels([level(11), None, None]);
-        assert_eq!(second.changed(first, &cfg).unwrap().0, Module::Audio);
-        cfg.modules.insert(Module::Audio, false);
-        assert!(second.changed(first, &cfg).is_none());
-    }
-}
-
 impl App {
     pub(super) fn failure_view(&self, index: usize) -> Option<(Rect, Scene)> {
         let (_, message) = self.failure.as_ref()?;
@@ -234,5 +199,40 @@ impl App {
             );
         }
         Some((rect, scene))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn never_overlay_bar_or_overflow_tiny_outputs() {
+        for pos in [
+            Position::TopRight,
+            Position::Bottom,
+            Position::Center,
+            Position::TopLeft,
+        ] {
+            assert_eq!(placement(140, 60, 32, pos, 4096), Rect::new(0, 32, 140, 28));
+        }
+    }
+    #[test]
+    fn skips_priming_disappearing_and_disabled_devices() {
+        let level = |percent| {
+            Some(Level {
+                percent,
+                muted: false,
+            })
+        };
+        let mut cfg = Config::default();
+        let start = Levels([None; 3]);
+        let first = Levels([level(10), None, None]);
+        assert!(first.changed(start, &cfg).is_none());
+        assert!(first.changed(first, &cfg).is_none());
+        assert!(start.changed(first, &cfg).is_none());
+        let second = Levels([level(11), None, None]);
+        assert_eq!(second.changed(first, &cfg).unwrap().0, Module::Audio);
+        cfg.modules.insert(Module::Audio, false);
+        assert!(second.changed(first, &cfg).is_none());
     }
 }
