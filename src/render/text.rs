@@ -174,6 +174,15 @@ impl Fonts {
     pub fn new(theme: &Theme, icons: bool) -> Result<Self, String> {
         let mut db = fontdb::Database::new();
         let family = load(&mut db, &theme.font, "JetBrains Mono", "SES_FONT", false)
+            .or_else(|| {
+                load(
+                    &mut db,
+                    "JetBrains Mono",
+                    "JetBrains Mono",
+                    "SES_FONT",
+                    false,
+                )
+            })
             .ok_or("missing text font; declare an installed theme.font or an absolute font path")?;
         db.set_monospace_family(&family);
         if load(
@@ -185,10 +194,14 @@ impl Fonts {
         )
         .is_none()
         {
-            if Path::new(&theme.cjk_font).is_absolute() {
-                return Err(format!("cannot load theme.cjkFont: {}", theme.cjk_font));
-            }
-            let _ = load(&mut db, "Source Han Sans SC", "", "", true);
+            let _ = load(
+                &mut db,
+                "Noto Sans CJK SC",
+                "Noto Sans CJK SC",
+                "SES_CJK_FONT",
+                true,
+            )
+            .or_else(|| load(&mut db, "Source Han Sans SC", "", "", true));
         }
         let symbols = if icons {
             load(
@@ -198,12 +211,18 @@ impl Fonts {
                 "SES_ICON_FONT",
                 true,
             )
+            .or_else(|| {
+                load(
+                    &mut db,
+                    "JetBrainsMono Nerd Font",
+                    "JetBrainsMono Nerd Font",
+                    "SES_ICON_FONT",
+                    true,
+                )
+            })
         } else {
             None
         };
-        if icons && symbols.is_none() && Path::new(&theme.icon_font).is_absolute() {
-            return Err(format!("cannot load theme.iconFont: {}", theme.icon_font));
-        }
         let system = FontSystem::new_with_locale_and_db("zh-CN".into(), db);
         Ok(Self {
             system,

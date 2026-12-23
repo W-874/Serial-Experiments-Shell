@@ -17,13 +17,18 @@ impl View<'_> {
         // Direct CLI panels share the same sections without inheriting the
         // other hub modules, their controls, or their subscriptions.
         let hub = p.root == Clock;
+        let cfg = shell.cfg.screen(&p.output);
         let media = s
             .media
             .track
             .as_ref()
-            .filter(|_| (hub || p.root == Media) && shell.cfg.enabled(Media) && s.ready(Media));
-        let notifications = hub && shell.available(Notifications) && s.ready(Notifications);
-        let calendar = (hub || p.root == Calendar) && shell.cfg.enabled(Calendar);
+            .filter(|_| (hub || p.root == Media) && cfg.local(Media) && s.ready(Media));
+        let notifications = hub
+            && cfg.local(Notifications)
+            && shell.available(Notifications)
+            && s.ready(Notifications);
+        let calendar =
+            (hub || p.root == Calendar) && cfg.local(Calendar) || hub && cfg.clock_calendar();
         let left = media.is_some() || notifications;
         let split = left && calendar && width >= 720;
         let w = width.min(360);
@@ -53,7 +58,7 @@ impl View<'_> {
             h = h.max(y + 300);
         }
         if h == 0 {
-            let message = if shell.cfg.enabled(Media) {
+            let message = if cfg.local(Media) {
                 let health = s.health(Provider::Media);
                 if matches!(health.status, Status::Ready | Status::Unavailable) {
                     "暂无正在播放的媒体"

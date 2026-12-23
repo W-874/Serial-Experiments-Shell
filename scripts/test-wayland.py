@@ -413,7 +413,7 @@ def declarative_links(s):
     old = height(31)
     # A non-atomic unlink followed by a new symlink has no CLOSE_WRITE.
     s.config.unlink()
-    s.wait(lambda st: st["rejected"] > old["rejected"], "keep old config during link switch")
+    height(26)  # No file left. Restore built-in defaults.
     s.config.symlink_to(second)
     old = height(32)
     alias = s.config.with_suffix(".new")
@@ -438,7 +438,7 @@ def declarative_links(s):
         s.config.parent.mkdir()
         s.config.symlink_to(target)
         height(size)
-        # Keep all previous generations on disk. The one inotify watch must
+        # Keep all previous generations on disk. The user file watch must
         # refer to the new directory, even when mkdir raced re-registration.
         watches = []
         for fd in Path(f"/proc/{s.daemon.pid}/fdinfo").iterdir():
@@ -447,7 +447,7 @@ def declarative_links(s):
                                if line.startswith("inotify wd:"))
             except FileNotFoundError:
                 continue
-        assert len(watches) == 1 and f"ino:{s.config.parent.stat().st_ino:x} " in watches[0]
+        assert len(watches) == 2 and any(f"ino:{s.config.parent.stat().st_ino:x} " in watch for watch in watches)
     old = s.ses("stats")
     (stale / "config.toml").unlink()
     s.ses("reload")
@@ -515,10 +515,10 @@ print(os.environ['SES_FONT'], end='')
     assert st["reloads"] == before["reloads"] + 1
     s.config.write_text('[theme]\nfont = "Hung Resolver"\n')
     until(lambda: (s.root / "hung").exists(), message="hung private resolver reached")
-    failed = s.wait(lambda v: not v["reloading"] and v["rejected"] > st["rejected"],
-                    "reap overdue resolver")
-    assert failed["outputs"][0]["bar"]["height"] == 33
-    assert failed["reloads"] == st["reloads"]
+    fallback = s.wait(lambda v: not v["reloading"] and v["reloads"] > st["reloads"],
+                      "reap overdue resolver and use the fallback font")
+    assert fallback["outputs"][0]["bar"]["height"] == 26
+    assert fallback["rejected"] == st["rejected"]
     assert not (Path("/proc") / (s.root / "hung").read_text()).exists()
     s.change("[bar]\nheight=29\n")
     s.wait(lambda v: v["outputs"][0]["bar"]["height"] == 29, "reload after resolver timeout")
@@ -603,8 +603,8 @@ mediaCover = "user.png"
     assert color_at_center(presets[-1]) == second
     old = s.ses("stats")
     s.config.write_text(base + 'iconFont = "/no/such/SES-font.ttf"\n')
-    s.wait(lambda st: st["rejected"] > old["rejected"], "unreadable icon font")
-    assert panel(s, "clock")["reloads"] == old["reloads"]
+    s.wait(lambda st: st["reloads"] > old["reloads"], "icon font fallback")
+    assert panel(s, "clock")["rejected"] == old["rejected"]
     assert color_at_center() == second
     s.change(base)
 

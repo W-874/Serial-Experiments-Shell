@@ -133,6 +133,9 @@ SCENE  {}", preview::SCENES.join(", "));
                 "disabled"=>format!("{code}: {module} is disabled. Set modules.{module}.enable = true or add it to layout."),
                 "output-unavailable"|"no-output"=>format!("{code}: requested display is not connected."),
                 "unavailable"=>format!("{code}: {module} is unavailable. Check device, service ownership and read-only mode."),
+                "read-only"=>format!("{code}: SES was started in read-only mode."),
+                "permission-denied"=>format!("{code}: access denied by the system service."),
+                _ if code.starts_with("SES IPC:")=>format!("{code}. Check that ses daemon is running in this Wayland session."),
                 _=>code
             })?;
             println!("{reply}");
@@ -164,6 +167,11 @@ SCENE  {}", preview::SCENES.join(", "));
             if optional && path.symlink_metadata().is_err() {
                 println!("No configuration file found.\nUsing built-in defaults.");
                 return Ok(());
+            }
+            if !cfg.resolved.declarative {
+                eprintln!(
+                    "Legacy configuration (v1). Preview the upgrade with ses config migrate --config FILE."
+                );
             }
             if !schema_only {
                 if let Err(e) = ses::render::load_cover(&cfg.theme) {

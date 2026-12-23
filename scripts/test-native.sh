@@ -42,7 +42,7 @@ run_suite() {
 for name in power profiles audio media radios agents network_details disconnect bluetooth_details bluetooth_pairing lifecycle; do
     run_suite devices "$name"
 done
-for name in desktop service_scope tray_scope observe panels keys session focus notifications tray launcher ime clipboard wallpaper osd daily daily-niri bindings; do
+for name in declarative desktop service_scope tray_scope observe panels keys session focus notifications tray launcher ime clipboard wallpaper osd daily daily-niri bindings; do
     run_suite desktop "$name"
 done
 printf '\n%d private integration suites passed.\n' "$passed"

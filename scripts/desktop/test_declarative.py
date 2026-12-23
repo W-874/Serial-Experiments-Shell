@@ -1,0 +1,173 @@
+"""Live configuration, click targets and managed images in disposable sessions."""
+import argparse
+from pathlib import Path
+import subprocess
+import sys
+
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from headless import Session, until
+
+CLOCK = '[layout]\ncenter=["clock"]\n'
+WALL = 'modules.wallpaper.enable=true\n' + CLOCK
+
+
+def save(s, shots, name):
+    if shots:
+        shots.mkdir(parents=True, exist_ok=True)
+        s.shot(shots / f"{name}.png")
+
+
+def outputs(st):
+    return {o["name"]: o for o in st["outputs"]}
+
+
+def pixels(s, wanted, output="HEADLESS-1"):
+    def ready():
+        path = s.root / "actual.png"
+        s.run("grim", "-o", output, "-s", "1", path)
+        with Image.open(path) as frame:
+            got = frame.getpixel((200, 300))[:3]
+            return max(abs(a-b) for a, b in zip(got, wanted)) <= 3
+    until(ready, message=f"{output} background {wanted}")
+
+
+def clock(s, shots):
+    s.seat()
+    s.start(config=CLOCK)
+    state = s.wait(lambda st: st["outputs"][0]["bar"], "clock")
+    assert state["services"]["subscriptions"] == 0
+    assert state["outputs"][0]["surfaces"] == 1 and not state["panel"]
+    save(s, shots, "clock-only")
+    s.change("")
+    s.wait(lambda st: st["outputs"][0]["surfaces"] == 0, "no reserved area")
+    until(lambda: s.query("get_workspaces")[0]["rect"]["y"] == 0)
+    s.change('modules.launcher.enable=true\nlayout.hidden=["launcher"]')
+    s.ses("toggle", "launcher")
+    s.wait(lambda st: st["outputs"][0]["panel"] and not st["outputs"][0]["bar"], "hidden launcher")
+    s.config.write_text('modules.wallpapper.enable=true')
+    s.wait(lambda st: st["rejected"] and st["outputs"][0]["osd"] and st["panel"] == "launcher",
+           "in-process error with previous panel")
+    save(s, shots, "reload-feedback")
+    s.change(CLOCK)
+    s.wait(lambda st: not st["panel"] and not st["outputs"][0]["osd"], "recovery")
+    s.stop()
+    print("Clock only, empty file, hidden launcher, rejected reload and recovery OK")
+
+
+def layout(s, shots):
+    s.seat()
+    s.start("--fixed-time", config="""
+[layout]
+left=["clock"]
+center=["workspaces"]
+right=["control-center","audio"]
+control-center=["launcher","calendar","power"]
+""")
+    for w, h, scale in [(1024, 768, 1), (1280, 800, 1), (1366, 768, 1), (1920, 1080, 1),
+                        (1920, 1080, 1.25), (1920, 1080, 2)]:
+        s.swaymsg(f"output HEADLESS-1 mode {w}x{h} scale {scale}")
+        width = int(w / scale)
+        s.wait(lambda st: (b := st["outputs"][0]["bar"]) and b["width"] == width
+               and b["scale120"] == scale*120, "scaled layout")
+        for pos, name in [(20, "clock"), (width-12, "audio"), (width-48, "control-center")]:
+            s.click(pos, 12)
+            state = s.wait(lambda st: st["panel"] == name and st["outputs"][0]["panel"], name)
+            rect = state["outputs"][0]["panel"]
+            assert rect["x"] <= pos <= rect["x"] + rect["width"] <= width
+            if name == "control-center":
+                save(s, shots, f"controls-{w}-{scale}")
+            s.ses("close")
+            s.wait(lambda st: not st["outputs"][0]["panel"], "closed")
+    s.stop()
+    print("Left clock, right audio and ordered controls at six sizes/scales OK")
+
+
+def wallpaper(s, shots):
+    s.seat()
+    s.start(config=WALL)
+    def cli(*args, **kwargs):
+        return s.run(s.binary, "wallpaper", *args, **kwargs)
+    red, green, blue = (187, 50, 56), (49, 134, 95), (47, 86, 137)
+    for ext, color in [("png", red), ("jpg", green), ("webp", blue)]:
+        source = s.root / f"source.{ext}"
+        Image.new("RGB", (80, 60), color).save(source)
+        cli("set", source)
+        source.unlink()
+        pixels(s, color)
+    current = Path(cli("get"))
+    data = current.read_bytes()
+    cli("set", current)
+    bad = s.root / "broken.png"
+    bad.write_bytes(b"invalid")
+    assert "invalid" in cli("set", bad, success=False) and current.read_bytes() == data
+    s.stop()
+    s.start(config=WALL)
+    pixels(s, blue)
+    # Install a generation by atomic symlink swap, including an absent output.
+    generation = s.root / "generation"
+    generation.write_text(WALL + """
+[outputs.HEADLESS-2.layout]
+left=["clock"]
+center=[]
+height=32
+[outputs.DP-99.modules.wallpaper]
+image="/unmounted/missing.png"
+""")
+    link = s.root / "new"
+    link.symlink_to(generation)
+    link.replace(s.config)
+    s.wait(lambda st: st["reloads"] and not st["wallpaper"]["error"], "new generation")
+    pixels(s, blue)
+    s.add_monitor()
+    image = s.root / "second.png"
+    Image.new("RGB", (8, 8), green).save(image)
+    cli("set", image, "--output", "HEADLESS-2")
+    pixels(s, green, "HEADLESS-2")
+    pixels(s, blue)
+    assert outputs(s.ses("stats"))["HEADLESS-2"]["bar"]["height"] == 32
+    save(s, shots, "two-outputs")
+    s.change(generation.read_text() + "\n[outputs.HEADLESS-2]\nenable=false")
+    s.wait(lambda st: not outputs(st)["HEADLESS-2"]["surfaces"], "second disabled")
+    pixels(s, blue)
+    s.unplug()
+    s.change(generation.read_text())
+    s.swaymsg("create_output")
+    s.wait(lambda st: len(st["outputs"]) == 2, "hotplug")
+    second = next(o for o in outputs(s.ses("stats")) if o != "HEADLESS-1")
+    pixels(s, green if second == "HEADLESS-2" else blue, second)
+    cli("reset", "--output", "HEADLESS-2")
+    assert image.exists()
+    s.change('modules.wallpaper.image="wall.png"\n' + CLOCK)
+    s.wait(lambda st: st["wallpaper"]["error"] and st["outputs"][0]["bar"], "missing file")
+    wall = s.root / "wall.png"
+    image.replace(wall)
+    pixels(s, green)
+    wall.write_bytes(b"corrupt")
+    s.wait(lambda st: st["wallpaper"]["error"], "broken")
+    pixels(s, green)
+    Image.new("RGB", (8, 8), red).save(wall)
+    pixels(s, red)
+    Image.new("RGB", (8, 8), green).save(image)
+    link.symlink_to(image)
+    link.replace(wall)
+    pixels(s, green)
+    result = subprocess.run([s.binary, "wallpaper", "set", image], env=s.env, text=True,
+                            capture_output=True, check=True, timeout=8)
+    assert "overrides" in result.stderr
+    cli("reset")
+    assert not current.exists() and image.exists()
+    pixels(s, green)
+    s.stop()
+    print("PNG/JPEG/WebP, restart, generations, hotplug, atomic writes, symlinks and reset OK")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--binary", type=Path, default=Path("target/debug/ses"))
+    parser.add_argument("--shots", type=Path)
+    args = parser.parse_args()
+    for scenario in [clock, layout, wallpaper]:
+        with Session(args.binary) as session:
+            scenario(session, args.shots)

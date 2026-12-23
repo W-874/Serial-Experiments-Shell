@@ -328,7 +328,18 @@ def exercise(apps, service):
     a.type("蓝器 hello")
     chord("Left", True)
     a.shot("editor-selection")
+    updated = a.config
+    for change in ("\n[theme]\naccent='#7dcfff'", "\n[services]\nvolumeLimit=85"):
+        updated += change
+        s.change(updated)
+        a.state(count=0)
+    updated = updated.replace("[bar]", "[bar]\nheight=32")
+    s.change(updated)
+    updated = updated.replace("[modules]", "[modules]\nwallpaper=true")
+    s.change(updated + "\n[wallpaper]\nmode='solid'\ncolor='#282830'")
+    a.state(count=0)
     chord("x")
+    s.change(a.config)
     until(lambda: s.run("wl-paste", "-n") == "hello", message="cut selected word")
     a.key("BackSpace")
     a.state(count=1)

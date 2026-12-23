@@ -166,6 +166,8 @@ struct App {
     reload: reload::Reload,
     feed: desktop::Feed,
     config: PathBuf,
+    optional: bool,
+    failure: Option<(Instant, String)>,
     icons: bool,
     fixed: bool,
     dirty: bool,
@@ -305,7 +307,12 @@ impl App {
         }
         self.readers.demand(&self.shell, &mut demand);
         self.shell.demand(demand);
-        self.shell.sync_clipboard(self.named_display);
+        let clipboard = self.shell.cfg.local(Module::Clipboard)
+            || self
+                .screens
+                .iter()
+                .any(|s| self.shell.cfg.on_output(&s.name, Module::Clipboard));
+        self.shell.sync_clipboard(self.named_display, clipboard);
     }
 
     fn receive_devices(&mut self) {
@@ -481,13 +488,15 @@ impl App {
             } else {
                 self.screens[i].tooltip = None;
             }
-            if let Some((rect, scene)) = self.osd.as_ref().and_then(|o| {
-                o.view(
-                    &self.shell.cfg,
-                    &self.screens[i],
-                    i == self.active_screen(),
-                    bar,
-                )
+            if let Some((rect, scene)) = self.failure_view(i).or_else(|| {
+                self.osd.as_ref().and_then(|o| {
+                    o.view(
+                        &self.shell.cfg,
+                        &self.screens[i],
+                        i == self.active_screen(),
+                        bar,
+                    )
+                })
             }) {
                 self.show(i, Role::Osd, rect, scene, vec![])?;
             } else {
@@ -616,6 +625,14 @@ impl App {
                     panel.keyboard_open = true;
                 }
                 if !opened {
+                    if self.shell.state().read_only()
+                        && matches!(
+                            module,
+                            Module::Tray | Module::Clipboard | Module::Notifications | Module::Lock
+                        )
+                    {
+                        return Err("read-only".into());
+                    }
                     return Err("unavailable".into());
                 }
                 self.clear_input();
@@ -723,6 +740,14 @@ impl App {
         self.dirty |= self.wallpapers.expire(now);
         self.dirty |= self.shell.expire(now);
         self.dirty |= self.shell.retry_clipboard(now);
+        if self
+            .failure
+            .as_ref()
+            .is_some_and(|(until, _)| *until <= now)
+        {
+            self.failure = None;
+            self.dirty = true;
+        }
         if self.osd.as_ref().is_some_and(|o| o.until <= now) {
             self.osd = None;
             self.dirty = true;
@@ -783,6 +808,7 @@ impl App {
             self.selection.deadline(),
             self.readers.deadline(),
             self.osd.as_ref().map(|o| o.until),
+            self.failure.as_ref().map(|v| v.0),
             self.feed.deadline(),
             self.next_second,
             self.next_minute,
@@ -812,7 +838,15 @@ pub fn run(options: Options) -> Result<()> {
         .ok_or("no XDG_CONFIG_HOME or HOME")?;
     let config = std::path::absolute(path).map_err(|e| e.to_string())?;
     // Cover changes during initial font loading and Wayland setup.
-    let config_watch = watch::watch(&config);
+    let paths = if optional {
+        Config::candidates()
+    } else {
+        vec![config.clone()]
+    };
+    let watches = paths
+        .into_iter()
+        .map(|path| (watch::watch(&path), path))
+        .collect::<Vec<_>>();
     let cfg = Config::load(&config, optional)?;
     let named_display = std::env::var_os("WAYLAND_SOCKET").is_none();
     let conn = Connection::connect_to_env().map_err(|e| {
@@ -918,6 +952,8 @@ pub fn run(options: Options) -> Result<()> {
         shell,
         feed: desktop::Feed::new(options.mock, cfg.compositor.adapter),
         config,
+        optional,
+        failure: None,
         icons: options.icons,
         fixed: options.fixed,
         dirty: true,
@@ -951,27 +987,29 @@ pub fn run(options: Options) -> Result<()> {
             },
         )
         .map_err(|e| e.to_string())?;
-    match config_watch {
-        Ok((fd, mut watcher)) => {
-            event_loop
-                .handle()
-                .insert_source(
-                    Generic::new(fd, Interest::READ, Mode::Level),
-                    move |_, fd, app| {
-                        match watcher.changed(fd, &app.config) {
-                            Ok(true) => app.request_reload(None),
-                            Ok(false) => {}
-                            Err(e) => {
-                                eprintln!("ses: config watch disabled: {e}");
-                                return Ok(PostAction::Remove);
+    for (config_watch, path) in watches {
+        match config_watch {
+            Ok((fd, mut watcher)) => {
+                event_loop
+                    .handle()
+                    .insert_source(
+                        Generic::new(fd, Interest::READ, Mode::Level),
+                        move |_, fd, app| {
+                            match watcher.changed(fd, &path) {
+                                Ok(true) => app.request_reload(None),
+                                Ok(false) => {}
+                                Err(e) => {
+                                    eprintln!("ses: config watch disabled: {e}");
+                                    return Ok(PostAction::Remove);
+                                }
                             }
-                        }
-                        Ok(PostAction::Continue)
-                    },
-                )
-                .map_err(|e| e.to_string())?;
+                            Ok(PostAction::Continue)
+                        },
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
+            Err(e) => eprintln!("ses: config watch unavailable ({e}); use ses reload"),
         }
-        Err(e) => eprintln!("ses: config watch unavailable ({e}); use ses reload"),
     }
     loop {
         let now = Instant::now();

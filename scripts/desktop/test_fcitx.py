@@ -135,6 +135,7 @@ def exercise(s, fcitx, shots, nested, stack, shuangpin=False):
         s.shot(shots / "fcitx-candidates.png")
     s.wait(lambda st: st["frames"] > initial["frames"] and st["keyboardFocus"]
            and (st.get("launcher") or {}).get("count") == 5, "preedit without filtering")
+    s.change(s.config.read_text() + "\n[theme]\naccent=\"#7dcfff\"\n")
     send("select")
     st = matches(2)
     assert "你好" not in json.dumps(st, ensure_ascii=False)

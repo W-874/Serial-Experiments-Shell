@@ -199,3 +199,40 @@ mod tests {
         assert!(second.changed(first, &cfg).is_none());
     }
 }
+
+impl App {
+    pub(super) fn failure_view(&self, index: usize) -> Option<(Rect, Scene)> {
+        let (_, message) = self.failure.as_ref()?;
+        let screen = &self.screens[index];
+        let cfg = self.shell.cfg.screen(&screen.name);
+        if index != self.active_screen() || cfg.resolved.off {
+            return None;
+        }
+        let w = screen.w.min(660);
+        let h = screen.h.min(94);
+        let rect = Rect::new((screen.w - w) / 2, (screen.h - h - 32).max(0), w, h);
+        let t = &cfg.theme;
+        let mut scene = Scene::new(w, h, t.surface);
+        scene.text(
+            Rect::new(14, 7, w - 28, 24),
+            "SES · Reload failed. Previous settings kept.",
+            14,
+            t.accent,
+            Align::Left,
+        );
+        let split = message
+            .char_indices()
+            .nth(((w - 28).max(8) / 8) as usize)
+            .map_or(message.len(), |p| p.0);
+        for (n, line) in [&message[..split], &message[split..]].iter().enumerate() {
+            scene.text(
+                Rect::new(14, 34 + n as i32 * 24, w - 28, 24),
+                *line,
+                12,
+                t.foreground,
+                Align::Left,
+            );
+        }
+        Some((rect, scene))
+    }
+}

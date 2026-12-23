@@ -44,6 +44,7 @@ impl App {
         }
         let (tx, rx) = mpsc::sync_channel(1);
         let path = self.config.clone();
+        let optional = self.optional;
         let old = self.shell.cfg.theme.clone();
         let cover = self.renderer.fallback();
         let icons = self.icons;
@@ -52,7 +53,12 @@ impl App {
             .name("ses-reload".into())
             .spawn(move || {
                 let result = std::panic::catch_unwind(|| -> Candidate {
-                    let cfg = Config::load(&path, false)?;
+                    let selected = if optional {
+                        Config::default_path().unwrap_or(path)
+                    } else {
+                        path
+                    };
+                    let cfg = Config::load(&selected, optional)?;
                     let refresh = Refresh::prepare(&old, &cfg.theme, icons, cover)?;
                     Ok((cfg, refresh))
                 })
@@ -89,12 +95,26 @@ impl App {
     fn publish_reload(&mut self, candidate: Candidate) {
         let result = match candidate {
             Ok((cfg, refresh)) => {
+                if self.failure.take().is_some() {
+                    self.dirty = true;
+                }
                 self.apply_config(cfg, refresh);
                 self.stats.reloads += 1;
                 Ok(self.panel_status())
             }
             Err(error) => {
                 self.stats.rejected += 1;
+                // Only surface sanitized validation diagnostics, never an OS path or a source line.
+                let detail = error
+                    .split_once(": ")
+                    .map(|(_, msg)| msg)
+                    .filter(|msg| msg.starts_with("line ") || msg.starts_with("TOML parse error"))
+                    .unwrap_or("Check the file with ses check-config");
+                self.failure = Some((
+                    std::time::Instant::now() + std::time::Duration::from_secs(5),
+                    detail.chars().take(150).collect(),
+                ));
+                self.dirty = true;
                 // Raw parser diagnostics may include private TOML source.
                 if self.reload.replies.is_empty() {
                     eprintln!("ses: configuration rejected, keeping previous settings");

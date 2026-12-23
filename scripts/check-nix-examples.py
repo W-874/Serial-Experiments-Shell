@@ -91,20 +91,21 @@ def run(work, args):
     def user(home, service=None):
         files = set(home["files"])
         enabled = service != "dms"
-        check(home["enable"] == home["installed"] == ("ses/config.toml" in files) == enabled,
+        check(home["enable"] == home["installed"] == enabled and
+              ("ses/config.toml" in files) == (enabled and home["settings"] is not None),
               "Unexpected package or Home Manager configuration")
         for app in ("ses", "dms"):
             for subdir in ("", "graphical-session.target.wants/"):
                 unit = f"systemd/user/{subdir}{app}.service"
                 check((unit in files) == (app == service), f"Unexpected unit selection for {unit}")
         settings = home["settings"]
-        if enabled:
+        if enabled and settings is not None:
             text = "".join(toml(settings))
             check(tomllib.loads(text) == settings, "Lossy TOML conversion")
             if args.binary:
                 config = work / "evaluated.toml"
                 config.write_text(text)
-                subprocess.run([args.binary, "check-config", "--config", config], cwd=work, check=True)
+                subprocess.run([args.binary, "check-config", "--schema-only", "--config", config], cwd=work, check=True)
         return settings
 
     def homes(name):

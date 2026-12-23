@@ -21,11 +21,8 @@ pub(super) struct Clips {
 }
 
 impl Shell {
-    pub(crate) fn sync_clipboard(&mut self, named_display: bool) {
-        if self.state().is_mock()
-            || self.state().read_only()
-            || !self.cfg.enabled(Module::Clipboard)
-        {
+    pub(crate) fn sync_clipboard(&mut self, named_display: bool, wanted: bool) {
+        if self.state().is_mock() || self.state().read_only() || !wanted {
             self.reset_clips(self.cfg.enabled(Module::Clipboard));
             return;
         }

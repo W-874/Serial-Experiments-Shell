@@ -13,7 +13,6 @@ pub struct Resolved {
     pub screens: BTreeMap<String, Config>,
     pub local_wall: bool,
     pub fixed_wall: bool,
-    pub declared: Option<String>,
 }
 const REGIONS: [&str; 4] = ["left", "center", "right", "control-center"];
 fn section(t: &mut Table, key: &str) -> Result<Table, String> {
@@ -158,10 +157,8 @@ fn parse_version_one(raw: Table) -> Result<Config, String> {
 }
 
 fn resolve(mut raw: Table) -> Result<Config, String> {
-    let source = toml::to_string(&raw).map_err(|_| "invalid configuration")?;
     let outputs = section(&mut raw, "outputs")?;
     let mut cfg = scope(raw.clone())?;
-    cfg.resolved.declared = Some(source);
     for (name, v) in outputs {
         if name.trim().is_empty() || name.len() > 256 || name.chars().any(char::is_control) {
             return Err("invalid output name".into());
@@ -262,6 +259,7 @@ fn scope_inner(mut raw: Table, suppressed: &[String]) -> Result<Config, String> 
         ..Default::default()
     };
     let hidden = ids(&mut layout, "hidden")?;
+    let explicit_controls = layout.contains_key("control-center");
     let mut places = [vec![], vec![], vec![], vec![]];
     let mut seen = BTreeSet::new();
     for (i, key) in REGIONS.iter().enumerate() {
@@ -344,7 +342,10 @@ fn scope_inner(mut raw: Table, suppressed: &[String]) -> Result<Config, String> 
                 list.retain(|&n| n != m);
             }
         } else if pos.is_none() && m.placeable() && !suppressed.iter().any(|s| s == id) {
-            places[m.default_region()].push(m);
+            let region = m.default_region();
+            if region != 3 || !explicit_controls {
+                places[region].push(m);
+            }
         }
         if m == Wallpaper {
             res.fixed_wall = fixed_wall(&V::Table(settings.clone()));
@@ -467,6 +468,13 @@ impl Config {
     }
     pub fn on_output(&self, name: &str, m: Module) -> bool {
         self.screen(name).local(m)
+    }
+    // A clock can show a local calendar on click without subscribing to any service.
+    pub fn clock_calendar(&self) -> bool {
+        self.resolved
+            .reasons
+            .get(&Calendar)
+            .is_some_and(|r| r == "not configured")
     }
     pub fn clock_format(&self) -> &str {
         self.resolved.clock.as_deref().unwrap_or("%H:%M")

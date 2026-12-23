@@ -114,9 +114,9 @@ impl Shell {
             demand.approval = Provider::of(panel.section());
         }
         match panel.section() {
-            Clock if self.cfg.enabled(Media) => demand.request(Media, true),
+            Clock if self.cfg.on_output(&panel.output, Media) => demand.request(Media, true),
             Mic => demand.request(Mic, false),
-            Battery if self.cfg.enabled(PowerProfiles) => {
+            Battery if self.cfg.on_output(&panel.output, PowerProfiles) => {
                 demand.request(Battery, true);
                 demand.request(PowerProfiles, true);
             }
@@ -362,6 +362,7 @@ impl Shell {
                 _ => true,
             }
             && (m != Clock
+                || self.cfg.clock_calendar()
                 || [Calendar, Media, Notifications]
                     .into_iter()
                     .any(|x| self.available(x)))
@@ -979,7 +980,8 @@ impl Shell {
             }
             Key::Left | Key::Right
                 if matches!(p.location.page, Page::Main(Clock | Calendar))
-                    && self.cfg.enabled(Calendar) =>
+                    && (self.cfg.on_output(&p.output, Calendar)
+                        || self.cfg.screen(&p.output).clock_calendar()) =>
             {
                 let output = p.output.clone();
                 self.activate(

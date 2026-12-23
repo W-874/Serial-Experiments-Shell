@@ -431,7 +431,7 @@ impl Config {
             })
             .map(|p| p.join("ses/config.toml"))
     }
-    pub fn default_path() -> Option<PathBuf> {
+    pub fn candidates() -> Vec<PathBuf> {
         let user = Self::user_path();
         let dirs = std::env::var_os("XDG_CONFIG_DIRS")
             .filter(|s| !s.is_empty())
@@ -445,8 +445,13 @@ impl Config {
                     .filter(|p| p.is_absolute())
                     .map(|p| p.join("ses/config.toml")),
             )
+            .collect()
+    }
+    pub fn default_path() -> Option<PathBuf> {
+        Self::candidates()
+            .into_iter()
             .find(|p| !missing(p))
-            .or(user)
+            .or_else(Self::user_path)
     }
     pub fn enabled(&self, m: Module) -> bool {
         self.local(m)

@@ -127,10 +127,12 @@ fn output(t: &Table) -> Result<String, String> {
     Ok(text)
 }
 pub fn defaults() -> Result<String, String> {
-    output(&export(
+    let mut doc = export(
         include_str!("../../examples/configs/defaults.toml"),
         &Config::default(),
-    )?)
+    )?;
+    doc["modules"]["wallpaper"]["mode"] = V::from("fill");
+    output(&doc)
 }
 pub fn command(mut args: impl Iterator<Item = String>) -> Result<String, String> {
     let op = args
