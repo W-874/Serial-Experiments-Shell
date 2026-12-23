@@ -59,11 +59,18 @@
         in {
           default = pkgs.rustPlatform.buildRustPackage {
             pname = "ses";
-            version = "0.1.0";
+            version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
+            meta = {
+              description = "Modular Wayland bar and desktop panels";
+              homepage = "https://github.com/W-874/Serial-Experiments-Shell";
+              license = lib.licenses.gpl3Plus;
+              platforms = [ "x86_64-linux" "aarch64-linux" ];
+              mainProgram = "ses";
+            };
             src = lib.fileset.toSource {
               root = ./.;
               fileset = lib.fileset.unions [
-                ./Cargo.toml ./Cargo.lock ./src ./crates ./fixtures ./example.toml ./examples ./tests
+                ./Cargo.toml ./Cargo.lock ./LICENSE ./src ./crates ./fixtures ./example.toml ./examples ./tests
               ];
             };
             cargoLock.lockFile = ./Cargo.lock;
