@@ -16,6 +16,33 @@ fn ses() -> Command {
 }
 
 #[test]
+fn version_is_offline_and_tracks_the_workspace() {
+    for flag in ["--version", "-V"] {
+        let out = ses().arg(flag).output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(
+            out.stdout,
+            concat!("ses ", env!("CARGO_PKG_VERSION"), "\n").as_bytes()
+        );
+        assert!(out.stderr.is_empty());
+        assert!(
+            !ses()
+                .args([flag, "extra"])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    }
+    let help = String::from_utf8(ses().arg("--help").output().unwrap().stdout).unwrap();
+    assert!(help.contains("--version"));
+    assert!(
+        help.lines()
+            .any(|line| line.contains("ses render") && line.contains("--output NAME"))
+    );
+}
+
+#[test]
 fn examples_and_invalid_commands() {
     for file in [
         "example.toml",

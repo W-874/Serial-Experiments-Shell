@@ -114,15 +114,20 @@ fn run() -> Result<(), String> {
             println!("OK {}", path.display());
             Ok(())
         }
+        "--version" | "-V" => {
+            println!("ses {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
         "help" | "-h" | "--help" => {
             println!(
                 "SES · Serial Experiments Shell
+  ses --version|-V
   ses daemon [--config FILE] [--mock] [--read-only] [--fixed-time] [--no-icons]
   ses open|toggle PANEL [--output NAME]
   ses close|reload|stats|quit
   ses get|subscribe TOPIC [--json]
   ses key KEY [--json]
-  ses render [SCENE|all|review] [--out PATH] [--config FILE] [--width N --height N --scale N --no-icons]
+  ses render [SCENE|all|review] [--out PATH] [--config FILE] [--output NAME] [--width N] [--height N] [--scale N] [--no-icons]
   ses check-config [--config FILE]
   ses theme list|licenses|show|check|export|--help
 
