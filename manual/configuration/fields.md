@@ -1,31 +1,149 @@
 # Configuration reference
 
-[简体中文](fields.zh-CN.md) · [Manual](../README.md) · [File locations and reload](README.md) · [Configuration examples](cookbook.md) · [Expanded defaults](../../examples/configs/defaults.toml)
+[简体中文](fields.zh-CN.md) · [Manual](../README.md) · [File locations and reload](README.md) · [Configuration examples](cookbook.md) · [Expanded defaults](../../examples/declarative/default.toml)
+
+Version 2 uses the keys below. A module starts when placed or configured. Explicit false wins. See the [upgrade guide](README.md#upgrade-an-existing-file).
+
+## Version 2 fields
+
+| Field | Type | Example |
+| --- | --- | --- |
+| **`version`** | int | `2` |
+| **`layout.control-center`** | module[] | `["microphone", "clipboard"]` |
+| **`layout.hidden`** | module[] | `["launcher"]` |
+| **`modules.clock.format`** | string | `"%H:%M"` |
+| **`outputs.<name>.enable`** | bool | `false` |
+| **`outputs.<name>.modules.<id>.enable`** | bool | `false` |
+| **`outputs.<name>.layout.hidden`** | module[] | `["tray"]` |
+| **`outputs.<name>.layout.control-center`** | module[] | `[]` |
+| **`compositor.adapter`** | `enum` | `"wayland"` |
+| **`modules.osd.output`** | `string` | `"all"` |
+| **`modules.osd.margin`** | `int` | `24` |
+| **`modules.osd.position`** | `enum` | `"top-right"` |
+| **`modules.osd.timeoutMs`** | `int` | `1200` |
+| **`modules.wallpaper.enable`** | `bool` | `false` |
+| **`modules.wallpaper.color`** | `#RRGGBB` | `"#172033"` |
+| **`modules.wallpaper.mode`** | `enum` | `"fit"` |
+| **`modules.wallpaper.image`** | `path` | `"desktop.png"` |
+| **`modules.launcher.terminal`** | `string[]` | `["foot", "--"]` |
+| **`modules.launcher.history`** | `bool` | `false` |
+| **`modules.clipboard.privacy`** | `bool` | `true` |
+| **`modules.clipboard.historyLimit`** | `int` | `20` |
+| **`modules.clipboard.maxBytes`** | `int` | `4194304` |
+| **`modules.clipboard.filterSensitive`** | `bool` | `true` |
+| **`modules.clipboard.shortNumberFilter`** | `enum` | `"otp"` |
+| **`modules.tray.maxItems`** | `int` | `6` |
+| **`modules.notifications.maxVisible`** | `int` | `2` |
+| **`modules.notifications.historyLimit`** | `int` | `30` |
+| **`modules.notifications.timeoutMs`** | `int` | `3500` |
+| **`modules.notifications.quiet`** | `bool` | `true` |
+| **`modules.notifications.popups`** | `bool` | `false` |
+| **`services.readOnly`** | `bool` | `true` |
+| **`services.externalAgents`** | `bool` | `true` |
+| **`modules.network.agent`** | `bool` | `true` |
+| **`modules.bluetooth.agent`** | `bool` | `true` |
+| **`modules.audio.volumeLimit`** | `int` | `85` |
+| **`theme.preset`** | `string` | `"tokyo-night"` |
+| **`theme.palette.background`** | `#RRGGBB` | `"#0c131c"` |
+| **`theme.palette.surface`** | `#RRGGBB` | `"#111c29"` |
+| **`theme.palette.foreground`** | `#RRGGBB` | `"#f3f5fa"` |
+| **`theme.palette.secondary`** | `#RRGGBB` | `"#a8b8cc"` |
+| **`theme.palette.accent`** | `#RRGGBB` | `"#83e8ca"` |
+| **`theme.palette.onAccent`** | `#RRGGBB` | `"#0c131c"` |
+| **`theme.palette.track`** | `#RRGGBB` | `"#374259"` |
+| **`theme.palette.border`** | `#RRGGBB` | `"#43526c"` |
+| **`theme.palette.hover`** | `#RRGGBB` | `"#233041"` |
+| **`theme.palette.disabled`** | `#RRGGBB` | `"#657184"` |
+| **`theme.palette.danger`** | `#RRGGBB` | `"#ff8495"` |
+| **`theme.palette.success`** | `#RRGGBB` | `"#91db9e"` |
+| **`theme.palette.warning`** | `#RRGGBB` | `"#ffd99e"` |
+| **`theme.font`** | `string` | `"monospace"` |
+| **`theme.cjkFont`** | `string` | `"Source Han Sans SC"` |
+| **`theme.iconFont`** | `string` | `"Symbols Nerd Font"` |
+| **`theme.mediaCover`** | `path` | `"cover.png"` |
+| **`theme.radius`** | `int` | `0` |
+| **`theme.background`** | `#RRGGBB` | `"#0c131c"` |
+| **`theme.surface`** | `#RRGGBB` | `"#111c29"` |
+| **`theme.foreground`** | `#RRGGBB` | `"#f3f5fa"` |
+| **`theme.secondary`** | `#RRGGBB` | `"#a8b8cc"` |
+| **`theme.accent`** | `#RRGGBB` | `"#83e8ca"` |
+| **`theme.onAccent`** | `#RRGGBB` | `"#0c131c"` |
+| **`theme.track`** | `#RRGGBB` | `"#374259"` |
+| **`theme.border`** | `#RRGGBB` | `"#43526c"` |
+| **`theme.hover`** | `#RRGGBB` | `"#233041"` |
+| **`theme.disabled`** | `#RRGGBB` | `"#657184"` |
+| **`theme.danger`** | `#RRGGBB` | `"#ff8495"` |
+| **`theme.success`** | `#RRGGBB` | `"#91db9e"` |
+| **`theme.warning`** | `#RRGGBB` | `"#ffd99e"` |
+| **`layout.enable`** | `bool` | `false` |
+| **`layout.height`** | `int` | `30` |
+| **`layout.left`** | `module[]` | `["workspaces", "window-title"]` |
+| **`layout.center`** | `module[]` | `[]` |
+| **`layout.right`** | `module[]` | `["audio", "control-center"]` |
+| **`layout.iconOnly`** | `module[]` | `["audio", "network"]` |
+| **`modules.launcher.enable`** | `bool` | `false` |
+| **`modules.workspaces.enable`** | `bool` | `false` |
+| **`modules.window-title.enable`** | `bool` | `false` |
+| **`modules.clock.enable`** | `bool` | `false` |
+| **`modules.bluetooth.enable`** | `bool` | `false` |
+| **`modules.network.enable`** | `bool` | `false` |
+| **`modules.audio.enable`** | `bool` | `false` |
+| **`modules.brightness.enable`** | `bool` | `false` |
+| **`modules.battery.enable`** | `bool` | `false` |
+| **`modules.control-center.enable`** | `bool` | `false` |
+| **`modules.power.enable`** | `bool` | `false` |
+| **`modules.microphone.enable`** | `bool` | `false` |
+| **`modules.night-light.enable`** | `bool` | `false` |
+| **`modules.lock.enable`** | `bool` | `false` |
+| **`modules.nearby.enable`** | `bool` | `false` |
+| **`modules.calendar.enable`** | `bool` | `false` |
+| **`modules.media.enable`** | `bool` | `false` |
+| **`modules.notifications.enable`** | `bool` | `true` |
+| **`modules.clipboard.enable`** | `bool` | `true` |
+| **`modules.tray.enable`** | `bool` | `true` |
+| **`modules.osd.enable`** | `bool` | `true` |
+| **`modules.power-profiles.enable`** | `bool` | `true` |
+| **`outputs.<name>.modules.osd.enable`** | `bool` | `false` |
+| **`outputs.<name>.modules.osd.margin`** | `int` | `24` |
+| **`outputs.<name>.modules.osd.position`** | `enum` | `"top-right"` |
+| **`outputs.<name>.modules.wallpaper.enable`** | `bool` | `false` |
+| **`outputs.<name>.modules.wallpaper.color`** | `#RRGGBB` | `"#172033"` |
+| **`outputs.<name>.modules.wallpaper.mode`** | `enum` | `"fit"` |
+| **`outputs.<name>.modules.wallpaper.image`** | `path` | `"desktop.png"` |
+| **`outputs.<name>.layout.enable`** | `bool` | `false` |
+| **`outputs.<name>.layout.height`** | `int` | `30` |
+| **`outputs.<name>.layout.left`** | `module[]` | `["workspaces", "window-title"]` |
+| **`outputs.<name>.layout.right`** | `module[]` | `["audio", "control-center"]` |
+| **`outputs.<name>.layout.center`** | `module[]` | `[]` |
+| **`outputs.<name>.layout.iconOnly`** | `module[]` | `["audio", "network"]` |
+
+Use the same module fields under each output. The standard [desktop example](../../examples/declarative/default.toml) lists the defaults. The tables below retain version 1 names, ranges and migration details.
+
+## Version 1 reference
 
 Search for a full key such as `bar.height`, or jump to a table below. Write `bar.height = 30` at the top of the file or `height = 30` inside `[bar]`. Omit keys to keep their defaults. All fields support hot reload of the selected file.
 
 Each example is a single value. `bool` takes `true` or `false`. `int` ranges include both ends. Quote strings, paths, enum values and `#RRGGBB` colors. `string[]` and `module[]` take lists of quoted strings or module IDs. A field name in the default column means the value is inherited. An unset file is needed only when its feature requires it.
-
 [bar](#bar) · [modules](#modules) · [controlCenter](#controlcenter) · [compositor](#compositor) · [services](#services) · [launcher](#launcher) · [notifications](#notifications) · [tray](#tray) · [clipboard](#clipboard) · [osd](#osd) · [wallpaper](#wallpaper) · [outputs](#outputs) · [theme](#theme) · [theme.palette](#themepalette) · [Legacy colors](#legacy-colors) · [Development settings](#development-settings)
 
 For example, these [Nix settings](../integration/nix.md) and TOML settings give the same layout and colors. Replace `DP-1` with your monitor name.
 
 ```toml
-bar.right = ["audio", "control-center"]
-modules.osd = true
-osd.output = "all"
-outputs."DP-1".height = 30
-outputs."DP-1".osd.position = "top-right"
+layout.right = ["audio", "control-center"]
+modules.osd.enable = true
+modules.osd.output = "all"
+outputs."DP-1".layout.height = 30
+outputs."DP-1".modules.osd.position = "top-right"
 theme.palette.accent = "#83e8ca"
 ```
 
 ```nix
 programs.ses.settings = {
-  bar.right = [ "audio" "control-center" ];
-  modules.osd = true;
-  osd.output = "all";
-  outputs."DP-1".height = 30;
-  outputs."DP-1".osd.position = "top-right";
+  layout.right = [ "audio" "control-center" ];
+  modules.osd.enable = true;
+  modules.osd.output = "all";
+  outputs."DP-1".layout.height = 30;
+  outputs."DP-1".modules.osd.position = "top-right";
   theme.palette.accent = "#83e8ca";
 };
 ```
@@ -137,11 +255,11 @@ Enable `modules.tray` outside read-only mode. An [empty tray](../modules/tray.md
 
 ## clipboard
 
-Enable `modules.clipboard` outside read-only mode. Changing these settings clears [clipboard history](../modules/clipboard.md). Sensitive MIME markers always block capture.
+Enable `modules.clipboard` outside read-only mode. Changing the sensitive-content filter clears [clipboard history](../modules/clipboard.md). Sensitive MIME markers always block capture.
 
 | TOML path | Type | Default | Example | When to use it |
 |---|---|---|---|---|
-| `clipboard.privacy` | `bool` | `false` | `true` | Start paused. F2 in the clipboard panel toggles capture and clears history when pausing. A manual pause survives reloads while enabled. |
+| `clipboard.privacy` | `bool` | `false` | `true` | Start paused. F2 in the clipboard panel toggles capture and hides history when pausing. A manual pause survives reloads while enabled. |
 | `clipboard.historyLimit` | `int` | `50` | `20` | 1–200 entries. Keep at most this many entries in memory. `maxBytes` can evict older items sooner. |
 | `clipboard.maxBytes` | `int` | `16777216` | `4194304` | 65536–67108864 bytes. Budget for stored items and previews. Individual limits are 1 MiB for UTF-8 text and 8 MiB for PNG or JPEG. |
 | `clipboard.filterSensitive` | `bool` | `true` | `true` | Filter likely credentials and numbers in text. Sensitive MIME markers always block capture. Pause before copying secrets. |

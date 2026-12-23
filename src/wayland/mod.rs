@@ -241,6 +241,17 @@ impl App {
             notifications: self.shell.cfg.notifications,
             ..Default::default()
         };
+        if let Some(screen) = self.screens.get(self.active_screen()) {
+            let output = self
+                .shell
+                .panel
+                .as_ref()
+                .map_or(screen.name.as_str(), |p| &p.output);
+            demand.services.volume_limit = self.shell.cfg.screen(output).services.volume_limit;
+        }
+        if let Some(screen) = self.screens.get(self.notification_screen()) {
+            demand.notifications = self.shell.cfg.screen(&screen.name).notifications;
+        }
         demand.notifications.hovered = self
             .hover
             .as_ref()
@@ -762,7 +773,8 @@ impl App {
         let clock = !self.fixed
             && (self.shell.panel.as_ref().is_some_and(|p| {
                 matches!(p.root, Module::Clock | Module::Calendar)
-                    && self.shell.cfg.enabled(Module::Calendar)
+                    && (self.shell.cfg.on_output(&p.output, Module::Calendar)
+                        || self.shell.cfg.screen(&p.output).clock_calendar())
             }) || self.shell.cfg.enabled(Module::Clock)
                 && self.screens.iter().any(|s| {
                     let bar = self.shell.cfg.bar_for(&s.name);
@@ -774,7 +786,11 @@ impl App {
             let time = Local::now().naive_local();
             self.shell.now = time;
             let seconds = self.screens.iter().any(|s| {
-                let fmt = self.shell.cfg.screen(&s.name).clock_format();
+                let scope = self.shell.cfg.screen(&s.name);
+                if !scope.bar.enable || !scope.bar.entries().any(|m| m == Module::Clock) {
+                    return false;
+                }
+                let fmt = scope.clock_format();
                 ["%S", "%T", "%s", "%X", "%r", "%+", "%f", "%c"]
                     .iter()
                     .any(|f| fmt.contains(f))

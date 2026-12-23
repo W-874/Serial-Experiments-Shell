@@ -79,7 +79,15 @@ impl App {
             self.osd = Some(Osd {
                 kind,
                 level,
-                until: Instant::now() + Duration::from_millis(cfg.osd.timeout_ms.into()),
+                until: Instant::now()
+                    + Duration::from_millis(
+                        self.screens
+                            .get(self.active_screen())
+                            .map_or(cfg, |s| cfg.screen(&s.name))
+                            .osd
+                            .timeout_ms
+                            .into(),
+                    ),
             });
             self.dirty = true;
         } else if self.osd.as_ref().is_some_and(|o| {
@@ -107,6 +115,9 @@ impl Osd {
         bar: i32,
     ) -> Option<(Rect, Scene)> {
         let (position, margin) = cfg.osd_for(&screen.name, active)?;
+        if !cfg.on_output(&screen.name, self.kind) {
+            return None;
+        }
         let rect = placement(screen.w, screen.h, bar, position, margin);
         let theme = &cfg.theme;
         let mut scene = Scene::new(rect.w, rect.h, theme.surface);

@@ -223,8 +223,8 @@ NOTES = {
         "Cap visible application icons before overflow. Available space may reduce the number further.",
         "设置折叠前可见的应用图标数上限。空间不足时可能进一步减少。"),
     "clipboard.privacy": (True,
-        "Start paused. F2 in the clipboard panel toggles capture and clears history when pausing. A manual pause survives reloads while enabled.",
-        "启动时暂停记录。在剪贴板面板按 F2 切换，暂停时清空历史。保持启用时，手动暂停状态跨重载保留。"),
+        "Start paused. F2 in the clipboard panel toggles capture and hides history when pausing. A manual pause survives reloads while enabled.",
+        "启动时暂停记录。在剪贴板面板按 F2 切换，暂停时隐藏历史。保持启用时，手动暂停状态跨重载保留。"),
     "clipboard.historyLimit": (20,
         "Keep at most this many entries in memory. `maxBytes` can evict older items sooner.",
         "限制内存中的条目数。若先达到 `maxBytes`，会先删除较旧的记录。"),
@@ -462,8 +462,8 @@ def sections(lang):
         "tray": ("Enable `modules.tray` outside read-only mode. An [empty tray](../modules/tray.md) takes no space.",
                  "需要开启 `modules.tray` 并退出只读模式。[系统托盘](../modules/tray.zh-CN.md)里没有应用时不占空间。"),
         "clipboard": (
-            "Enable `modules.clipboard` outside read-only mode. Changing these settings clears [clipboard history](../modules/clipboard.md). Sensitive MIME markers always block capture.",
-            "需要开启 `modules.clipboard` 并退出只读模式。更改这些设置会清空[剪贴板历史](../modules/clipboard.zh-CN.md)。带敏感标记的内容始终会跳过。"),
+            "Enable `modules.clipboard` outside read-only mode. Changing the sensitive-content filter clears [clipboard history](../modules/clipboard.md). Sensitive MIME markers always block capture.",
+            "需要开启 `modules.clipboard` 并退出只读模式。修改敏感内容过滤规则会清空[剪贴板历史](../modules/clipboard.zh-CN.md)。带敏感标记的内容始终会跳过。"),
         "osd": ("Requires `modules.osd` and an enabled level source. Hiding the bar does not disable overlays.",
                 "需要开启 `modules.osd` 和相应数据源。隐藏顶栏不影响提示。"),
         "wallpaper": ("Requires `modules.wallpaper`. Relative paths start at the selected configuration file's directory.",
@@ -496,12 +496,29 @@ def group(path):
     return path.split(".")[0]
 
 
+def public_key(path):
+    if path.startswith("outputs.<name>."):
+        rest = path.split(".", 2)[2]
+        if rest.startswith(("osd.", "wallpaper.")):
+            return "outputs.<name>.modules." + rest
+        return "outputs.<name>.layout." + rest
+    if path.startswith("modules."):
+        return path + ".enable"
+    if path.startswith("bar."):
+        return "layout." + path[4:]
+    if path.startswith(("tray.", "launcher.", "notifications.", "osd.", "wallpaper.", "clipboard.")):
+        return "modules." + path
+    return {"services.volumeLimit": "modules.audio.volumeLimit",
+            "services.networkAgent": "modules.network.agent",
+            "services.bluetoothAgent": "modules.bluetooth.agent"}.get(path, path)
+
+
 def mapping_example():
     toml, nix = [], []
     for path in ("bar.right", "modules.osd", "osd.output", "outputs.<name>.height",
                  "outputs.<name>.osd.position", "theme.palette.accent"):
         value = NOTES[canonical(path)][0]
-        key = path.replace("<name>", '"DP-1"')
+        key = public_key(path).replace("<name>", '"DP-1"')
         toml.append(f"{key} = {literal(value)}")
         formatted = literal(value)
         if isinstance(value, list):
@@ -515,7 +532,7 @@ def index(schema, lang):
     intro = [
         "# Configuration reference", "",
         "[简体中文](fields.zh-CN.md) · [Manual](../README.md) · [File locations and reload](README.md) · "
-        "[Configuration examples](cookbook.md) · [Expanded defaults](../../examples/configs/defaults.toml)", "",
+        "[Configuration examples](cookbook.md) · [Expanded defaults](../../examples/declarative/default.toml)", "",
         "Search for a full key such as `bar.height`, or jump to a table below. "
         "Write `bar.height = 30` at the top of the file or `height = 30` inside `[bar]`. "
         "Omit keys to keep their defaults. All fields support hot reload of the selected file.", "",
@@ -525,7 +542,7 @@ def index(schema, lang):
     ] if lang == 0 else [
         "# 配置字段参考", "",
         "[English](fields.md) · [手册首页](../README.zh-CN.md) · [配置路径与热重载](README.zh-CN.md) · "
-        "[配置示例](cookbook.zh-CN.md) · [展开的默认值](../../examples/configs/defaults.toml)", "",
+        "[配置示例](cookbook.zh-CN.md) · [展开的默认值](../../examples/declarative/default.toml)", "",
         "可以直接搜索 `bar.height` 这样的完整字段名，也可以从下方跳到对应的表。"
         "在文件开头写 `bar.height = 30`，或在 `[bar]` 下写 `height = 30`，两种写法效果相同。"
         "省略的字段使用默认值。当前配置文件里的所有字段都支持热重载。", "",
@@ -533,7 +550,34 @@ def index(schema, lang):
         "字符串、路径、枚举值和 `#RRGGBB` 颜色都要加引号。`string[]` 和 `module[]` 是字符串或模块名列表，每项加引号。"
         "默认值栏写着字段名时，表示继承那一项。标为「未设置」的文件路径只在相关功能需要时填写。",
     ]
-    lines = intro + [""]
+    ticks = chr(96)
+    lines = intro[:4] + [
+        ("Version 2 uses the keys below. A module starts when placed or configured. Explicit false wins. See the [upgrade guide](README.md#upgrade-an-existing-file).",
+         "新版使用以下字段。写入布局或设置参数就会启用模块，显式关闭优先。详见[旧配置升级](README.zh-CN.md#升级旧配置)。")[lang],
+        "", ("## Version 2 fields", "## 新版字段")[lang], "",
+        ("| Field | Type | Example |", "| 字段 | 类型 | 示例 |")[lang], "| --- | --- | --- |"]
+    added = set()
+    def entry(key, kind, value):
+        if key in added:
+            return
+        added.add(key)
+        lines.append(f"| **{ticks}{key}{ticks}** | {kind} | {ticks}{value}{ticks} |")
+    for key, kind, value in [
+        ("version","int","2"), ("layout.control-center","module[]",'["microphone", "clipboard"]'),
+        ("layout.hidden","module[]",'["launcher"]'), ("modules.clock.format","string",'"%H:%M"'),
+        ("outputs.<name>.enable","bool","false"),
+        ("outputs.<name>.modules.<id>.enable","bool","false"),
+        ("outputs.<name>.layout.hidden","module[]",'["tray"]'),
+        ("outputs.<name>.layout.control-center","module[]","[]")
+    ]:
+        entry(key,kind,value)
+    for path, kind in schema:
+        if not path.startswith(("controlCenter.","extensions.","modules.display","modules.keyboard")):
+            main = row(path,kind,lang).split(" | ")
+            entry(public_key(path), main[1], literal(NOTES[canonical(path)][0]))
+    lines += ["", ("Use the same module fields under each output. The standard [desktop example](../../examples/declarative/default.toml) lists the defaults. The tables below retain version 1 names, ranges and migration details.",
+                   "每台显示器都可以用同样的模块字段。[标准配置](../../examples/declarative/default.toml)列出各项默认值。下方保留旧版字段、取值范围和兼容说明。")[lang], "",
+              ("## Version 1 reference", "## 旧版字段参考")[lang], "", *intro[4:]]
     titles = {key: key for key in headings}
     titles["legacy"] = ("Legacy colors", "旧版颜色字段")[lang]
     titles["extensions"] = ("Development settings", "开发选项")[lang]
@@ -596,18 +640,19 @@ def check_guides(schema):
     blocks = [[(kind, body) for _, kind, body in snippets(page)] for page in (en, zh)]
     if not blocks[0] or blocks[0] != blocks[1]:
         raise SystemExit("configuration guides must contain matching code blocks")
-    if tomllib.loads(blocks[0][0][1]) != tomllib.loads((EXAMPLES / "minimal.toml").read_text()):
-        raise SystemExit("opening configuration must match examples/configs/minimal.toml")
+    if tomllib.loads(blocks[0][0][1]) != tomllib.loads((EXAMPLES.parent / "declarative/minimal.toml").read_text()):
+        raise SystemExit("opening configuration must match examples/declarative/minimal.toml")
     for guide in (en, zh):
         doc = guide.read_text()
         prose = re.sub(r"```.*?```", "", doc, flags=re.S)
         terms = set(re.findall(r"[\w-]+", " ".join(re.findall(r"`([^`]+)`", prose))))
         dev = (DOCS.parent / "development" / guide.name.replace("README", "testing")).read_text()
+        reference = index(schema, int(guide == zh))
         for path, _ in schema:
             if group(path) == "extensions":
                 if f"`{path}`" not in dev:
                     raise SystemExit(f"missing developer guide entry for {path}")
-            elif path.split(".")[-1] not in terms:
+            elif path.split(".")[-1] not in terms and public_key(path) not in reference and not path.startswith("controlCenter.") and path not in ("modules.display", "modules.keyboard"):
                 raise SystemExit(f"{guide.name}: missing guide entry for {path}")
         for recipe in EXAMPLES.glob("*.toml"):
             if f"configs/{recipe.name})" not in doc:

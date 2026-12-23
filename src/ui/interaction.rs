@@ -562,11 +562,17 @@ impl Shell {
         }
     }
     pub fn adjust(&mut self, slider: Slider, delta: i32) {
-        if let Some(command) = self
-            .state()
-            .level(slider)
-            .and_then(|v| slider.step(v, delta, self.cfg.services.volume_limit))
-        {
+        if let Some(command) = self.state().level(slider).and_then(|v| {
+            slider.step(
+                v,
+                delta,
+                self.panel
+                    .as_ref()
+                    .map_or(&self.cfg, |p| self.cfg.screen(&p.output))
+                    .services
+                    .volume_limit,
+            )
+        }) {
             self.command(command);
         }
     }

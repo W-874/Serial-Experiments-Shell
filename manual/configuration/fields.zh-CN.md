@@ -1,31 +1,149 @@
 # 配置字段参考
 
-[English](fields.md) · [手册首页](../README.zh-CN.md) · [配置路径与热重载](README.zh-CN.md) · [配置示例](cookbook.zh-CN.md) · [展开的默认值](../../examples/configs/defaults.toml)
+[English](fields.md) · [手册首页](../README.zh-CN.md) · [配置路径与热重载](README.zh-CN.md) · [配置示例](cookbook.zh-CN.md) · [展开的默认值](../../examples/declarative/default.toml)
+
+新版使用以下字段。写入布局或设置参数就会启用模块，显式关闭优先。详见[旧配置升级](README.zh-CN.md#升级旧配置)。
+
+## 新版字段
+
+| 字段 | 类型 | 示例 |
+| --- | --- | --- |
+| **`version`** | int | `2` |
+| **`layout.control-center`** | module[] | `["microphone", "clipboard"]` |
+| **`layout.hidden`** | module[] | `["launcher"]` |
+| **`modules.clock.format`** | string | `"%H:%M"` |
+| **`outputs.<name>.enable`** | bool | `false` |
+| **`outputs.<name>.modules.<id>.enable`** | bool | `false` |
+| **`outputs.<name>.layout.hidden`** | module[] | `["tray"]` |
+| **`outputs.<name>.layout.control-center`** | module[] | `[]` |
+| **`compositor.adapter`** | `enum` | `"wayland"` |
+| **`modules.osd.output`** | `string` | `"all"` |
+| **`modules.osd.margin`** | `int` | `24` |
+| **`modules.osd.position`** | `enum` | `"top-right"` |
+| **`modules.osd.timeoutMs`** | `int` | `1200` |
+| **`modules.wallpaper.enable`** | `bool` | `false` |
+| **`modules.wallpaper.color`** | `#RRGGBB` | `"#172033"` |
+| **`modules.wallpaper.mode`** | `enum` | `"fit"` |
+| **`modules.wallpaper.image`** | `path` | `"desktop.png"` |
+| **`modules.launcher.terminal`** | `string[]` | `["foot", "--"]` |
+| **`modules.launcher.history`** | `bool` | `false` |
+| **`modules.clipboard.privacy`** | `bool` | `true` |
+| **`modules.clipboard.historyLimit`** | `int` | `20` |
+| **`modules.clipboard.maxBytes`** | `int` | `4194304` |
+| **`modules.clipboard.filterSensitive`** | `bool` | `true` |
+| **`modules.clipboard.shortNumberFilter`** | `enum` | `"otp"` |
+| **`modules.tray.maxItems`** | `int` | `6` |
+| **`modules.notifications.maxVisible`** | `int` | `2` |
+| **`modules.notifications.historyLimit`** | `int` | `30` |
+| **`modules.notifications.timeoutMs`** | `int` | `3500` |
+| **`modules.notifications.quiet`** | `bool` | `true` |
+| **`modules.notifications.popups`** | `bool` | `false` |
+| **`services.readOnly`** | `bool` | `true` |
+| **`services.externalAgents`** | `bool` | `true` |
+| **`modules.network.agent`** | `bool` | `true` |
+| **`modules.bluetooth.agent`** | `bool` | `true` |
+| **`modules.audio.volumeLimit`** | `int` | `85` |
+| **`theme.preset`** | `string` | `"tokyo-night"` |
+| **`theme.palette.background`** | `#RRGGBB` | `"#0c131c"` |
+| **`theme.palette.surface`** | `#RRGGBB` | `"#111c29"` |
+| **`theme.palette.foreground`** | `#RRGGBB` | `"#f3f5fa"` |
+| **`theme.palette.secondary`** | `#RRGGBB` | `"#a8b8cc"` |
+| **`theme.palette.accent`** | `#RRGGBB` | `"#83e8ca"` |
+| **`theme.palette.onAccent`** | `#RRGGBB` | `"#0c131c"` |
+| **`theme.palette.track`** | `#RRGGBB` | `"#374259"` |
+| **`theme.palette.border`** | `#RRGGBB` | `"#43526c"` |
+| **`theme.palette.hover`** | `#RRGGBB` | `"#233041"` |
+| **`theme.palette.disabled`** | `#RRGGBB` | `"#657184"` |
+| **`theme.palette.danger`** | `#RRGGBB` | `"#ff8495"` |
+| **`theme.palette.success`** | `#RRGGBB` | `"#91db9e"` |
+| **`theme.palette.warning`** | `#RRGGBB` | `"#ffd99e"` |
+| **`theme.font`** | `string` | `"monospace"` |
+| **`theme.cjkFont`** | `string` | `"Source Han Sans SC"` |
+| **`theme.iconFont`** | `string` | `"Symbols Nerd Font"` |
+| **`theme.mediaCover`** | `path` | `"cover.png"` |
+| **`theme.radius`** | `int` | `0` |
+| **`theme.background`** | `#RRGGBB` | `"#0c131c"` |
+| **`theme.surface`** | `#RRGGBB` | `"#111c29"` |
+| **`theme.foreground`** | `#RRGGBB` | `"#f3f5fa"` |
+| **`theme.secondary`** | `#RRGGBB` | `"#a8b8cc"` |
+| **`theme.accent`** | `#RRGGBB` | `"#83e8ca"` |
+| **`theme.onAccent`** | `#RRGGBB` | `"#0c131c"` |
+| **`theme.track`** | `#RRGGBB` | `"#374259"` |
+| **`theme.border`** | `#RRGGBB` | `"#43526c"` |
+| **`theme.hover`** | `#RRGGBB` | `"#233041"` |
+| **`theme.disabled`** | `#RRGGBB` | `"#657184"` |
+| **`theme.danger`** | `#RRGGBB` | `"#ff8495"` |
+| **`theme.success`** | `#RRGGBB` | `"#91db9e"` |
+| **`theme.warning`** | `#RRGGBB` | `"#ffd99e"` |
+| **`layout.enable`** | `bool` | `false` |
+| **`layout.height`** | `int` | `30` |
+| **`layout.left`** | `module[]` | `["workspaces", "window-title"]` |
+| **`layout.center`** | `module[]` | `[]` |
+| **`layout.right`** | `module[]` | `["audio", "control-center"]` |
+| **`layout.iconOnly`** | `module[]` | `["audio", "network"]` |
+| **`modules.launcher.enable`** | `bool` | `false` |
+| **`modules.workspaces.enable`** | `bool` | `false` |
+| **`modules.window-title.enable`** | `bool` | `false` |
+| **`modules.clock.enable`** | `bool` | `false` |
+| **`modules.bluetooth.enable`** | `bool` | `false` |
+| **`modules.network.enable`** | `bool` | `false` |
+| **`modules.audio.enable`** | `bool` | `false` |
+| **`modules.brightness.enable`** | `bool` | `false` |
+| **`modules.battery.enable`** | `bool` | `false` |
+| **`modules.control-center.enable`** | `bool` | `false` |
+| **`modules.power.enable`** | `bool` | `false` |
+| **`modules.microphone.enable`** | `bool` | `false` |
+| **`modules.night-light.enable`** | `bool` | `false` |
+| **`modules.lock.enable`** | `bool` | `false` |
+| **`modules.nearby.enable`** | `bool` | `false` |
+| **`modules.calendar.enable`** | `bool` | `false` |
+| **`modules.media.enable`** | `bool` | `false` |
+| **`modules.notifications.enable`** | `bool` | `true` |
+| **`modules.clipboard.enable`** | `bool` | `true` |
+| **`modules.tray.enable`** | `bool` | `true` |
+| **`modules.osd.enable`** | `bool` | `true` |
+| **`modules.power-profiles.enable`** | `bool` | `true` |
+| **`outputs.<name>.modules.osd.enable`** | `bool` | `false` |
+| **`outputs.<name>.modules.osd.margin`** | `int` | `24` |
+| **`outputs.<name>.modules.osd.position`** | `enum` | `"top-right"` |
+| **`outputs.<name>.modules.wallpaper.enable`** | `bool` | `false` |
+| **`outputs.<name>.modules.wallpaper.color`** | `#RRGGBB` | `"#172033"` |
+| **`outputs.<name>.modules.wallpaper.mode`** | `enum` | `"fit"` |
+| **`outputs.<name>.modules.wallpaper.image`** | `path` | `"desktop.png"` |
+| **`outputs.<name>.layout.enable`** | `bool` | `false` |
+| **`outputs.<name>.layout.height`** | `int` | `30` |
+| **`outputs.<name>.layout.left`** | `module[]` | `["workspaces", "window-title"]` |
+| **`outputs.<name>.layout.right`** | `module[]` | `["audio", "control-center"]` |
+| **`outputs.<name>.layout.center`** | `module[]` | `[]` |
+| **`outputs.<name>.layout.iconOnly`** | `module[]` | `["audio", "network"]` |
+
+每台显示器都可以用同样的模块字段。[标准配置](../../examples/declarative/default.toml)列出各项默认值。下方保留旧版字段、取值范围和兼容说明。
+
+## 旧版字段参考
 
 可以直接搜索 `bar.height` 这样的完整字段名，也可以从下方跳到对应的表。在文件开头写 `bar.height = 30`，或在 `[bar]` 下写 `height = 30`，两种写法效果相同。省略的字段使用默认值。当前配置文件里的所有字段都支持热重载。
 
 表中各行的示例值可以单独使用。`bool` 填 `true` 或 `false`。`int` 是整数，范围包含两端。字符串、路径、枚举值和 `#RRGGBB` 颜色都要加引号。`string[]` 和 `module[]` 是字符串或模块名列表，每项加引号。默认值栏写着字段名时，表示继承那一项。标为「未设置」的文件路径只在相关功能需要时填写。
-
 [bar](#bar) · [modules](#modules) · [controlCenter](#controlcenter) · [compositor](#compositor) · [services](#services) · [launcher](#launcher) · [notifications](#notifications) · [tray](#tray) · [clipboard](#clipboard) · [osd](#osd) · [wallpaper](#wallpaper) · [outputs](#outputs) · [theme](#theme) · [theme.palette](#themepalette) · [旧版颜色字段](#旧版颜色字段) · [开发选项](#开发选项)
 
 下面的 TOML 和 [Nix 设置](../integration/nix.zh-CN.md)会得到相同的布局和配色。把 `DP-1` 换成自己的显示器名称。
 
 ```toml
-bar.right = ["audio", "control-center"]
-modules.osd = true
-osd.output = "all"
-outputs."DP-1".height = 30
-outputs."DP-1".osd.position = "top-right"
+layout.right = ["audio", "control-center"]
+modules.osd.enable = true
+modules.osd.output = "all"
+outputs."DP-1".layout.height = 30
+outputs."DP-1".modules.osd.position = "top-right"
 theme.palette.accent = "#83e8ca"
 ```
 
 ```nix
 programs.ses.settings = {
-  bar.right = [ "audio" "control-center" ];
-  modules.osd = true;
-  osd.output = "all";
-  outputs."DP-1".height = 30;
-  outputs."DP-1".osd.position = "top-right";
+  layout.right = [ "audio" "control-center" ];
+  modules.osd.enable = true;
+  modules.osd.output = "all";
+  outputs."DP-1".layout.height = 30;
+  outputs."DP-1".modules.osd.position = "top-right";
   theme.palette.accent = "#83e8ca";
 };
 ```
@@ -137,11 +255,11 @@ programs.ses.settings = {
 
 ## clipboard
 
-需要开启 `modules.clipboard` 并退出只读模式。更改这些设置会清空[剪贴板历史](../modules/clipboard.zh-CN.md)。带敏感标记的内容始终会跳过。
+需要开启 `modules.clipboard` 并退出只读模式。修改敏感内容过滤规则会清空[剪贴板历史](../modules/clipboard.zh-CN.md)。带敏感标记的内容始终会跳过。
 
 | TOML 路径 | 类型 | 默认值 | 示例值 | 用途与限制 |
 |---|---|---|---|---|
-| `clipboard.privacy` | `bool` | `false` | `true` | 启动时暂停记录。在剪贴板面板按 F2 切换，暂停时清空历史。保持启用时，手动暂停状态跨重载保留。 |
+| `clipboard.privacy` | `bool` | `false` | `true` | 启动时暂停记录。在剪贴板面板按 F2 切换，暂停时隐藏历史。保持启用时，手动暂停状态跨重载保留。 |
 | `clipboard.historyLimit` | `int` | `50` | `20` | 1–200 条。限制内存中的条目数。若先达到 `maxBytes`，会先删除较旧的记录。 |
 | `clipboard.maxBytes` | `int` | `16777216` | `4194304` | 65536–67108864 字节。限制保存内容和预览的总大小。单条 UTF-8 文本最多 1 MiB，单张 PNG 或 JPEG 最多 8 MiB。 |
 | `clipboard.filterSensitive` | `bool` | `true` | `true` | 过滤文本中疑似凭据和敏感数字的内容。敏感 MIME 标记始终阻止采集。复制敏感信息前可以按 F2 暂停。 |
