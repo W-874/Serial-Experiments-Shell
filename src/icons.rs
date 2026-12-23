@@ -19,7 +19,7 @@ const MAX_BYTES: u64 = 1024 * 1024;
 // Some desktop bundles ship a single 1024+ px source even in smaller
 // nominal directories. Runtime exports have a separate, tighter bound.
 const MAX_SIDE: u32 = 2048;
-const RUNTIME_SIDE: u32 = 512;
+const RUNTIME_SIDE: u32 = 1024;
 const MAX_SIZE: u32 = 128;
 const CACHE_LIMIT: usize = 128;
 pub(crate) const RETRY: Duration = Duration::from_secs(15);
@@ -143,16 +143,143 @@ fn runtime_export<'a>(name: &'a str, runtime: &Path) -> Option<&'a str> {
     Some(name)
 }
 
+fn exported(name: &str, cache: &Path) -> bool {
+    let path = Path::new(name);
+    let Some(rest) = path.strip_prefix(cache).ok().and_then(Path::to_str) else {
+        return false;
+    };
+    let mut parts = rest.split('/');
+    matches!((parts.next(),parts.next(),parts.next(),parts.next()),(Some(app),Some("tray-icon"),Some(file),None)
+        if theme_name(app).is_some() && theme_name(file).is_some() && file.ends_with(".png"))
+}
+
+fn icon_root(path: &Path) -> Option<(PathBuf, PathBuf)> {
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|p| p == std::path::Component::ParentDir)
+    {
+        return None;
+    }
+    roots()
+        .into_iter()
+        .find_map(|root| Some((root.clone(), path.strip_prefix(&root).ok()?.into())))
+}
+
 pub(crate) fn tray_name(name: &str) -> Option<&str> {
-    theme_name(name).or_else(|| runtime_export(name, Path::new(&env::var_os("XDG_RUNTIME_DIR")?)))
+    if let Some(key) = theme_name(name) {
+        return Some(key);
+    }
+    if name.len() > 4096 || !Path::new(name).is_absolute() || name.chars().any(char::is_control) {
+        return None;
+    }
+    let cache = env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")));
+    if cache.is_some_and(|p| exported(name, &p))
+        || (matches!(Path::new(name).extension()?.to_str()?, "png" | "svg")
+            && icon_root(Path::new(name)).is_some())
+    {
+        return Some(name);
+    }
+    runtime_export(name, Path::new(&env::var_os("XDG_RUNTIME_DIR")?))
 }
 
 pub(crate) fn resolve_tray(name: &str, size: u32) -> Option<Artwork> {
-    if !Path::new(name).is_absolute() {
+    let path = Path::new(name);
+    if !path.is_absolute() {
         return resolve(name, size);
     }
     tray_name(name)?;
-    runtime_png(Path::new(name), size)
+    if let Some((root, rel)) = icon_root(path) {
+        let dir = fs::open(&root, OFlags::DIRECTORY | READ, Mode::empty()).ok()?;
+        return decode(candidate(&dir, &root, &rel)?, size);
+    }
+    runtime_png(path, size)
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct TraySources {
+    pub theme: String,
+    pub id: String,
+    pub normal: String,
+    pub overlay: Option<Artwork>,
+    pub overlay_name: String,
+}
+
+impl TraySources {
+    fn lookup(&self, name: &str) -> Option<Artwork> {
+        let key = theme_name(name);
+        if let Some(key) = key
+            && let Some((root, rel)) = icon_root(Path::new(&self.theme))
+            && let Ok(dir) = fs::open(&root, OFlags::DIRECTORY | READ, Mode::empty())
+        {
+            for suffix in ["png", "svg"] {
+                if let Some(image) = candidate(&dir, &root, &rel.join(format!("{key}.{suffix}")))
+                    .and_then(|f| decode(f, 32))
+                {
+                    return Some(image);
+                }
+            }
+        }
+        resolve_tray(name, 32)
+    }
+    fn desktop(&self) -> Option<Artwork> {
+        let id = theme_name(&self.id)?.trim_end_matches(".desktop");
+        for base in crate::data_dirs() {
+            let dir = base.join("applications");
+            let Ok(fd) = fs::open(&dir, OFlags::DIRECTORY | READ, Mode::empty()) else {
+                continue;
+            };
+            let Some(file) = candidate(&fd, &dir, Path::new(&format!("{id}.desktop"))) else {
+                continue;
+            };
+            let bytes = read(File::from(file))?;
+            let mut entry = false;
+            for line in std::str::from_utf8(&bytes).ok()?.lines() {
+                if line.starts_with('[') {
+                    entry = line == "[Desktop Entry]"
+                }
+                if entry && let Some(icon) = line.strip_prefix("Icon=") {
+                    return resolve_tray(icon.trim(), 32);
+                }
+            }
+            break;
+        }
+        None
+    }
+    pub fn resolve(&self, name: &str, pixmap: Option<Artwork>) -> Option<Artwork> {
+        let base = self
+            .lookup(name)
+            .or(pixmap)
+            .or_else(|| self.lookup(&self.normal))
+            .or_else(|| self.desktop())?;
+        let Some(overlay) = self
+            .lookup(&self.overlay_name)
+            .or_else(|| self.overlay.clone())
+        else {
+            return Some(base);
+        };
+        let mut image = base.pixels().clone();
+        let overlay = overlay.pixels();
+        let transform = tiny_skia::Transform::from_scale(
+            image.width() as f32 / overlay.width() as f32,
+            image.height() as f32 / overlay.height() as f32,
+        );
+        image.draw_pixmap(
+            0,
+            0,
+            overlay.as_ref(),
+            &tiny_skia::PixmapPaint {
+                quality: tiny_skia::FilterQuality::Bilinear,
+                ..Default::default()
+            },
+            transform,
+            None,
+        );
+        Some(Artwork::new(image))
+    }
 }
 
 fn runtime_png(path: &Path, size: u32) -> Option<Artwork> {
@@ -339,7 +466,7 @@ mod tests {
         symlink(dir.join("another"), &export).unwrap();
         assert!(runtime_png(&export, 32).is_none());
         std::fs::remove_file(&export).unwrap();
-        std::fs::write(&export, Pixmap::new(513, 1).unwrap().encode_png().unwrap()).unwrap();
+        std::fs::write(&export, Pixmap::new(1025, 1).unwrap().encode_png().unwrap()).unwrap();
         assert!(runtime_png(&export, 32).is_none());
         std::fs::remove_dir_all(root).unwrap();
     }

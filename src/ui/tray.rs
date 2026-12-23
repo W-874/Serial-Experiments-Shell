@@ -234,26 +234,19 @@ impl View<'_> {
                 self.color(focused, self.theme.foreground),
             );
         } else {
-            // A missing theme icon must not make the entry indistinguishable.
-            let letter = item
-                .title
-                .chars()
-                .find(|c| !c.is_whitespace())
-                .unwrap_or('·');
-            self.frame.scene.text(
-                Rect::new(x - 11, y - 11, 22, 22),
-                letter.to_string(),
-                13,
-                self.color(
-                    focused,
-                    if item.attention {
-                        self.theme.danger
-                    } else {
-                        self.theme.foreground
-                    },
-                ),
-                Align::Center,
+            let color = self.color(
+                focused,
+                if item.attention {
+                    self.theme.danger
+                } else {
+                    self.theme.foreground
+                },
             );
+            for left in [x - 7, x + 1] {
+                for top in [y - 7, y + 1] {
+                    self.frame.scene.fill(Rect::new(left, top, 6, 6), color);
+                }
+            }
         }
         if item.attention {
             self.frame.scene.fill(

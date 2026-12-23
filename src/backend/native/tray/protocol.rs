@@ -53,16 +53,21 @@ impl<'a> Icon<'a> {
         }
         let mut best = None;
         let mut score = u32::MAX;
+        let mut budget = 8usize << 20;
         for _ in 0..16 {
             let Some((w, h, bytes)) = list.get::<(i32, i32, &[u8])>() else {
                 break;
             };
-            if (1..=256).contains(&w)
-                && (1..=256).contains(&h)
+            let Some(left) = budget.checked_sub(bytes.len()) else {
+                break;
+            };
+            budget = left;
+            if (1..=1024).contains(&w)
+                && (1..=1024).contains(&h)
                 && bytes.len() == (w * h * 4) as usize
             {
                 let edge = w.max(h) as u32;
-                let cost = if edge >= 32 { edge - 32 } else { 256 - edge };
+                let cost = if edge >= 32 { edge - 32 } else { 1024 - edge };
                 if cost < score {
                     best = Some(Self {
                         width: w as u32,
@@ -82,32 +87,67 @@ impl<'a> Icon<'a> {
     // Network-order ARGB32 to tiny-skia's premultiplied RGBA. Retain at most
     // one 64x64 thumbnail per item, independent of all advertised resolutions.
     fn decode(self) -> Option<Artwork> {
+        use std::{
+            cell::RefCell,
+            collections::VecDeque,
+            hash::{BuildHasher, RandomState},
+            sync::Weak,
+        };
+        // Cache thumbnails, never the full untrusted SNI payload.
+        type Thumbnails = VecDeque<(u64, Weak<crate::backend::Pixels>)>;
+        thread_local! {
+            static HASH:RandomState=RandomState::new();
+            static CACHE:RefCell<Thumbnails>=const{RefCell::new(VecDeque::new())};
+        }
+        let key = HASH.with(|h| h.hash_one((self.width, self.height, self.bytes)));
+        if let Some(pixel) = CACHE.with_borrow(|c| {
+            c.iter()
+                .find(|(k, _)| *k == key)
+                .and_then(|(_, w)| w.upgrade())
+        }) {
+            return Some(Artwork(pixel));
+        }
         let extent = self.width.max(self.height).max(64);
-        let width = (self.width * 64 / extent).max(1);
-        let height = (self.height * 64 / extent).max(1);
-        let mut pixmap = Pixmap::new(width, height)?;
-        for (i, pixel) in pixmap
+        let w = (self.width * 64 / extent).max(1);
+        let h = (self.height * 64 / extent).max(1);
+        let mut pixels = Pixmap::new(w, h)?;
+        // Box-filter in premultiplied space. Sampling just the top-left
+        // pixel of each block loses fine strokes on 512/1024 px exports.
+        for (i, pixel) in pixels
             .data_mut()
             .as_chunks_mut::<4>()
             .0
             .iter_mut()
             .enumerate()
         {
-            let x = (i as u32 % width) * self.width / width;
-            let y = (i as u32 / width) * self.height / height;
-            let from = ((y * self.width + x) * 4) as usize;
-            let [a, r, g, b] = self.bytes[from..from + 4] else {
-                return None;
-            };
-            let premultiply = |c: u8| ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
-            pixel.copy_from_slice(&[premultiply(r), premultiply(g), premultiply(b), a]);
+            let (x, y) = (i as u32 % w, i as u32 / w);
+            let mut sum = [0u64; 4];
+            let mut count = 0;
+            for row in y * self.height / h..(y + 1) * self.height / h {
+                let base = row * self.width;
+                let a = (base + x * self.width / w) as usize * 4;
+                let b = (base + (x + 1) * self.width / w) as usize * 4;
+                for &[alpha, r, g, b] in self.bytes[a..b].as_chunks::<4>().0 {
+                    for (dst, c) in sum.iter_mut().zip([r, g, b, 255]) {
+                        *dst += u64::from(c) * u64::from(alpha);
+                    }
+                    count += 255;
+                }
+            }
+            *pixel = sum.map(|v| ((v + count / 2) / count) as u8);
         }
-        Some(Artwork::new(pixmap))
+        let art = Artwork::new(pixels);
+        CACHE.with_borrow_mut(|c| {
+            c.truncate(63);
+            c.push_front((key, std::sync::Arc::downgrade(&art.0)));
+        });
+        Some(art)
     }
 }
 
 pub(super) struct Item {
     pub display: TrayItem,
+    pub sources: crate::icons::TraySources,
     pub menu: Option<String>,
     pub passive: bool,
 }
@@ -117,6 +157,7 @@ impl Item {
         let (mut title, mut id, mut tooltip, mut status) = ("", "", "", "");
         let (mut name, mut attention_name) = ("", "");
         let (mut icon, mut attention_icon) = (None, None);
+        let (mut theme, mut overlay_name, mut overlay) = ("", "", None);
         let mut menu = None;
         let mut is_menu = false;
         properties(args, |key, mut value| match key {
@@ -125,6 +166,9 @@ impl Item {
             "Status" => status = value.get().unwrap_or_default(),
             "IconName" => name = value.get().unwrap_or_default(),
             "AttentionIconName" => attention_name = value.get().unwrap_or_default(),
+            "IconThemePath" => theme = value.get().unwrap_or_default(),
+            "OverlayIconName" => overlay_name = value.get().unwrap_or_default(),
+            "OverlayIconPixmap" => overlay = Icon::pick(value),
             "IconPixmap" => icon = Icon::pick(value),
             "AttentionIconPixmap" => attention_icon = Icon::pick(value),
             "ToolTip" => {
@@ -174,6 +218,18 @@ impl Item {
             return None;
         }
         Some(Self {
+            sources: crate::icons::TraySources {
+                theme: (theme.len() <= 4096)
+                    .then_some(theme)
+                    .unwrap_or_default()
+                    .to_owned(),
+                id: crate::icons::theme_name(id).unwrap_or_default().to_owned(),
+                normal: crate::icons::tray_name(name).unwrap_or_default().to_owned(),
+                overlay: overlay.and_then(Icon::decode),
+                overlay_name: crate::icons::tray_name(overlay_name)
+                    .unwrap_or_default()
+                    .to_owned(),
+            },
             display: TrayItem {
                 token: 0,
                 has_menu: menu.is_some(),

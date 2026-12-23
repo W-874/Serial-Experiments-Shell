@@ -144,3 +144,35 @@ fn a_single_menu_page_preserves_ids_and_accessibility() {
         128
     );
 }
+
+#[test]
+fn high_resolution_pixmaps_are_filtered_cached_and_bounded() {
+    let parse = |side: i32, red| {
+        let map = PropMap::from([
+            ("Id".into(), value("large".to_string())),
+            (
+                "IconPixmap".into(),
+                value(vec![(
+                    side,
+                    side,
+                    [255u8, red, 0, 0, 255, 0, 0, 0].repeat(side as usize * side as usize / 2),
+                )]),
+            ),
+        ]);
+        Item::parse(&mut message().append1(map).iter_init())
+            .unwrap()
+            .display
+            .icon
+    };
+    for side in [512, 1024] {
+        let image = parse(side, 255).unwrap();
+        assert_eq!(image.0.width(), 64);
+        assert_eq!(&image.0.data()[..4], &[128, 0, 0, 255]);
+        assert!(std::sync::Arc::ptr_eq(
+            &image.0,
+            &parse(side, 255).unwrap().0
+        ));
+        assert_ne!(image, parse(side, 0).unwrap());
+    }
+    assert!(parse(1026, 255).is_none());
+}

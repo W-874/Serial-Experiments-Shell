@@ -264,13 +264,28 @@ async def external(s, app, other, shots):
     await status(s, count=1, attention=1)
     app.change(IconPixmap=V("a(iiay)", [[2147483647, 42, b""]]), IconName=V("s", "../untrusted"))
     await status(s, icons=0)
-    # A syntactically valid PNG is still not a permitted tray-provided path.
+    # An exact XDG theme path is allowed, an arbitrary PNG is not.
     local_icon = Path(s.env["XDG_DATA_HOME"]) / "icons/hicolor/32x32/status" / f"{THEME_ICON}.png"
     reads = app.calls["GetAll"]
     app.change(IconName=V("s", str(local_icon)))
     await calls(app, "GetAll", reads + 1)
     await asyncio.sleep(0.1)
+    await status(s, icons=1)
+    cached = Path(s.env["XDG_CACHE_HOME"]) / "com.ccswitch.desktop/tray-icon/tray-icon-cc-switch-0.png"
+    cached.parent.mkdir(parents=True)
+    Image.new("RGBA", (1024,1024),(20,120,220,255)).save(cached)
+    app.change(IconName=V("s", str(cached)))
+    await calls(app, "GetAll", reads + 2)
+    await status(s, icons=1)
+    private = cached.parents[1] / "private.png"
+    private.write_bytes(cached.read_bytes())
+    app.change(IconName=V("s",str(private)))
     await status(s, icons=0)
+    for side in (512,1024):
+        app.change(IconPixmap=V("a(iiay)", [[side,side,bytes([255, 10, 30, 40])*side**2]]))
+        await status(s,icons=1)
+        app.change(IconPixmap=V("a(iiay)", []))
+        await status(s,icons=0)
     export = s.root / "tray-icon" / "tray-icon-fixture-1.png"
     export.parent.mkdir()
     Image.new("RGBA", (256, 256), (55, 155, 205, 255)).save(export)

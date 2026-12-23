@@ -88,6 +88,7 @@ struct Resolved {
     endpoint: Address,
     name: String,
     pixels: Option<Artwork>,
+    generation: u64,
 }
 
 struct Item {
@@ -98,6 +99,7 @@ struct Item {
     after: Option<Instant>,
     changed: bool,
     named: Option<Artwork>,
+    generation: u64,
     reload_export: bool,
     retry: Option<Instant>,
 }
@@ -120,6 +122,7 @@ impl Item {
             after: None,
             changed: false,
             named: None,
+            generation: 0,
             reload_export: false,
             retry: None,
         }
@@ -149,18 +152,20 @@ impl Item {
     }
 
     fn accept(&mut self, api: Api, mut data: protocol::Item) {
-        if self
-            .data
-            .as_ref()
-            .is_none_or(|old| old.display.icon_name != data.display.icon_name)
-            || data.display.icon.is_some()
-        {
+        if self.data.as_ref().is_none_or(|old| {
+            old.display.icon_name != data.display.icon_name
+                || old.sources != data.sources
+                || old.display.icon != data.display.icon
+        }) {
             self.named = None;
             self.retry = None;
-        } else if self.reload_export && data.display.icon_name.starts_with('/') {
+        } else if self.reload_export {
             // A client may replace a runtime PNG in place. Keep the previous
             // image visible until the rate-limited refresh has resolved it.
             self.retry = None;
+        }
+        if self.retry.is_none() {
+            self.generation = revision();
         }
         self.reload_export = false;
         // Identical icon bytes should not force damage on every title update.
@@ -290,12 +295,13 @@ impl Tray {
                         | "NewIcon"
                         | "NewToolTip"
                         | "NewAttentionIcon"
+                        | "NewOverlayIcon"
                         | "NewMenu"
                 ))
         {
             return;
         }
-        if matches!(&*member, "NewIcon" | "NewAttentionIcon") {
+        if matches!(&*member, "NewIcon" | "NewAttentionIcon" | "NewOverlayIcon") {
             item.reload_export = true;
         }
         if member == "NewMenu"
@@ -321,7 +327,7 @@ impl Tray {
             && item.endpoint == result.endpoint
             && item.retry.is_some()
             && let Some(data) = &item.data
-            && data.display.icon.is_none()
+            && item.generation == result.generation
             && data.display.icon_name == result.name
         {
             item.named = result.pixels;
@@ -341,8 +347,12 @@ impl Tray {
             if data.items.len() >= limit {
                 item.named = None;
                 item.retry = None;
-            } else if display.icon.is_none() && !display.icon_name.is_empty() {
-                display.icon = item.named.clone();
+            } else if !display.icon_name.is_empty()
+                || !content.sources.id.is_empty()
+                || content.sources.overlay.is_some()
+                || !content.sources.overlay_name.is_empty()
+            {
+                display.icon = item.named.clone().or_else(|| display.icon.clone());
                 // At most one filesystem job and no polling timer. A miss
                 // can be retried on the next update after its short TTL.
                 if (display.icon.is_none() || item.retry.is_none())
@@ -353,13 +363,17 @@ impl Tray {
                     let endpoint = item.endpoint.clone();
                     let name = display.icon_name.clone();
                     item.retry = Some(Instant::now() + crate::icons::RETRY);
+                    let sources = content.sources.clone();
+                    let pixmap = content.display.icon.clone();
+                    let generation = item.generation;
                     self.icons.spawn_blocking(move || {
-                        let pixels = crate::icons::resolve_tray(&name, 32);
+                        let pixels = sources.resolve(&name, pixmap);
                         Resolved {
                             key,
                             endpoint,
                             name,
                             pixels,
+                            generation,
                         }
                     });
                 }
