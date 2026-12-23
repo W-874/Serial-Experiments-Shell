@@ -74,6 +74,7 @@ impl Shell {
 
 fn toggle(m: Module) -> Action {
     match m {
+        Launcher | Clock | Calendar | Media | Notifications | PowerProfiles => Action::Entry(m),
         Mic => Action::Device(Cmd::Mic),
         Night => Action::Device(Cmd::Night),
         Lock => Action::Device(Cmd::Session(SessionAction::Lock)),

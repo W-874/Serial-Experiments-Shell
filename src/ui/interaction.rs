@@ -344,7 +344,7 @@ impl Shell {
                     .any(|x| self.available(x)))
     }
     pub fn open(&mut self, output: &str, module: Module, toggle: bool) -> bool {
-        if !self.available(module) {
+        if !self.available(module) || !self.cfg.on_output(output, module) {
             return false;
         }
         let same = self
@@ -363,7 +363,7 @@ impl Shell {
             Launcher => {
                 if let Some(wake) = self.wake.clone() {
                     self.programs = Some(super::search::Programs::new(
-                        self.cfg.launcher.clone(),
+                        self.cfg.screen(output).launcher.clone(),
                         wake,
                     ));
                 }

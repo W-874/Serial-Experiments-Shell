@@ -243,7 +243,7 @@ impl App {
             .hover
             .as_ref()
             .and_then(|h| crate::ui::notices::generation(&h.target.action));
-        if let Some(screen) = self.screens.get(self.active_screen())
+        if let Some(screen) = self.screens.get(self.notification_screen())
             && let Some(surface) = &screen.popup
         {
             let count = surface
@@ -264,8 +264,10 @@ impl App {
             let name = &screen.name;
             let bar = self.shell.cfg.bar_for(name);
             if bar.enable {
-                for m in bar.right {
-                    if m.info().bar_data && self.shell.cfg.enabled(m) {
+                for m in bar.entries() {
+                    if (m.info().bar_data || matches!(m, Module::Media | Module::PowerProfiles))
+                        && self.shell.cfg.on_output(name, m)
+                    {
                         demand.request(m, false);
                     }
                 }
@@ -282,7 +284,13 @@ impl App {
         }
         // Exclusive names are opt-in, even when the bar is disabled.
         for &module in Module::ALL {
-            if module.info().background && self.shell.cfg.enabled(module) {
+            if module.info().background
+                && (self.shell.cfg.local(module)
+                    || self
+                        .screens
+                        .iter()
+                        .any(|s| self.shell.cfg.on_output(&s.name, module)))
+            {
                 demand.request(module, false);
             }
         }
@@ -409,7 +417,7 @@ impl App {
                 Some((rect, frame))
             });
             let bounds = panel.as_ref().map(|(rect, _)| *rect);
-            let popup = (i == self.active_screen())
+            let popup = (i == self.notification_screen())
                 .then(|| {
                     self.shell
                         .popup(w, h - bar, self.hover_action(&name, Role::Popup))
@@ -489,6 +497,15 @@ impl App {
         Ok(())
     }
 
+    fn notification_screen(&self) -> usize {
+        let active = self.active_screen();
+        let allowed = |s: &Screen| self.shell.cfg.on_output(&s.name, Module::Notifications);
+        if self.screens.get(active).is_some_and(allowed) {
+            active
+        } else {
+            self.screens.iter().position(allowed).unwrap_or(usize::MAX)
+        }
+    }
     fn active_screen(&self) -> usize {
         let name = self
             .feed
@@ -583,6 +600,9 @@ impl App {
                         .or(self.screens.first())
                         .ok_or("no-output")?
                 };
+                if !self.shell.cfg.on_output(&screen.name, module) {
+                    return Err("disabled".into());
+                }
                 let opened = if module == Module::Tray {
                     let layout =
                         self.shell
@@ -712,14 +732,24 @@ impl App {
             }) || self.shell.cfg.enabled(Module::Clock)
                 && self.screens.iter().any(|s| {
                     let bar = self.shell.cfg.bar_for(&s.name);
-                    bar.enable && bar.center.contains(&Module::Clock)
+                    bar.enable && bar.entries().any(|m| m == Module::Clock)
                 }));
         if !clock {
             self.next_minute = None;
         } else if self.next_minute.is_none_or(|d| d <= now) {
             let time = Local::now().naive_local();
             self.shell.now = time;
-            let millis = 60_000 - time.second() * 1000 - time.nanosecond() / 1_000_000;
+            let seconds = self.screens.iter().any(|s| {
+                let fmt = self.shell.cfg.screen(&s.name).clock_format();
+                ["%S", "%T", "%s", "%X", "%r", "%+", "%f", "%c"]
+                    .iter()
+                    .any(|f| fmt.contains(f))
+            });
+            let millis = (if seconds {
+                1000
+            } else {
+                60_000 - time.second() * 1000
+            }) - time.nanosecond() / 1_000_000;
             self.next_minute = Some(now + Duration::from_millis(millis as u64));
             self.dirty = true;
         }
@@ -847,6 +877,7 @@ pub fn run(options: Options) -> Result<()> {
         .map_err(|e| e.to_string())?;
     let renderer = Renderer::new(&cfg.theme, options.icons)?;
     shell.metrics.get_or_init(|| Some(renderer.text.clone()));
+    shell.cfg.warn();
     let mut app = App {
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),

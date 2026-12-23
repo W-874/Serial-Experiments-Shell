@@ -138,9 +138,10 @@ impl App {
         for screen in &self.screens {
             let bar = cfg.bar_for(&screen.name);
             if bar.enable {
-                workspaces |=
-                    bar.left.contains(&Module::Workspaces) && cfg.enabled(Module::Workspaces);
-                titles |= bar.left.contains(&Module::Title) && cfg.enabled(Module::Title);
+                workspaces |= bar.entries().any(|m| m == Module::Workspaces)
+                    && cfg.on_output(&screen.name, Module::Workspaces);
+                titles |= bar.entries().any(|m| m == Module::Title)
+                    && cfg.on_output(&screen.name, Module::Title);
             }
         }
         let focus = self.wants_osd() && cfg.osd.output == "active";

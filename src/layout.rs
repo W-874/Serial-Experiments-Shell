@@ -86,6 +86,7 @@ pub struct Layout {
 
 #[derive(Clone, Debug, Default)]
 pub struct Capabilities {
+    pub clock_width: i32,
     pub workspaces: usize,
     pub tray_items: usize,
     /// Indexed by Module. None means the icon has no accompanying text.
@@ -95,7 +96,7 @@ pub struct Capabilities {
 }
 impl Capabilities {
     pub fn allows(&self, cfg: &Config, m: Module) -> bool {
-        cfg.enabled(m)
+        cfg.local(m)
             && !self.unavailable.contains(&m)
             && (m != Workspaces || self.workspaces > 0)
             && (m != Tray || self.tray_items > 0)
@@ -227,7 +228,18 @@ fn right_slots(
 
 impl Layout {
     pub fn measure(cfg: &Config, caps: &Capabilities, output: &str, total: i32) -> Self {
+        let cfg = cfg.screen(output);
         let bar = cfg.bar_for(output);
+        if cfg.resolved.declarative
+            || bar
+                .left
+                .iter()
+                .any(|m| !matches!(m, Launcher | Title | Workspaces))
+            || bar.center.iter().any(|m| *m != Clock)
+            || bar.right.iter().any(|m| !m.collectable() && *m != Controls)
+        {
+            return Self::flexible(cfg, caps, &bar, total.max(0));
+        }
         let total = total.max(0);
         let height = if bar.enable { bar.height as i32 } else { 0 };
         let clock = bar.enable && bar.center.contains(&Clock) && caps.allows(cfg, Clock);
@@ -294,6 +306,138 @@ impl Layout {
             tray_visible,
         }
     }
+    // Allocate in logical pixels. Prefer absolute centering, shifting the
+    // center only after flexible text, tray cells and percentages yield.
+    fn flexible(cfg: &Config, caps: &Capabilities, bar: &Bar, total: i32) -> Self {
+        let mut collection = Collection::default();
+        if cfg.local(Controls) {
+            for &m in &cfg.control_center.pinned {
+                if caps.allows(cfg, m) {
+                    collection.pinned.push(m);
+                }
+            }
+        }
+        if !bar.enable || total == 0 {
+            return Self {
+                collection,
+                ..Default::default()
+            };
+        }
+        let h = bar.height as i32;
+        let mut slots = Vec::new();
+        let mut regions = Vec::new();
+        for (region, list) in [&bar.left, &bar.center, &bar.right].iter().enumerate() {
+            for &module in *list {
+                if !caps.allows(cfg, module) {
+                    continue;
+                }
+                let percent = caps.percentages[module as usize].filter(|_| {
+                    Module::PERCENTAGES.contains(&module) && !bar.icon_only.contains(&module)
+                });
+                let width = match module {
+                    Title => (total / 3).clamp(48, 480),
+                    Media => (total / 6).clamp(44, 220),
+                    Clock => caps.clock_width.max(64),
+                    Workspaces => 32 * caps.workspaces.min(32) as i32,
+                    Launcher => 37,
+                    Tray => {
+                        TRAY_CELL
+                            * (caps.tray_items.min(cfg.tray.max_items)
+                                + usize::from(caps.tray_items > cfg.tray.max_items))
+                                as i32
+                    }
+                    _ => status_width(percent),
+                };
+                slots.push(Slot {
+                    module,
+                    rect: Rect::new(0, 0, width, h),
+                    value: percent.is_some(),
+                });
+                regions.push(region);
+            }
+        }
+        let sum = |slots: &[Slot]| slots.iter().map(|s| s.rect.w).sum::<i32>();
+        let mut excess = sum(&slots) - total;
+        for (m, min, unit) in [
+            (Title, 48, 1),
+            (Media, STATUS_CELL, 1),
+            (Tray, TRAY_CELL, TRAY_CELL),
+            (Workspaces, 32, 32),
+            (Clock, 64, 1),
+            (Title, 0, 1),
+        ] {
+            if excess <= 0 {
+                break;
+            }
+            if let Some(s) = slots.iter_mut().find(|s| s.module == m) {
+                let diff = ((excess + unit - 1) / unit * unit).min((s.rect.w - min).max(0));
+                s.rect.w -= diff;
+                excess -= diff;
+            }
+        }
+        for s in slots.iter_mut().filter(|s| s.value) {
+            if excess <= 0 {
+                break;
+            }
+            excess -= s.rect.w - STATUS_CELL;
+            s.rect.w = STATUS_CELL;
+            s.value = false;
+        }
+        if excess > 0 && !slots.iter().any(|s| s.module == Controls) && cfg.local(Controls) {
+            slots.push(Slot {
+                module: Controls,
+                rect: Rect::new(0, 0, STATUS_CELL, h),
+                value: false,
+            });
+            regions.push(2);
+            excess += STATUS_CELL;
+        }
+        for s in slots
+            .iter_mut()
+            .rev()
+            .filter(|s| s.module != Controls && s.module != Tray)
+        {
+            if excess <= 0 {
+                break;
+            }
+            if s.module.control_item() && !collection.pinned.contains(&s.module) {
+                collection.automatic.insert(0, s.module);
+            }
+            excess -= s.rect.w;
+            s.rect.w = 0;
+        }
+        let mut widths = [0; 3];
+        for (s, &i) in slots.iter_mut().zip(&regions) {
+            if s.module == Controls && collection.is_empty() {
+                s.rect.w = 0;
+            }
+            widths[i] += s.rect.w;
+        }
+        let [left, center, right] = widths;
+        let mut x = [
+            0,
+            ((total - center) / 2).clamp(left, (total - right - center).max(left)),
+            total - right,
+        ];
+        for (s, i) in slots.iter_mut().zip(regions) {
+            s.rect.x = x[i];
+            x[i] += s.rect.w;
+        }
+        slots.retain(|s| s.rect.w > 0 && s.rect.x >= 0 && s.rect.x + s.rect.w <= total);
+        let cells = slots
+            .iter()
+            .find(|s| s.module == Tray)
+            .map_or(0, |s| (s.rect.w / TRAY_CELL) as usize);
+        let tray_visible = cells
+            .saturating_sub(usize::from(caps.tray_items > cells))
+            .min(cfg.tray.max_items);
+        Self {
+            height: if slots.is_empty() { 0 } else { h },
+            slots,
+            collection,
+            tray_visible,
+        }
+    }
     pub fn slot(&self, module: Module) -> Option<Rect> {
         self.slots
             .iter()
@@ -307,7 +451,9 @@ impl Layout {
     }
     pub fn panel_rect(&self, module: Module, output_width: i32, size: (i32, i32)) -> Rect {
         let w = size.0.min(output_width);
-        let x = if matches!(module, Clock | Calendar | Media) {
+        let x = if matches!(module, Clock | Calendar | Media)
+            && self.slot(module).is_none_or(|r| r.cx() == output_width / 2)
+        {
             (output_width - w) / 2
         } else {
             self.slot(module)

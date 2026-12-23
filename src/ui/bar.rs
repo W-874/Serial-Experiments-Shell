@@ -36,6 +36,9 @@ pub(super) fn status_widths(s: &State) -> [i32; Module::PERCENTAGES.len()] {
 
 pub(super) fn icon(module: Module, s: &State) -> Icon {
     match module {
+        Notifications => Icon::Bell,
+        Media => Icon::Album,
+        Calendar | Clock => Icon::Info,
         Launcher => Icon::Launcher,
         Bluetooth if !s.ready(Bluetooth) => Icon::Bluetooth,
         Network if !s.ready(Network) => Icon::Wifi,
@@ -68,6 +71,12 @@ impl Shell {
             workspaces: desktop.workspaces.len(),
             ..Default::default()
         };
+        let cfg = self.cfg.screen(output);
+        caps.clock_width = if cfg.clock_format() == "%H:%M" {
+            64
+        } else {
+            (self.measure(&self.now.format(cfg.clock_format()).to_string(), 14) + 22).clamp(44, 320)
+        };
         caps.tray_items = self.state().tray.items.len();
         for module in Module::PERCENTAGES {
             caps.percentages[module as usize] = percentage(module, self.state());
@@ -80,7 +89,10 @@ impl Shell {
         if desktop.title.is_none() {
             caps.unavailable.insert(Title);
         }
-        Layout::measure(&self.cfg, &caps, output, width)
+        if !self.state().is_mock() {
+            caps.unavailable.extend([Display, Keyboard]);
+        }
+        Layout::measure(cfg, &caps, output, width)
     }
     pub fn bar(
         &self,
@@ -225,10 +237,23 @@ impl Shell {
             if m == Clock {
                 v.frame.scene.text(
                     r,
-                    self.now.format("%H:%M").to_string(),
+                    self.now
+                        .format(self.cfg.screen(output).clock_format())
+                        .to_string(),
                     14,
                     fg,
                     Align::Center,
+                );
+            } else if m == Media
+                && r.w >= 70
+                && let Some(track) = &s.media.track
+            {
+                v.frame.scene.text(
+                    Rect::new(r.x + 8, 0, r.w - 16, r.h),
+                    &track.name,
+                    13,
+                    fg,
+                    Align::Left,
                 );
             } else if slot.value
                 && let Some(n) = value
