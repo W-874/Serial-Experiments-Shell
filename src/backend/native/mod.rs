@@ -700,7 +700,7 @@ impl Backend for Native {
         let subscriptions = self.demand.modules.iter().flatten().count();
         let counts = self.driver.as_ref().map(|d| &*d.counts);
         let mut result = json!({
-            "mode":if s.read_only { "readOnly" } else { "native" },
+            "mode":s.mode(),
             "subscriptions":subscriptions,
             "approval":self.form.is_some(),
             "matches":counts.map_or(0, |c| c.matches.load(Ordering::Relaxed)),

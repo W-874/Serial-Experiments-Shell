@@ -16,12 +16,47 @@ fn main() -> ExitCode {
     }
 }
 fn run() -> Result<(), String> {
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args().skip(1).peekable();
     let cmd = args.next().unwrap_or_else(|| "help".to_string());
     if cmd == "theme" {
         let text = ses::theme::command(args)?;
         return std::io::Write::write_all(&mut std::io::stdout().lock(), text.as_bytes())
             .map_err(|e| e.to_string());
+    }
+    if args.len() == 1
+        && let Some(arg) = args.peek()
+    {
+        match (cmd.as_str(), arg.as_str()) {
+            ("daemon", "--help" | "-h") | ("help", "daemon") => {
+                println!(
+                    "ses daemon [--config FILE] [--read-only]
+Run in the foreground on the current Wayland display.
+  --config FILE  Read this file instead of searching the XDG config directories.
+  --read-only    Browse panels without changing devices, switching workspaces,
+                 starting applications or running session actions. Leave
+                 notifications, the system tray and clipboard history off.
+
+Run ses quit from the same session to stop SES."
+                );
+                return Ok(());
+            }
+            ("help", "development") | ("render", "--help" | "-h") => {
+                println!("SES development options
+  ses daemon [--config FILE] [--read-only] [--mock] [--fixed-time] [--no-icons]
+  ses render [SCENE|all|review] [--out PATH] [--config FILE] [--output NAME] [--width N] [--height N] [--scale N] [--no-icons]
+
+  --mock        Simulate devices and workspaces on a Wayland display.
+  --fixed-time  Freeze the clock and playback timer. Device access is unchanged.
+  --no-icons    Use short text labels in place of icon glyphs.
+
+Rendering uses simulated data and a fixed clock without a Wayland connection.
+The nearby panel requires an explicitly enabled local snapshot.
+
+SCENE  {}", preview::SCENES.join(", "));
+                return Ok(());
+            }
+            _ => {}
+        }
     }
     let mut opt = preview::Options::default();
     let mut dest = None;
@@ -121,26 +156,30 @@ fn run() -> Result<(), String> {
         "help" | "-h" | "--help" => {
             println!(
                 "SES · Serial Experiments Shell
-  ses --version|-V
-  ses daemon [--config FILE] [--mock] [--read-only] [--fixed-time] [--no-icons]
-  ses open|toggle PANEL [--output NAME]
-  ses close|reload|stats|quit
-  ses get|subscribe TOPIC [--json]
-  ses key KEY [--json]
-  ses render [SCENE|all|review] [--out PATH] [--config FILE] [--output NAME] [--width N] [--height N] [--scale N] [--no-icons]
+  ses daemon [--config FILE] [--read-only]    Start SES in this Wayland session
+  ses open|toggle PANEL [--output NAME]       Show or toggle a panel
+  ses close                                   Close the current panel
+  ses reload                                  Reread the configuration
+  ses quit                                    Stop SES
+
   ses check-config [--config FILE]
   ses theme list|licenses|show|check|export|--help
+  ses get|subscribe TOPIC [--json]
+  ses key KEY [--json]
+  ses stats
+  ses --version|-V
 
 PANEL  {}
 TOPIC  {}
 KEY    {}
-SCENE  {}
 
-Use --read-only to inspect native services or --mock for simulated devices.",
-                Module::panel_names().collect::<Vec<_>>().join(", "),
+Run ses daemon --help for startup options or ses help development for developer tools.",
+                Module::panel_names()
+                    .filter(|&name| name != Module::Nearby.id())
+                    .collect::<Vec<_>>()
+                    .join(", "),
                 ipc::topics().collect::<Vec<_>>().join(", "),
                 Shortcut::names().collect::<Vec<_>>().join(", "),
-                preview::SCENES.join(", ")
             );
             Ok(())
         }

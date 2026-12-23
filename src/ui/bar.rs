@@ -50,7 +50,7 @@ pub(super) fn icon(module: Module, s: &State) -> Icon {
         Battery => Icon::Battery,
         Controls => Icon::Controls,
         Power => Icon::Power,
-        Mic if !s.audio.mic_on => Icon::MicOff,
+        Mic if s.has_input() && !s.audio.mic_on => Icon::MicOff,
         Mic => Icon::Mic,
         Night => Icon::Moon,
         Display => Icon::Monitor,
@@ -180,12 +180,12 @@ impl Shell {
                     format!("{} · {}", m.label(), status.unwrap().label())
                 }
                 Audio if !s.has_output() => "没有音频输出".into(),
+                Mic if !s.has_input() => "没有默认音频输入".into(),
                 Network if s.wifi.wired && s.network().is_none() => "有线网络已连接".into(),
                 Network if !s.wifi.wifi_available => "未发现无线网卡".into(),
-                Battery if s.battery.percent.is_some() => format!(
-                    "{}% · {}",
-                    s.battery.percent.unwrap_or_default(),
-                    s.battery.state.label()
+                Battery => value.map_or_else(
+                    || "无法读取电量".into(),
+                    |n| format!("{n}% · {}", s.battery.state.label()),
                 ),
                 Network if s.network().is_some() => s.network().unwrap().name.clone(),
                 Audio if s.audio.muted => format!("静音 · {}%", s.audio.volume),
@@ -201,7 +201,12 @@ impl Shell {
             } else {
                 match m {
                     Power | Lock => t.foreground,
-                    _ if !s.ready(m) || (m == Audio && !s.has_output()) => t.disabled,
+                    _ if !s.ready(m)
+                        || (m == Mic && !s.has_input())
+                        || (matches!(m, Audio | Brightness | Battery) && value.is_none()) =>
+                    {
+                        t.disabled
+                    }
                     Launcher => t.accent,
                     Battery => battery_color(s, t),
                     Bluetooth if s.bluetooth.bluetooth_on => t.accent,

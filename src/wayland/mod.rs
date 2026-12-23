@@ -587,7 +587,7 @@ impl App {
                     "trayVisible": self.shell.layout(&screen.name,screen.w,&desktop).tray_visible,
                     "workspaces": desktop.workspaces.len(),
                     "activeWorkspace": active.map(|w| w.id),
-                    "hasTitle": desktop.title.as_deref().is_some_and(|s| s != "Desktop"),
+                    "hasTitle": desktop.title.as_deref().is_some_and(|s| !self.shell.state().is_mock() || s != "Desktop"),
                 })
             })
             .collect::<Vec<_>>();
@@ -717,7 +717,9 @@ pub fn run(options: Options) -> Result<()> {
     let cfg = Config::load(&config, optional)?;
     let named_display = std::env::var_os("WAYLAND_SOCKET").is_none();
     let conn = Connection::connect_to_env().map_err(|e| {
-        format!("Wayland connection failed: {e}; try ses render hub for offline preview")
+        format!(
+            "Wayland connection failed: {e}. Start SES from a terminal in your Wayland session."
+        )
     })?;
     let (globals, queue) = registry_queue_init::<App>(&conn).map_err(|e| e.to_string())?;
     let qh = queue.handle();
@@ -725,7 +727,7 @@ pub fn run(options: Options) -> Result<()> {
         compositor: CompositorState::bind(&globals, &qh)
             .map_err(|e| format!("wl_compositor unavailable: {e}"))?,
         shell: LayerShell::bind(&globals, &qh).map_err(
-            |_| "compositor lacks zwlr_layer_shell_v1. Use ses render for offline previews",
+            |_| "the current Wayland compositor does not support layer-shell (zwlr_layer_shell_v1)",
         )?,
         shm: Shm::bind(&globals, &qh).map_err(|e| format!("wl_shm unavailable: {e}"))?,
         fractional: globals.bind(&qh, 1..=1, Silent).ok(),

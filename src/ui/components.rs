@@ -230,15 +230,16 @@ impl View<'_> {
     pub(super) fn slider(&mut self, y: i32, slider: Slider, leading: Leading<'_>, s: &State) {
         let w = self.w();
         let t = self.theme;
-        let value = s.level(slider).unwrap_or_default();
         let name = match leading {
             Leading::Name(label) => label,
             Leading::Icon(_) if slider == Slider::Brightness => "亮度",
             Leading::Icon(_) => "音量",
         };
-        let enabled = !s.read_only()
-            && s.level(slider).is_some()
-            && (slider != Slider::Brightness || s.backlight.writable);
+        let Some(value) = s.level(slider) else {
+            self.message(y, &format!("{name} · 暂无读数"));
+            return;
+        };
+        let enabled = !s.read_only() && (slider != Slider::Brightness || s.backlight.writable);
         let focused = enabled
             && self.target(
                 Rect::new(0, y - 20, w, 41),

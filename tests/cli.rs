@@ -36,6 +36,56 @@ fn version_is_offline_and_tracks_the_workspace() {
     }
     let help = String::from_utf8(ses().arg("--help").output().unwrap().stdout).unwrap();
     assert!(help.contains("--version"));
+    assert!(help.contains("ses help development"));
+}
+
+#[test]
+fn daily_help_and_startup_errors_keep_development_tools_opt_in() {
+    for command in [
+        &[][..],
+        &["--help"],
+        &["-h"],
+        &["help"],
+        &["daemon", "--help"],
+        &["help", "daemon"],
+    ] {
+        let out = ses().args(command).output().unwrap();
+        assert!(out.status.success());
+        let help = String::from_utf8(out.stdout).unwrap();
+        assert!(help.contains("ses daemon") && help.contains("--read-only"));
+        for hidden in [
+            "--mock",
+            "--fixed-time",
+            "--no-icons",
+            "nearby",
+            "ses render",
+            "SCENE",
+            "native",
+            "fixture",
+        ] {
+            assert!(
+                !help.to_lowercase().contains(hidden),
+                "{command:?} {hidden}"
+            );
+        }
+    }
+    let startup = ses().arg("daemon").output().unwrap();
+    assert!(!startup.status.success());
+    let error = String::from_utf8(startup.stderr).unwrap();
+    assert!(error.contains("Wayland connection failed") && !error.contains("render"));
+    let dev = ses().args(["help", "development"]).output().unwrap();
+    assert!(dev.status.success());
+    assert_eq!(
+        dev.stdout,
+        ses().args(["render", "--help"]).output().unwrap().stdout
+    );
+    let help = String::from_utf8(dev.stdout).unwrap();
+    for flag in ["--mock", "--fixed-time", "--no-icons"] {
+        assert!(help.contains(flag));
+    }
+    for scene in ses::preview::SCENES {
+        assert!(help.contains(scene));
+    }
     assert!(
         help.lines()
             .any(|line| line.contains("ses render") && line.contains("--output NAME"))

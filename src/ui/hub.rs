@@ -103,13 +103,10 @@ impl View<'_> {
                 Action::Hint
             };
             let detail = if selection { "切换播放器 · " } else { "" };
-            let hint = format!(
-                "{detail}{} · {} · {} · {}",
-                m.player,
-                track.name,
-                artist,
-                display_time(track.duration)
-            );
+            let mut hint = format!("{detail}{} · {} · {}", m.player, track.name, artist);
+            if track.duration > 0 {
+                hint.push_str(&format!(" · {}", display_time(track.duration)));
+            }
             title_focus = self.target(
                 Rect::new(start - 4, 13, (first - start - 14).max(1), 53),
                 action,
@@ -168,12 +165,13 @@ impl View<'_> {
             self.frame.scene.icon(x, 39, icon, 13, fg);
         }
         let bar = Rect::new(start, 78, (w - start - 74).max(1), 3);
+        let position = if media.has_position() {
+            display_time(track.position)
+        } else {
+            "--:--".to_owned()
+        };
         let focus = if media.can_seek && !state.read_only {
-            let label = format!(
-                "播放进度 · {} / {}",
-                display_time(track.position),
-                display_time(track.duration)
-            );
+            let label = format!("播放进度 · {position} / {}", display_time(track.duration));
             let focus = self.target(Rect::new(start, 67, bar.w, 24), Action::Seek, label);
             self.frame.targets.last_mut().unwrap().track = Some(bar);
             focus
@@ -192,14 +190,9 @@ impl View<'_> {
         self.frame
             .scene
             .fill(Rect::new(bar.x, bar.y, fill.min(bar.w), bar.h), fg);
-        let pos = track.position;
         self.frame.scene.text(
             Rect::new(w - 70, 68, 50, 22),
-            if !media.has_position() {
-                "--:--".to_owned()
-            } else {
-                display_time(pos)
-            },
+            position,
             12,
             t.secondary,
             Align::Right,

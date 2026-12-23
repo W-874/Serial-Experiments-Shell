@@ -229,8 +229,11 @@ impl View<'_> {
                 Battery => self.row_with_height(
                     cy,
                     41,
-                    Row::new(Icon::Battery, m.label(), toggle(m))
-                        .detail(format!("{}%", s.battery.percent.unwrap_or_default())),
+                    Row::new(Icon::Battery, m.label(), toggle(m)).detail(
+                        s.battery
+                            .percent
+                            .map_or_else(|| "无法读取电量".into(), |n| format!("{n}%")),
+                    ),
                 ),
                 _ => self.row_with_height(
                     cy,

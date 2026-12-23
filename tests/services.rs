@@ -396,3 +396,108 @@ fn synthetic_failures_use_the_same_unavailable_view_without_actionable_rows() {
         assert!(!scene.contains("serial port"));
     }
 }
+
+#[test]
+fn missing_readings_are_distinct_from_zero_in_the_bar_and_panels() {
+    let mut state = status(Status::Ready);
+    for (read_only, expected) in [(false, "native"), (true, "readOnly")] {
+        state.read_only = read_only;
+        assert_eq!(
+            Recorder(state.clone(), Log::default()).diagnostics()["mode"],
+            expected
+        );
+    }
+    let mut shell = open(status(Status::Ready), Module::Controls).0;
+    shell.cfg.bar.right = vec![Module::Controls];
+    let controls = frame(&shell, 1366);
+    let text = format!("{:?}", controls.scene);
+    assert!(
+        text.contains("无法读取电量") && text.contains("暂无读数"),
+        "{text}"
+    );
+    assert!(!text.contains("0%"));
+    assert!(
+        !controls
+            .targets
+            .iter()
+            .any(|t| matches!(t.action, Action::Adjust(_)))
+    );
+    shell.cfg.bar.right = vec![
+        Module::Battery,
+        Module::Brightness,
+        Module::Audio,
+        Module::Mic,
+    ];
+    let desktop = Desktop::default();
+    let layout = shell.layout(SCREEN, 1366, &desktop);
+    for entry in [
+        Module::Title,
+        Module::Workspaces,
+        Module::Night,
+        Module::Nearby,
+    ] {
+        assert!(layout.slot(entry).is_none());
+    }
+    let bar = shell.bar(SCREEN, 1366, &desktop, &layout, None);
+    assert!(!bar.targets.iter().any(|t| t.name.contains('%')));
+    assert!(bar.targets.iter().any(|t| t.name == "没有默认音频输入"));
+    for m in [
+        Module::Brightness,
+        Module::Battery,
+        Module::Audio,
+        Module::Mic,
+        Module::Media,
+        Module::Clock,
+        Module::Controls,
+        Module::Bluetooth,
+        Module::Network,
+        Module::Power,
+    ] {
+        assert!(shell.open(SCREEN, m, false));
+        let panel = frame(&shell, 1366);
+        let content = format!(
+            "{:?} {:?}",
+            panel.scene,
+            panel
+                .targets
+                .iter()
+                .map(|target| &target.name)
+                .collect::<Vec<_>>()
+        );
+        for term in [
+            "0%", "Mock", "Demo", "Backend", "Fixture", "Native", "模拟", "测试", "示例", "Desktop",
+        ] {
+            assert!(!content.contains(term), "{m:?}: {content}");
+        }
+    }
+    let mut zero = status(Status::Ready);
+    zero.battery.percent = Some(0);
+    zero.backlight.maximum = 100;
+    for module in [Module::Brightness, Module::Battery] {
+        let shell = open(zero.clone(), module).0;
+        assert!(format!("{:?}", frame(&shell, 1366).scene).contains("0%"));
+    }
+}
+
+#[test]
+fn media_tooltips_do_not_invent_a_position_or_duration() {
+    let mut state = observed();
+    state.media.anchor = None;
+    let track = state.media.track.as_mut().unwrap();
+    track.position = 0;
+    track.duration = 0;
+    state.media.can_seek = false;
+    let shell = open(state.clone(), Module::Media).0;
+    let view = frame(&shell, 1366);
+    assert!(!view.targets.iter().any(|t| t.name.contains("00:00")));
+    state.media.track.as_mut().unwrap().duration = 120;
+    state.media.can_seek = true;
+    let shell = open(state, Module::Media).0;
+    let view = frame(&shell, 1366);
+    assert!(
+        view.find(&Action::Seek)
+            .unwrap()
+            .name
+            .contains("--:-- / 02:00")
+    );
+}

@@ -255,13 +255,11 @@ impl Compositor for Niri {
             .filter(|w| w.output.as_deref() == Some(output))
         {
             if ws.is_active && !self.workspaces_only {
-                desktop.title = Some(
-                    ws.active_window_id
-                        .and_then(|id| self.titles.get(&id))
-                        .filter(|s| !s.is_empty())
-                        .cloned()
-                        .unwrap_or_else(|| "Desktop".to_string()),
-                );
+                desktop.title = ws
+                    .active_window_id
+                    .and_then(|id| self.titles.get(&id))
+                    .filter(|s| !s.is_empty())
+                    .cloned();
             }
             desktop.workspaces.push(Workspace {
                 id: ws.id,
@@ -345,7 +343,20 @@ mod tests {
             id: 9,
             focused: true,
         });
+        assert!(n.desktop("eDP-1").title.is_none());
+        n.apply(Event::WindowOpenedOrChanged {
+            window: WindowLabel {
+                id: 10,
+                title: Some("Desktop".into()),
+                app_id: None,
+            },
+        });
         assert_eq!(n.desktop("eDP-1").title.as_deref(), Some("Desktop"));
+        n.apply(Event::WorkspaceActiveWindowChanged {
+            workspace_id: 9,
+            active_window_id: None,
+        });
+        assert!(n.desktop("eDP-1").title.is_none());
         assert_eq!(n.focused_output(), Some("eDP-1"));
         assert!(n.desktop("DP-1").workspaces[0].active);
         assert!(!n.request_titles(false));
