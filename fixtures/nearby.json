@@ -1,1 +1,28 @@
-{"v":1,"type":"snapshot","id":"nearby","rev":1,"icon":"share","label":"附近分享","items":[{"type":"toggle","label":"可见 10 分钟","value":false,"action":"visibility"},{"type":"device","label":"Xiaomi 15","detail":"Quick Share","action":"select:p1"},{"type":"device","label":"iPhone 13 mini","detail":"LocalSend","action":"select:p2"}]}
+{
+  "v": 1,
+  "type": "snapshot",
+  "id": "nearby",
+  "rev": 1,
+  "label": "附近分享",
+  "icon": "share",
+  "items": [
+    {
+      "type": "toggle",
+      "action": "visibility",
+      "label": "可见 10 分钟",
+      "value": false
+    },
+    {
+      "type": "device",
+      "action": "select:p1",
+      "label": "Xiaomi 15",
+      "detail": "Quick Share"
+    },
+    {
+      "type": "device",
+      "action": "select:p2",
+      "label": "iPhone 13 mini",
+      "detail": "LocalSend"
+    }
+  ]
+}

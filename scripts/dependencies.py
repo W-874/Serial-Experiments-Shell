@@ -20,7 +20,7 @@ print("""# Cargo dependencies · Cargo 依赖清单
 Generated with `python3 scripts/dependencies.py`. Covers build, test and target-specific
 packages across platforms. See [provenance](provenance.md) for native libraries and packaging checks.
 
-本表按上游声明列出锁定的第三方包，包括构建、测试和其他平台的条件依赖。另见[系统库和分发检查](provenance.md)。
+本表按上游声明列出锁定的第三方包，包括构建、测试和其他平台的条件依赖。另见[系统库和分发检查](provenance.zh-CN.md)。
 
 | Crate | Version | Declared license | Upstream |
 |---|---|---|---|""")
