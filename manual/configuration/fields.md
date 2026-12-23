@@ -1,13 +1,14 @@
-# Configuration field reference
+# Configuration reference
 
-[简体中文](fields.zh-CN.md) · [Configuration guide](README.md) · [Cookbook](cookbook.md) · [Expanded defaults](../../examples/configs/defaults.toml)
+[简体中文](fields.zh-CN.md) · [Manual](../README.md) · [File locations and reload](README.md) · [Configuration examples](cookbook.md) · [Expanded defaults](../../examples/configs/defaults.toml)
 
-The 108 paths include 25 module switches, output overrides and both color spellings. Examples are independent. Omit settings you want to leave at their defaults. An unset path needs a value only when a feature requires that file.
+Search for a full key such as `bar.height`, or jump to a table below. Write `bar.height = 30` at the top of the file or `height = 30` inside `[bar]`. Omit keys to keep their defaults. All fields support hot reload of the selected file.
 
-- `bool` takes `true` or `false`. `int` takes a whole number, including either endpoint of a range.
-- Quote strings, enum choices, paths and `#RRGGBB` colors. `string[]` and `module[]` are arrays of quoted strings and module IDs respectively.
+Each example is a single value. `bool` takes `true` or `false`. `int` ranges include both ends. Quote strings, paths, enum values and `#RRGGBB` colors. `string[]` and `module[]` take lists of quoted strings or module IDs. A field name in the default column means the value is inherited. An unset file is needed only when its feature requires it.
 
-Use the path and example value as a top-level TOML assignment. In a table, omit the table prefix. For [Home Manager or NixOS](../integration/nix.md), put the same path under `programs.ses.settings`, use spaces between list elements and end assignments with a semicolon.
+[bar](#bar) · [modules](#modules) · [controlCenter](#controlcenter) · [compositor](#compositor) · [services](#services) · [launcher](#launcher) · [notifications](#notifications) · [tray](#tray) · [clipboard](#clipboard) · [osd](#osd) · [wallpaper](#wallpaper) · [outputs](#outputs) · [theme](#theme) · [theme.palette](#themepalette) · [Legacy colors](#legacy-colors) · [Development settings](#development-settings)
+
+For example, these [Nix settings](../integration/nix.md) and TOML settings give the same layout and colors. Replace `DP-1` with your monitor name.
 
 ```toml
 bar.right = ["audio", "control-center"]
@@ -29,15 +30,13 @@ programs.ses.settings = {
 };
 ```
 
-[bar](#bar) · [modules](#modules) · [controlCenter](#controlcenter) · [compositor](#compositor) · [services](#services) · [launcher](#launcher) · [notifications](#notifications) · [tray](#tray) · [clipboard](#clipboard) · [osd](#osd) · [wallpaper](#wallpaper) · [outputs](#outputs) · [theme](#theme) · [theme.palette](#themepalette) · [Legacy colors](#legacy-colors) · [extensions](#extensions)
-
 ## bar
 
 Each ID can appear only once across `left`, `center` and `right`. The separate `iconOnly` list accepts `network`, `audio`, `brightness`, `battery` without duplicates. A disabled module stays hidden.
 
-| TOML path | Type | Default | Example value | Usage and constraints |
+| TOML path | Type | Default | Example | When to use it |
 |---|---|---|---|---|
-| `bar.enable` | `bool` | `true` | `false` | Show the top bar. Hiding it leaves IPC panels, wallpaper and OSD available. |
+| `bar.enable` | `bool` | `true` | `false` | Show the top bar. Panels, wallpaper and on-screen indicators work without it. |
 | `bar.height` | `int` | `26` | `30` | 20–64 logical pixels. Set the height and reserved top space on an enabled bar. Text size stays fixed. |
 | `bar.left` | `module[]` | `["launcher", "workspaces", "window-title"]` | `["workspaces", "window-title"]` | Order `launcher`, `workspaces` and `window-title` on the left. The title takes the remaining width. |
 | `bar.center` | `module[]` | `["clock"]` | `[]` | Use `["clock"]` for local time or `[]` to leave the center empty. |
@@ -46,9 +45,9 @@ Each ID can appear only once across `left`, `center` and `right`. The separate `
 
 ## modules
 
-These flags are independent of bar placement. Enabled features may stay idle until a panel, bar, OSD or IPC reader needs them. Nearby also requires `extensions.nearby.enable`.
+A switch controls the feature everywhere. To hide just a button, change the [bar layout](../modules/bar.md). See [panels and topics](../modules/README.md) for the commands each module accepts.
 
-| TOML path | Type | Default | Example value | Usage and constraints |
+| TOML path | Type | Default | Example | When to use it |
 |---|---|---|---|---|
 | `modules.launcher` | `bool` | `true` | `false` | Search XDG applications and desktop actions. See `launcher.terminal` and `launcher.history`. |
 | `modules.workspaces` | `bool` | `true` | `false` | Show workspace indicators on the left. Switching requires compositor support and write access. |
@@ -60,13 +59,11 @@ These flags are independent of bar placement. Enabled features may stay idle unt
 | `modules.brightness` | `bool` | `true` | `false` | Read the system backlight and adjust it through logind. The icon dims without a device. Minimum write is 5%. |
 | `modules.battery` | `bool` | `true` | `false` | Show UPower charge and warnings on supported hardware. Enable `modules.power-profiles` for profile choices. |
 | `modules.control-center` | `bool` | `true` | `false` | Collect available actions using `controlCenter`. An empty collection hides the bar button. |
-| `modules.power` | `bool` | `true` | `false` | Open the session menu. Native operations require logind support, permission and confirmation. |
+| `modules.power` | `bool` | `true` | `false` | Open the session menu. Actions need logind, authorization and confirmation. |
 | `modules.microphone` | `bool` | `true` | `false` | Show the input mute control on a PulseAudio-compatible server. Read-only mode prevents toggles. |
-| `modules.night-light` | `bool` | `true` | `false` | Enable the simulated color temperature toggle in writable Mock sessions only. |
 | `modules.display` | `bool` | `true` | `false` | Show guidance for display settings. Configure the outputs in your compositor. |
 | `modules.keyboard` | `bool` | `true` | `false` | Show guidance for keyboard settings. Configure layouts and bindings in your compositor. |
 | `modules.lock` | `bool` | `true` | `false` | Request a confirmed session lock through logind. A trusted locker must handle the signal. |
-| `modules.nearby` | `bool` | `true` | `false` | Allow the offline demo. It is off by default because `extensions.nearby.enable` also has to be true. No discovery or transfer. |
 | `modules.calendar` | `bool` | `true` | `false` | Show the calendar in the hub and allow `ses open calendar` independently of bar placement. |
 | `modules.media` | `bool` | `true` | `false` | Show MPRIS tracks in the hub or media panel. Player capabilities determine available controls. |
 | `modules.notifications` | `bool` | `false` | `true` | Host desktop notifications on the session bus when the name is free. This role can take over after another server exits. |
@@ -78,9 +75,11 @@ These flags are independent of bar placement. Enabled features may stay idle unt
 
 ## controlCenter
 
-With `modules.control-center` enabled, each available entry appears at most once in the panel. The three lists accept the same IDs. Their default order is `bluetooth`, `network`, `audio`, `brightness`, `battery`, `power`, `nearby`, `microphone`, `night-light`, `display`, `keyboard`, `lock`, `tray`, `clipboard`.
+With `modules.control-center` enabled, each available entry appears at most once in the panel. The three lists accept the same IDs. Everyday controls appear in this order unless reordered or pinned. `bluetooth`, `network`, `audio`, `brightness`, `battery`, `power`, `microphone`, `display`, `keyboard`, `lock`, `tray`, `clipboard`. The default pins also include `night-light`, available only in [development sessions](../development/testing.md).
 
-| TOML path | Type | Default | Example value | Usage and constraints |
+To keep the microphone out of the control center, set both `pinned = ["display", "keyboard", "lock"]` and `exclude = ["microphone"]` under `[controlCenter]`. A pinned ID cannot also be excluded, and removing a pin alone still allows automatic collection.
+
+| TOML path | Type | Default | Example | When to use it |
 |---|---|---|---|---|
 | `controlCenter.autoCollect` | `bool` | `true` | `false` | Collect eligible entries absent from the visible bar on each output. Disable for pinned entries only. |
 | `controlCenter.pinned` | `module[]` | `["microphone", "night-light", "display", "keyboard", "lock"]` | `["microphone", "lock"]` | Keep available entries in this order even with automatic collection off. A visible tray stays on the bar. |
@@ -89,19 +88,19 @@ With `modules.control-center` enabled, each available entry appears at most once
 
 ## compositor
 
-Mock uses a simulated desktop regardless of this selection.
+Monitor placement, scale and shortcuts stay in your [compositor configuration](../integration/compositors.md).
 
-| TOML path | Type | Default | Example value | Usage and constraints |
+| TOML path | Type | Default | Example | When to use it |
 |---|---|---|---|---|
-| `compositor.adapter` | `enum` | `"auto"` | `"wayland"` | `auto`, `niri`, `wayland`. Choose the native source of workspaces, titles and output focus. `auto` tries an existing absolute `NIRI_SOCKET`, then generic Wayland. Explicit `niri` retries an absolute path. Without one it uses Wayland. |
+| `compositor.adapter` | `enum` | `"auto"` | `"wayland"` | `auto`, `niri`, `wayland`. Choose where SES reads workspaces, titles and focus. `auto` tries an existing absolute `NIRI_SOCKET`, then generic Wayland. Explicit `niri` retries an absolute path. Without one it uses Wayland. |
 
 ## services
 
 Read-only mode takes priority over agent settings. Keep passwords, tokens and PINs out of the file.
 
-| TOML path | Type | Default | Example value | Usage and constraints |
+| TOML path | Type | Default | Example | When to use it |
 |---|---|---|---|---|
-| `services.readOnly` | `bool` | `false` | `true` | Prevent native writes, launches, agent registration, notification and tray hosting and clipboard capture. `--read-only` takes precedence across reloads. |
+| `services.readOnly` | `bool` | `false` | `true` | Block device and session actions, workspace changes, app launches, agents, notifications, tray hosting and clipboard capture. `--read-only` takes precedence across reloads. |
 | `services.externalAgents` | `bool` | `false` | `true` | Allow Wi-Fi and Bluetooth operations that rely on an existing authentication agent. SES does not start one for you. |
 | `services.networkAgent` | `bool` | `false` | `true` | Allow a temporary NetworkManager credentials prompt for the selected network while its panel is open. |
 | `services.bluetoothAgent` | `bool` | `false` | `true` | Allow temporary BlueZ prompts during pairing and service approval. SES does not request the default agent role. |
@@ -109,37 +108,37 @@ Read-only mode takes priority over agent settings. Keep passwords, tokens and PI
 
 ## launcher
 
-Applies to the native application index when `modules.launcher` is enabled.
+These settings apply the next time you open the [launcher](../modules/launcher.md) with `modules.launcher` enabled.
 
-| TOML path | Type | Default | Example value | Usage and constraints |
+| TOML path | Type | Default | Example | When to use it |
 |---|---|---|---|---|
 | `launcher.terminal` | `string[]` | `[]` | `["foot", "--"]` | Prefix for `Terminal=true` entries. `[]` probes installed terminals. Supply up to 32 arguments of at most 4096 bytes each, without control characters. Start with a program name or absolute executable path without `=`. |
 | `launcher.history` | `bool` | `true` | `false` | Rank launches using up to 512 desktop IDs, counts and relative order in `$XDG_STATE_HOME/ses/launcher.json`. Disabling leaves the old file intact. |
 
 ## notifications
 
-Requires `modules.notifications` and a writable native session for actual D-Bus ownership. Disabling popups does not release the bus name.
+Enable `modules.notifications` outside read-only mode. Turning off popups keeps the [notification service](../modules/notifications.md) running.
 
-| TOML path | Type | Default | Example value | Usage and constraints |
+| TOML path | Type | Default | Example | When to use it |
 |---|---|---|---|---|
-| `notifications.historyLimit` | `int` | `50` | `30` | 1–200 entries. Limit active and retained expired notices in memory. Oldest entries leave first. |
+| `notifications.historyLimit` | `int` | `50` | `30` | 1–200 entries. Limit active and retained expired notices in memory. The oldest expired entries go first, then the oldest active ones. |
 | `notifications.timeoutMs` | `int` | `5000` | `3500` | 500–60000 ms. Default expiry and maximum popup duration. Client expiry wins. Critical and resident notices have no default expiry. |
 | `notifications.quiet` | `bool` | `false` | `true` | Start in do-not-disturb mode. Changing this value on reload resets the temporary choice. History still works. |
 | `notifications.popups` | `bool` | `true` | `false` | Allow overlays outside quiet mode. Disable to keep history without popups even after leaving quiet mode. |
 
 ## tray
 
-Requires `modules.tray` in a writable native session and a visible tray.
+Enable `modules.tray` outside read-only mode. An [empty tray](../modules/tray.md) takes no space.
 
-| TOML path | Type | Default | Example value | Usage and constraints |
+| TOML path | Type | Default | Example | When to use it |
 |---|---|---|---|---|
 | `tray.maxItems` | `int` | `64` | `6` | 1–64 icons. Cap visible application icons before overflow. Available space may reduce the number further. |
 
 ## clipboard
 
-Requires `modules.clipboard` in a writable native session. Changing these settings clears the in-memory history. Explicit sensitivity markers are always honored.
+Enable `modules.clipboard` outside read-only mode. Changing these settings clears [clipboard history](../modules/clipboard.md). Sensitive MIME markers always block capture.
 
-| TOML path | Type | Default | Example value | Usage and constraints |
+| TOML path | Type | Default | Example | When to use it |
 |---|---|---|---|---|
 | `clipboard.privacy` | `bool` | `false` | `true` | Start paused. F2 in the clipboard panel toggles capture and clears history when pausing. A manual pause survives reloads while enabled. |
 | `clipboard.historyLimit` | `int` | `50` | `20` | 1–200 entries. Keep at most this many entries in memory. `maxBytes` can evict older items sooner. |
@@ -151,7 +150,7 @@ Requires `modules.clipboard` in a writable native session. Changing these settin
 
 Requires `modules.osd` and an enabled level source. Hiding the bar does not disable overlays.
 
-| TOML path | Type | Default | Example value | Usage and constraints |
+| TOML path | Type | Default | Example | When to use it |
 |---|---|---|---|---|
 | `osd.output` | `string` | `"active"` | `"all"` | Choose `active`, `all` or an exact output name. It cannot be blank or contain control characters. Per-output settings can narrow this selection. |
 | `osd.margin` | `int` | `48` | `24` | 0–4096 logical pixels. Inset from the selected edges, clamped to available space. `center` ignores it. |
@@ -162,9 +161,9 @@ Requires `modules.osd` and an enabled level source. Hiding the bar does not disa
 
 Requires `modules.wallpaper`. Relative paths start at the selected configuration file's directory.
 
-| TOML path | Type | Default | Example value | Usage and constraints |
+| TOML path | Type | Default | Example | When to use it |
 |---|---|---|---|---|
-| `wallpaper.enable` | `bool` | `true` | `false` | Show the background when `modules.wallpaper` is on. A per-output override can enable one screen alone. |
+| `wallpaper.enable` | `bool` | `true` | `false` | Defaults to on. Setting this to `false` excludes screens without an explicit per-monitor override. |
 | `wallpaper.color` | `#RRGGBB` | `"#000000"` | `"#172033"` | Fill the background and any space around the image. Use six hex digits without alpha. |
 | `wallpaper.mode` | `enum` | `"solid"` | `"fit"` | Use color alone (`solid`), crop to cover (`fill`), show the whole image (`fit`), center original pixels (`center`) or repeat from the top left (`tile`). Non-solid modes require `image` when shown. |
 | `wallpaper.image` | `path` | `unset` | `"desktop.png"` | Local PNG or JPEG, 1 byte to 32 MiB. At most 8192 pixels per side and 33,554,432 total pixels. Ignored in `solid` mode. |
@@ -173,16 +172,16 @@ Requires `modules.wallpaper`. Relative paths start at the selected configuration
 
 Replace `<name>` with a nonblank, exact name from `ses stats`, for example `"DP-1"`. A path in the default column means inheritance. Bar visibility, OSD and wallpaper are independent. Arrays replace the entire inherited list.
 
-| TOML path | Type | Default | Example value | Usage and constraints |
+| TOML path | Type | Default | Example | When to use it |
 |---|---|---|---|---|
 | `outputs.<name>.osd.enable` | `bool` | `true` | `false` | Exclude this output with `false`. Even `true` requires `modules.osd` and a match with `osd.output`. |
 | `outputs.<name>.osd.margin` | `int` | `osd.margin` | `24` | 0–4096 logical pixels. Inset from the selected edges, clamped to available space. `center` ignores it. |
 | `outputs.<name>.osd.position` | `enum` | `osd.position` | `"top-right"` | `top-left`, `top`, `top-right`, `center`, `bottom-left`, `bottom`, `bottom-right`. Anchor the indicator within the output. The top bar stays clear. |
-| `outputs.<name>.wallpaper.enable` | `bool` | `wallpaper.enable` | `false` | Show the background when `modules.wallpaper` is on. A per-output override can enable one screen alone. |
+| `outputs.<name>.wallpaper.enable` | `bool` | `wallpaper.enable` | `false` | Override `wallpaper.enable` for this monitor only. Requires `modules.wallpaper`. |
 | `outputs.<name>.wallpaper.color` | `#RRGGBB` | `wallpaper.color` | `"#172033"` | Fill the background and any space around the image. Use six hex digits without alpha. |
 | `outputs.<name>.wallpaper.mode` | `enum` | `wallpaper.mode` | `"fit"` | Use color alone (`solid`), crop to cover (`fill`), show the whole image (`fit`), center original pixels (`center`) or repeat from the top left (`tile`). Non-solid modes require `image` when shown. |
 | `outputs.<name>.wallpaper.image` | `path` | `wallpaper.image` | `"desktop.png"` | Local PNG or JPEG, 1 byte to 32 MiB. At most 8192 pixels per side and 33,554,432 total pixels. Ignored in `solid` mode. |
-| `outputs.<name>.enable` | `bool` | `bar.enable` | `false` | Show the top bar. Hiding it leaves IPC panels, wallpaper and OSD available. |
+| `outputs.<name>.enable` | `bool` | `bar.enable` | `false` | Show the top bar. Panels, wallpaper and on-screen indicators work without it. |
 | `outputs.<name>.height` | `int` | `bar.height` | `30` | 20–64 logical pixels. Set the height and reserved top space on an enabled bar. Text size stays fixed. |
 | `outputs.<name>.left` | `module[]` | `bar.left` | `["workspaces", "window-title"]` | Order `launcher`, `workspaces` and `window-title` on the left. The title takes the remaining width. |
 | `outputs.<name>.right` | `module[]` | `bar.right` | `["audio", "control-center"]` | Order `control-center` and any IDs listed under [controlCenter](#controlcenter). Items may fold into the panel on a narrow bar. |
@@ -193,12 +192,12 @@ Replace `<name>` with a nonblank, exact name from `ses stats`, for example `"DP-
 
 Font fields take a nonblank family name (≤128 bytes, no slash) or absolute path (≤4096 bytes), without control characters. Environment overrides only apply to the default family names. See [themes and exports](../integration/themes.md).
 
-| TOML path | Type | Default | Example value | Usage and constraints |
+| TOML path | Type | Default | Example | When to use it |
 |---|---|---|---|---|
 | `theme.preset` | `string` | `"ses"` | `"tokyo-night"` | `ses`, `material-3`, `catppuccin-latte`, `catppuccin-frappe`, `catppuccin-macchiato`, `catppuccin-mocha`, `tokyo-night`, `tokyo-night-storm`, `tokyo-night-moon`, `tokyo-night-day`. Choose the base colors before applying `theme.palette` and legacy overrides. |
 | `theme.font` | `string` | `"JetBrains Mono"` | `"monospace"` | Choose the primary text face. Fontconfig may substitute another family. A usable text face is required. `SES_FONT` can supply the default font file. |
 | `theme.cjkFont` | `string` | `"Noto Sans CJK SC"` | `"Source Han Sans SC"` | Supply a CJK fallback. If a family cannot be matched, SES tries Source Han Sans SC. `SES_CJK_FONT` can supply the default font file. |
-| `theme.iconFont` | `string` | `"JetBrainsMono Nerd Font"` | `"Symbols Nerd Font"` | Choose the symbol face unless started with `--no-icons`. Missing glyphs use short labels. `SES_ICON_FONT` can supply the default font file. |
+| `theme.iconFont` | `string` | `"JetBrainsMono Nerd Font"` | `"Symbols Nerd Font"` | Select a font for symbols. Missing glyphs use short labels. `SES_ICON_FONT` can supply the default font file. |
 | `theme.mediaCover` | `path` | `unset` | `"cover.png"` | Use a local PNG as fallback artwork with `modules.media` enabled. Up to 4 MiB and 2048 × 2048 pixels. |
 | `theme.radius` | `int` | `0` | `0` | 0 logical pixels. Keep square corners. SES rejects any other value. |
 
@@ -206,7 +205,7 @@ Font fields take a nonblank family name (≤128 bytes, no slash) or absolute pat
 
 All colors use quoted `#RRGGBB` strings. The table shows the built-in `ses` colors. Other presets supply their own values. SES checks contrast after resolving overrides.
 
-| TOML path | Type | Default | Example value | Usage and constraints |
+| TOML path | Type | Default | Example | When to use it |
 |---|---|---|---|---|
 | `theme.palette.background` | `#RRGGBB` | `"#000000"` | `"#0c131c"` | Bar fill. The `ses` preset also uses it for an omitted `surface`. |
 | `theme.palette.surface` | `#RRGGBB` | `"#000000"` | `"#111c29"` | Panel and OSD fill. Check text contrast on both fills. |
@@ -226,7 +225,7 @@ All colors use quoted `#RRGGBB` strings. The table shows the built-in `ses` colo
 
 Flat keys under `[theme]` override the corresponding `[theme.palette]` values. The default column identifies that role. For new configurations use the nested form. Remove flat keys after migration.
 
-| TOML path | Type | Default | Example value | Usage and constraints |
+| TOML path | Type | Default | Example | When to use it |
 |---|---|---|---|---|
 | `theme.background` | `#RRGGBB` | `theme.palette.background` | `"#0c131c"` | Bar fill. The `ses` preset also uses it for an omitted `surface`. |
 | `theme.surface` | `#RRGGBB` | `theme.palette.surface` | `"#111c29"` | Panel and OSD fill. Check text contrast on both fills. |
@@ -242,13 +241,15 @@ Flat keys under `[theme]` override the corresponding `[theme.palette]` values. T
 | `theme.success` | `#RRGGBB` | `theme.palette.success` | `"#91db9e"` | Checked states. Require 3 to 1 against both fills. Follows `accent` when omitted in `ses`. |
 | `theme.warning` | `#RRGGBB` | `theme.palette.warning` | `"#ffd99e"` | Urgent workspaces. Require 3 to 1 against both fills. Follows `danger` when omitted in `ses`. |
 
-## extensions
+## Development settings
 
-The [Nearby example](../../examples/nearby.toml) reads a local fixture. It starts no discovery service.
+These fields are listed for compatibility. For setup and examples, see the [development guide](../development/testing.md).
 
-| TOML path | Type | Default | Example value | Usage and constraints |
+| TOML path | Type | Default | Example | When to use it |
 |---|---|---|---|---|
-| `extensions.nearby.enable` | `bool` | `false` | `true` | Enable the offline demo if `modules.nearby` allows it. A valid `snapshot` is then required. |
-| `extensions.nearby.snapshot` | `path` | `unset` | `"nearby.json"` | Read a local component frame of up to 16 KiB when the demo is enabled. See [the fixture](../../fixtures/nearby.json). |
+| `modules.night-light` | `bool` | `true` | `false` | Available only with development data. Has no effect on the display. |
+| `modules.nearby` | `bool` | `true` | `false` | Allow the local list if `extensions.nearby.enable` is also true. No device discovery or transfers. |
+| `extensions.nearby.enable` | `bool` | `false` | `true` | Load the local list for `modules.nearby`. Requires `snapshot`. |
+| `extensions.nearby.snapshot` | `path` | `unset` | `"nearby.json"` | Read a local JSON snapshot up to 16 KiB, relative to the configuration directory or by absolute path. |
 
-Generated by `python3 scripts/config-reference.py --write`.
+<!-- Generated by scripts/config-reference.py. -->

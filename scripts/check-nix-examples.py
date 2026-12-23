@@ -157,6 +157,8 @@ def run(work, args):
 
     # Substitute one documented module at a time in a disposable consumer.
     # A bare settings assignment expects the surrounding module to enable SES.
+    # Provide the local picture used by the Home Manager wallpaper example.
+    shutil.copyfile(ROOT / "assets/screenshots/clock.png", work / "home-bar/wallpaper.png")
     evaluated = {}
     for block, loc in snippets().items():
         print(loc, flush=True)

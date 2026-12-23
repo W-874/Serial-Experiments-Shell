@@ -152,8 +152,8 @@ LIMITS = {
 # Sample TOML value, then usage notes in English and Simplified Chinese.
 NOTES = {
     "bar.enable": (False,
-        "Show the top bar. Hiding it leaves IPC panels, wallpaper and OSD available.",
-        "显示顶栏。隐藏后仍可使用 IPC 面板、壁纸和 OSD。"),
+        "Show the top bar. Panels, wallpaper and on-screen indicators work without it.",
+        "显示顶栏。隐藏后仍可使用独立面板、壁纸和屏幕提示。"),
     "bar.height": (30,
         "Set the height and reserved top space on an enabled bar. Text size stays fixed.",
         "设置顶栏高度和顶部预留空间。字号保持不变。"),
@@ -177,16 +177,16 @@ NOTES = {
         "按此顺序固定可用项，关闭自动收纳后仍保留。已显示的托盘留在顶栏上。"),
     "controlCenter.exclude": (["network"],
         "Omit these IDs from collection. Overlap with `pinned` rejects the file. Bar placement is independent.",
-        "排除这些项目。与 `pinned` 重叠会导致配置被拒绝。顶栏布局独立设置。"),
+        "从控制中心隐藏这些项目，顶栏不受影响。同一项不能再写进 `pinned`。"),
     "controlCenter.order": (["network", "audio"],
         "Prioritize these IDs during automatic collection. Unlisted IDs follow in the order above.",
         "自动收纳时优先按此顺序排列。其余项目按上方顺序追加。"),
     "compositor.adapter": ("wayland",
-        "Choose the native source of workspaces, titles and output focus. `auto` tries an existing absolute `NIRI_SOCKET`, then generic Wayland. Explicit `niri` retries an absolute path. Without one it uses Wayland.",
-        "选择工作区、标题和焦点输出的数据源。`auto` 先尝试已存在的绝对路径 `NIRI_SOCKET`，失败后用通用 Wayland。`niri` 会重试绝对路径，没有绝对路径时使用 Wayland。"),
+        "Choose where SES reads workspaces, titles and focus. `auto` tries an existing absolute `NIRI_SOCKET`, then generic Wayland. Explicit `niri` retries an absolute path. Without one it uses Wayland.",
+        "选择从哪里读取工作区、标题和焦点。`auto` 先尝试已存在的绝对路径 `NIRI_SOCKET`，失败后用通用 Wayland。`niri` 会重试绝对路径，没有绝对路径时使用 Wayland。"),
     "services.readOnly": (True,
-        "Prevent native writes, launches, agent registration, notification and tray hosting and clipboard capture. `--read-only` takes precedence across reloads.",
-        "禁止真实写操作、启动应用、注册代理、托管通知和托盘以及采集剪贴板。重载后 `--read-only` 仍然优先。"),
+        "Block device and session actions, workspace changes, app launches, agents, notifications, tray hosting and clipboard capture. `--read-only` takes precedence across reloads.",
+        "禁止调节设备、执行会话操作、切换工作区和启动应用。代理、通知、托盘和剪贴板记录也会关闭。热重载后 `--read-only` 仍然优先。"),
     "services.volumeLimit": (85,
         "Cap volume requests from SES, including application streams. Other clients can still change the level.",
         "限制 SES 发出的音量请求，包括应用音频流。其他客户端仍可调整音量。"),
@@ -206,8 +206,8 @@ NOTES = {
         "Rank launches using up to 512 desktop IDs, counts and relative order in `$XDG_STATE_HOME/ses/launcher.json`. Disabling leaves the old file intact.",
         "在 `$XDG_STATE_HOME/ses/launcher.json` 保存最多 512 个桌面 ID、次数和相对顺序，用于启动排序。关闭后保留旧文件。"),
     "notifications.historyLimit": (30,
-        "Limit active and retained expired notices in memory. Oldest entries leave first.",
-        "限制内存中活跃及保留的已过期通知总数。优先移除最旧条目。"),
+        "Limit active and retained expired notices in memory. The oldest expired entries go first, then the oldest active ones.",
+        "限制内存里的通知总数。先删最旧的过期通知，再删最旧的有效通知。"),
     "notifications.timeoutMs": (3500,
         "Default expiry and maximum popup duration. Client expiry wins. Critical and resident notices have no default expiry.",
         "默认过期时间及弹窗时长上限。客户端指定的过期时间优先。紧急和常驻通知无默认过期时间。"),
@@ -225,22 +225,22 @@ NOTES = {
         "启动时暂停记录。在剪贴板面板按 F2 切换，暂停时清空历史。保持启用时，手动暂停状态跨重载保留。"),
     "clipboard.historyLimit": (20,
         "Keep at most this many entries in memory. `maxBytes` can evict older items sooner.",
-        "限制内存中的条目数。若先达到 `maxBytes`，会提前淘汰旧条目。"),
+        "限制内存中的条目数。若先达到 `maxBytes`，会先删除较旧的记录。"),
     "clipboard.maxBytes": (4194304,
         "Budget for stored items and previews. Individual limits are 1 MiB for UTF-8 text and 8 MiB for PNG or JPEG.",
         "限制保存内容和预览的总大小。单条 UTF-8 文本最多 1 MiB，单张 PNG 或 JPEG 最多 8 MiB。"),
     "clipboard.filterSensitive": (True,
         "Filter likely credentials and numbers in text. Sensitive MIME markers always block capture. Pause before copying secrets.",
-        "过滤文本中疑似凭据和敏感数字的内容。敏感 MIME 标记始终阻止采集。复制秘密信息前请先暂停。"),
+        "过滤文本中疑似凭据和敏感数字的内容。敏感 MIME 标记始终阻止采集。复制敏感信息前可以按 F2 暂停。"),
     "clipboard.shortNumberFilter": ("otp",
         "With `filterSensitive` on, reject standalone numbers of 4–8 digits (`strict`) or 6 or 8 digits (`otp`). `off` disables only this rule. Valid `YYYY-MM-DD` dates are exempt.",
         "开启 `filterSensitive` 时，`strict` 拒收单独复制的 4–8 位数字，`otp` 拒收 6 位或 8 位。`off` 仅关闭这条规则。有效的 `YYYY-MM-DD` 日期豁免。"),
     "osd.output": ("all",
         "Choose `active`, `all` or an exact output name. It cannot be blank or contain control characters. Per-output settings can narrow this selection.",
-        "选择 `active`、`all` 或准确输出名。不得为空白或包含控制字符。各输出设置可进一步缩小范围。"),
+        "选 `active`、`all` 或显示器的完整名称。不能留空或含控制字符。还可以单独排除某些屏幕。"),
     "osd.position": ("top-right",
         "Anchor the indicator within the output. The top bar stays clear.",
-        "指定提示在输出上的位置，避开顶栏。"),
+        "提示在屏幕上的位置，会避开顶栏。"),
     "osd.margin": (24,
         "Inset from the selected edges, clamped to available space. `center` ignores it.",
         "指定距所选边缘的距离，受可用空间限制。`center` 忽略此项。"),
@@ -249,10 +249,10 @@ NOTES = {
         "经过指定时间后隐藏提示。音量、静音或亮度再次改变时重新计时。"),
     "outputs.<name>.osd.enable": (False,
         "Exclude this output with `false`. Even `true` requires `modules.osd` and a match with `osd.output`.",
-        "用 `false` 排除此输出。设为 `true` 时仍需开启 `modules.osd` 并匹配 `osd.output`。"),
+        "设为 `false` 时，这块屏幕不显示提示。设为 `true` 时仍需开启 `modules.osd` 并匹配 `osd.output`。"),
     "wallpaper.enable": (False,
-        "Show the background when `modules.wallpaper` is on. A per-output override can enable one screen alone.",
-        "开启 `modules.wallpaper` 后显示背景。可通过逐屏覆盖只为一个输出启用。"),
+        "Defaults to on. Setting this to `false` excludes screens without an explicit per-monitor override.",
+        "默认已开启。设为 `false` 会关闭所有未单独指定此项的屏幕上的壁纸。"),
     "wallpaper.color": ("#172033",
         "Fill the background and any space around the image. Use six hex digits without alpha.",
         "填充背景以及图片周围的空白。使用六位十六进制颜色，不含透明度。"),
@@ -263,11 +263,11 @@ NOTES = {
         "Local PNG or JPEG, 1 byte to 32 MiB. At most 8192 pixels per side and 33,554,432 total pixels. Ignored in `solid` mode.",
         "本地 PNG 或 JPEG，1 字节至 32 MiB。每边最多 8192 像素，总像素数不超过 33,554,432。`solid` 模式忽略此项。"),
     "extensions.nearby.enable": (True,
-        "Enable the offline demo if `modules.nearby` allows it. A valid `snapshot` is then required.",
-        "在 `modules.nearby` 允许时启用离线演示。此时必须提供有效的 `snapshot`。"),
+        "Load the local list for `modules.nearby`. Requires `snapshot`.",
+        "载入 `modules.nearby` 的本地列表，需指定 `snapshot`。"),
     "extensions.nearby.snapshot": ("nearby.json",
-        "Read a local component frame of up to 16 KiB when the demo is enabled. See [the fixture](../../fixtures/nearby.json).",
-        "启用演示后读取不超过 16 KiB 的本地组件帧。参见[示例数据](../../fixtures/nearby.json)。"),
+        "Read a local JSON snapshot up to 16 KiB, relative to the configuration directory or by absolute path.",
+        "本地 JSON 文件，最大 16 KiB。路径相对于配置目录，也可以用绝对路径。"),
     "theme.preset": ("tokyo-night",
         "Choose the base colors before applying `theme.palette` and legacy overrides.",
         "选择基础配色，然后应用 `theme.palette` 和旧版颜色覆盖。"),
@@ -278,8 +278,8 @@ NOTES = {
         "Supply a CJK fallback. If a family cannot be matched, SES tries Source Han Sans SC. `SES_CJK_FONT` can supply the default font file.",
         "指定中日韩文字的备用字体。字体族无法匹配时尝试 Source Han Sans SC。默认字体可用 `SES_CJK_FONT` 指定文件。"),
     "theme.iconFont": ("Symbols Nerd Font",
-        "Choose the symbol face unless started with `--no-icons`. Missing glyphs use short labels. `SES_ICON_FONT` can supply the default font file.",
-        "选择图标字体。使用 `--no-icons` 时跳过。缺字时显示短标签。默认字体可用 `SES_ICON_FONT` 指定文件。"),
+        "Select a font for symbols. Missing glyphs use short labels. `SES_ICON_FONT` can supply the default font file.",
+        "选择图标字体。缺字时显示短标签。默认字体可用 `SES_ICON_FONT` 指定文件。"),
     "theme.mediaCover": ("cover.png",
         "Use a local PNG as fallback artwork with `modules.media` enabled. Up to 4 MiB and 2048 × 2048 pixels.",
         "开启 `modules.media` 时，将本地 PNG 用作备用封面。上限为 4 MiB、2048 × 2048 像素。"),
@@ -294,7 +294,7 @@ MODULE_NOTES = {
     "workspaces": ("Show workspace indicators on the left. Switching requires compositor support and write access.",
                    "在左侧显示工作区。切换需要合成器支持并允许写操作。"),
     "window-title": ("Show the focused title in the space left on each bar when the adapter supplies it.",
-                     "适配器提供焦点窗口标题时，在每屏顶栏左侧剩余空间中显示。"),
+                     "在顶栏左侧的剩余空间显示当前窗口的标题。没有标题或应用 ID 时留空。"),
     "clock": ("Show local `HH:MM` in `bar.center`. The hub opens if calendar, media or notifications are available.",
               "在 `bar.center` 显示本地时间 `HH:MM`。日历、媒体或通知可用时可打开信息中心。"),
     "bluetooth": ("Show BlueZ radios and devices. New pairing may need `services.bluetoothAgent` or an external agent.",
@@ -309,20 +309,20 @@ MODULE_NOTES = {
                 "在受支持的硬件上通过 UPower 显示电量和警告。启用 `modules.power-profiles` 可选择电源模式。"),
     "control-center": ("Collect available actions using `controlCenter`. An empty collection hides the bar button.",
                        "按 `controlCenter` 设置收纳可用操作。没有内容时隐藏顶栏按钮。"),
-    "power": ("Open the session menu. Native operations require logind support, permission and confirmation.",
-              "打开会话菜单。真实操作需要 logind 支持、相应权限和用户确认。"),
+    "power": ("Open the session menu. Actions need logind, authorization and confirmation.",
+              "打开会话菜单。执行操作需要 logind 支持、相应权限和用户确认。"),
     "microphone": ("Show the input mute control on a PulseAudio-compatible server. Read-only mode prevents toggles.",
                    "使用 PulseAudio 兼容服务控制输入静音。只读模式禁止切换。"),
-    "night-light": ("Enable the simulated color temperature toggle in writable Mock sessions only.",
-                    "仅在可写的模拟模式中启用夜间色温开关。"),
+    "night-light": ("Available only with development data. Has no effect on the display.",
+                    "只在开发环境中显示，不会调节屏幕色温。"),
     "display": ("Show guidance for display settings. Configure the outputs in your compositor.",
-                "显示设置指引。请在合成器中配置输出。"),
+                "提示到合成器中调整显示器设置。"),
     "keyboard": ("Show guidance for keyboard settings. Configure layouts and bindings in your compositor.",
-                 "显示键盘设置指引。请在合成器中配置布局和快捷键。"),
+                 "提示到合成器中调整键盘布局和快捷键。"),
     "lock": ("Request a confirmed session lock through logind. A trusted locker must handle the signal.",
              "确认后通过 logind 请求锁定会话。需要可信锁屏器处理信号。"),
-    "nearby": ("Allow the offline demo. It is off by default because `extensions.nearby.enable` also has to be true. No discovery or transfer.",
-               "允许离线演示。还需打开 `extensions.nearby.enable`，所以默认不运行。不会发现设备或传输文件。"),
+    "nearby": ("Allow the local list if `extensions.nearby.enable` is also true. No device discovery or transfers.",
+               "允许显示本地列表。还要打开 `extensions.nearby.enable` 才会显示。没有设备发现或文件传输功能。"),
     "calendar": ("Show the calendar in the hub and allow `ses open calendar` independently of bar placement.",
                  "在信息中心显示日历。无论顶栏布局如何，都可用 `ses open calendar` 单独打开。"),
     "media": ("Show MPRIS tracks in the hub or media panel. Player capabilities determine available controls.",
@@ -330,13 +330,13 @@ MODULE_NOTES = {
     "notifications": ("Host desktop notifications on the session bus when the name is free. This role can take over after another server exits.",
                       "会话总线名称空闲时托管桌面通知。其他通知服务退出后可能接管。"),
     "clipboard": ("Keep an in-memory history on a named Wayland display with data control. See `clipboard.privacy` before enabling.",
-                  "在支持数据控制协议的具名 Wayland 显示上保留内存历史。启用前请查看 `clipboard.privacy`。"),
+                  "在内存里保留复制记录。需要有名称的 Wayland 连接和数据控制协议。暂停记录见 `clipboard.privacy`。"),
     "tray": ("Host StatusNotifier items. Place `tray` in `bar.right` or collect it in the control center.",
              "托管 StatusNotifier 项。可将 `tray` 放入 `bar.right`，或收纳到控制中心。"),
     "osd": ("Show overlays for changes in enabled audio, microphone or brightness sources. Initial readings stay silent.",
             "音频、麦克风或亮度等已启用来源发生变化时显示屏幕提示。首次读取不弹出。"),
     "wallpaper": ("Draw an independent background layer on outputs allowed by `wallpaper.enable`. Avoid competing providers.",
-                  "按 `wallpaper.enable` 设置为各输出绘制独立背景层。请避免多个程序争用背景。"),
+                  "在 `wallpaper.enable` 已开启的屏幕上显示壁纸。"),
     "power-profiles": ("Select modes from the power profiles service. Choices can also appear in the battery panel.",
                        "通过电源模式服务切换模式，也可在电池面板中查看。"),
 }
@@ -344,7 +344,7 @@ COLORS = {
     "background": ("#0c131c", "Bar fill. The `ses` preset also uses it for an omitted `surface`.",
                    "顶栏底色。使用 `ses` 预设时，省略的 `surface` 也跟随此值。"),
     "surface": ("#111c29", "Panel and OSD fill. Check text contrast on both fills.",
-                "面板和 OSD 底色。请检查正文与两种底色的对比度。"),
+                "面板和屏幕提示的底色。正文需要在两种底色上都能看清。"),
     "foreground": ("#f3f5fa", "Main text and icons. Contrast against both fills and `hover` must reach 4.5 to 1.",
                    "正文和主要图标。与两种底色和 `hover` 的对比度均须达到 4.5 比 1。"),
     "secondary": ("#a8b8cc", "Secondary labels and muted values. Minimum contrast against both fills is 3 to 1.",
@@ -415,6 +415,9 @@ def row(path, kind, lang):
     key = canonical(path)
     value, en, zh = NOTES[key]
     notes = (en, zh)[lang]
+    if path == "outputs.<name>.wallpaper.enable":
+        notes = ("Override `wallpaper.enable` for this monitor only. Requires `modules.wallpaper`.",
+                 "只覆盖这一块屏幕上的 `wallpaper.enable`。需要开启 `modules.wallpaper`。")[lang]
     if TYPES[kind] == "int":
         low, high, *units = LIMITS[key]
         span = str(low) if low == high else f"{low}–{high}"
@@ -426,34 +429,39 @@ def row(path, kind, lang):
     return f"| `{path}` | `{TYPES[kind]}` | `{default(path, lang)}` | `{literal(value)}` | {notes} |"
 
 
+DEVELOPMENT_MODULES = {"nearby", "night-light"}
+
+
 def sections(lang):
-    collect = entries(module_list("COLLECT"), lang)
+    collect = entries([m for m in module_list("COLLECT") if m not in DEVELOPMENT_MODULES], lang)
     percentages = entries(module_list("PERCENTAGES"), lang)
     return {
         "bar": (
             f"Each ID can appear only once across `left`, `center` and `right`. The separate `iconOnly` list accepts {percentages} without duplicates. A disabled module stays hidden.",
             f"每个 ID 在 `left`、`center`、`right` 中总共只能出现一次。独立列表 `iconOnly` 只接受 {percentages}，不能重复。禁用的模块始终隐藏。"),
         "modules": (
-            "These flags are independent of bar placement. Enabled features may stay idle until a panel, bar, OSD or IPC reader needs them. Nearby also requires `extensions.nearby.enable`.",
-            "模块开关独立于顶栏布局。已启用的功能可能等到面板、顶栏、OSD 或 IPC 客户端需要时才运行。附近分享还需要开启 `extensions.nearby.enable`。"),
+            "A switch controls the feature everywhere. To hide just a button, change the [bar layout](../modules/bar.md). See [panels and topics](../modules/README.md) for the commands each module accepts.",
+            "开关影响整项功能。只想去掉一个按钮，改[顶栏布局](../modules/bar.zh-CN.md)即可。各模块的面板和订阅命令见[模块索引](../modules/README.zh-CN.md)。"),
         "controlCenter": (
-            f"With `modules.control-center` enabled, each available entry appears at most once in the panel. The three lists accept the same IDs. Their default order is {collect}.",
-            f"开启 `modules.control-center` 后，面板内每个可用项最多出现一次。三个列表接受相同的 ID，默认顺序为 {collect}。"),
-        "compositor": ("Mock uses a simulated desktop regardless of this selection.",
-                       "模拟模式始终使用模拟桌面。"),
+            f"With `modules.control-center` enabled, each available entry appears at most once in the panel. The three lists accept the same IDs. Everyday controls appear in this order unless reordered or pinned. {collect}. The default pins also include `night-light`, available only in [development sessions](../development/testing.md)."
+            '\n\nTo keep the microphone out of the control center, set both `pinned = ["display", "keyboard", "lock"]` and `exclude = ["microphone"]` under `[controlCenter]`. A pinned ID cannot also be excluded, and removing a pin alone still allows automatic collection.',
+            f"开启 `modules.control-center` 后，面板内每个可用项最多出现一次。三个列表接受相同的模块名。日常控件的默认收纳顺序为 {collect}。默认固定列表还包含仅在[开发环境](../development/testing.zh-CN.md)中可用的 `night-light`。"
+            '\n\n想让控制中心隐藏麦克风，可以在 `[controlCenter]` 下同时写入 `pinned = ["display", "keyboard", "lock"]` 和 `exclude = ["microphone"]`。同一项不能既固定又排除。只取消固定，自动收纳仍可能把它加回来。'),
+        "compositor": ("Monitor placement, scale and shortcuts stay in your [compositor configuration](../integration/compositors.md).",
+                       "显示器排列、缩放和快捷键仍在[合成器](../integration/compositors.zh-CN.md)里设置。"),
         "services": (
             "Read-only mode takes priority over agent settings. Keep passwords, tokens and PINs out of the file.",
             "只读模式优先于代理设置。请勿在配置文件内填写密码、令牌或 PIN。"),
-        "launcher": ("Applies to the native application index when `modules.launcher` is enabled.",
-                     "在真实模式下开启 `modules.launcher` 后，用于本机应用索引。"),
+        "launcher": ("These settings apply the next time you open the [launcher](../modules/launcher.md) with `modules.launcher` enabled.",
+                     "启用 `modules.launcher` 后，下次打开[应用启动器](../modules/launcher.zh-CN.md)时使用这些设置。"),
         "notifications": (
-            "Requires `modules.notifications` and a writable native session for actual D-Bus ownership. Disabling popups does not release the bus name.",
-            "实际托管 D-Bus 服务需要开启 `modules.notifications` 并使用可写的真实模式。关闭弹窗不会释放总线名称。"),
-        "tray": ("Requires `modules.tray` in a writable native session and a visible tray.",
-                 "在可写的真实模式下开启 `modules.tray`，且托盘可见时生效。"),
+            "Enable `modules.notifications` outside read-only mode. Turning off popups keeps the [notification service](../modules/notifications.md) running.",
+            "需要开启 `modules.notifications` 并退出只读模式。关闭弹窗后，[通知服务](../modules/notifications.zh-CN.md)仍然运行。"),
+        "tray": ("Enable `modules.tray` outside read-only mode. An [empty tray](../modules/tray.md) takes no space.",
+                 "需要开启 `modules.tray` 并退出只读模式。[系统托盘](../modules/tray.zh-CN.md)里没有应用时不占空间。"),
         "clipboard": (
-            "Requires `modules.clipboard` in a writable native session. Changing these settings clears the in-memory history. Explicit sensitivity markers are always honored.",
-            "要求在可写的真实模式下开启 `modules.clipboard`。更改这些设置会清空内存历史。显式敏感标记始终有效。"),
+            "Enable `modules.clipboard` outside read-only mode. Changing these settings clears [clipboard history](../modules/clipboard.md). Sensitive MIME markers always block capture.",
+            "需要开启 `modules.clipboard` 并退出只读模式。更改这些设置会清空[剪贴板历史](../modules/clipboard.zh-CN.md)。带敏感标记的内容始终会跳过。"),
         "osd": ("Requires `modules.osd` and an enabled level source. Hiding the bar does not disable overlays.",
                 "需要开启 `modules.osd` 和相应数据源。隐藏顶栏不影响提示。"),
         "wallpaper": ("Requires `modules.wallpaper`. Relative paths start at the selected configuration file's directory.",
@@ -471,12 +479,14 @@ def sections(lang):
             "Flat keys under `[theme]` override the corresponding `[theme.palette]` values. The default column identifies that role. For new configurations use the nested form. Remove flat keys after migration.",
             "`[theme]` 下的扁平字段会覆盖 `[theme.palette]` 中对应的值。默认值栏列出对应角色。新配置请使用嵌套形式，迁移后删除旧字段。"),
         "extensions": (
-            "The [Nearby example](../../examples/nearby.toml) reads a local fixture. It starts no discovery service.",
-            "[附近分享示例](../../examples/nearby.toml)读取本地示例数据，不会启动发现服务。"),
+            "These fields are listed for compatibility. For setup and examples, see the [development guide](../development/testing.md).",
+            "这里列出兼容的开发字段。使用方法和示例见[开发指南](../development/testing.zh-CN.md)。"),
     }
 
 
 def group(path):
+    if path.startswith("modules.") and path.split(".")[1] in DEVELOPMENT_MODULES:
+        return "extensions"
     if path.startswith("theme.palette."):
         return "theme.palette"
     if path.startswith("theme.") and path != canonical(path):
@@ -501,47 +511,44 @@ def mapping_example():
 def index(schema, lang):
     headings = sections(lang)
     intro = [
-        "# Configuration field reference", "",
-        "[简体中文](fields.zh-CN.md) · [Configuration guide](README.md) · [Cookbook](cookbook.md) · "
-        "[Expanded defaults](../../examples/configs/defaults.toml)", "",
-        f"The {len(schema)} paths include {len(FLAGS)} module switches, output overrides and both color spellings. "
-        "Examples are independent. Omit settings you want to leave at their defaults. "
-        "An unset path needs a value only when a feature requires that file.", "",
-        "- `bool` takes `true` or `false`. `int` takes a whole number, including either endpoint of a range.",
-        "- Quote strings, enum choices, paths and `#RRGGBB` colors. "
-        "`string[]` and `module[]` are arrays of quoted strings and module IDs respectively.", "",
-        "Use the path and example value as a top-level TOML assignment. In a table, omit the table prefix. "
-        "For [Home Manager or NixOS](../integration/nix.md), put the same path under `programs.ses.settings`, "
-        "use spaces between list elements and end assignments with a semicolon.",
+        "# Configuration reference", "",
+        "[简体中文](fields.zh-CN.md) · [Manual](../README.md) · [File locations and reload](README.md) · "
+        "[Configuration examples](cookbook.md) · [Expanded defaults](../../examples/configs/defaults.toml)", "",
+        "Search for a full key such as `bar.height`, or jump to a table below. "
+        "Write `bar.height = 30` at the top of the file or `height = 30` inside `[bar]`. "
+        "Omit keys to keep their defaults. All fields support hot reload of the selected file.", "",
+        "Each example is a single value. `bool` takes `true` or `false`. `int` ranges include both ends. "
+        "Quote strings, paths, enum values and `#RRGGBB` colors. `string[]` and `module[]` take lists of quoted strings or module IDs. "
+        "A field name in the default column means the value is inherited. An unset file is needed only when its feature requires it.",
     ] if lang == 0 else [
         "# 配置字段参考", "",
-        "[English](fields.md) · [配置指南](README.zh-CN.md) · [配置食谱](cookbook.zh-CN.md) · "
-        "[展开的默认值](../../examples/configs/defaults.toml)", "",
-        f"共 {len(schema)} 条路径，包含 {len(FLAGS)} 个模块开关、逐屏覆盖项和两种颜色写法。"
-        "各行示例彼此独立。沿用默认值的字段可以省略。标为「未设置」的路径只在相应功能需要该文件时才必须填写。", "",
-        "- `bool` 接受 `true` 或 `false`。`int` 接受整数，数值范围包含两端。",
-        "- 字符串、枚举值、路径和 `#RRGGBB` 颜色均需加引号。"
-        "`string[]` 和 `module[]` 分别是字符串和模块 ID 数组，每项均需加引号。", "",
-        "可直接用表中的路径和示例值在 TOML 顶层赋值。若已进入对应表，省略表名前缀。"
-        "使用 [Home Manager 或 NixOS](../integration/nix.zh-CN.md) 时，"
-        "将相同路径放在 `programs.ses.settings` 下，列表元素间用空格分隔，每条赋值语句以分号结尾。",
+        "[English](fields.md) · [手册首页](../README.zh-CN.md) · [配置路径与热重载](README.zh-CN.md) · "
+        "[配置示例](cookbook.zh-CN.md) · [展开的默认值](../../examples/configs/defaults.toml)", "",
+        "可以直接搜索 `bar.height` 这样的完整字段名，也可以从下方跳到对应的表。"
+        "在文件开头写 `bar.height = 30`，或在 `[bar]` 下写 `height = 30`，两种写法效果相同。"
+        "省略的字段使用默认值。当前配置文件里的所有字段都支持热重载。", "",
+        "表中各行的示例值可以单独使用。`bool` 填 `true` 或 `false`。`int` 是整数，范围包含两端。"
+        "字符串、路径、枚举值和 `#RRGGBB` 颜色都要加引号。`string[]` 和 `module[]` 是字符串或模块名列表，每项加引号。"
+        "默认值栏写着字段名时，表示继承那一项。标为「未设置」的文件路径只在相关功能需要时填写。",
     ]
-    lines = intro + ["", *mapping_example(), ""]
+    lines = intro + [""]
     titles = {key: key for key in headings}
     titles["legacy"] = ("Legacy colors", "旧版颜色字段")[lang]
+    titles["extensions"] = ("Development settings", "开发选项")[lang]
     lines.append(" · ".join(
         f"[{name}](#{name.lower().replace('.', '').replace(' ', '-')})" for name in titles.values()
     ))
+    lines += ["", ("For example, these [Nix settings](../integration/nix.md) and TOML settings give the same layout and colors. Replace `DP-1` with your monitor name.",
+                   "下面的 TOML 和 [Nix 设置](../integration/nix.zh-CN.md)会得到相同的布局和配色。把 `DP-1` 换成自己的显示器名称。")[lang], "", *mapping_example()]
     for key, notes in headings.items():
         lines += [
             "", f"## {titles[key]}", "", notes[lang], "",
-            ("| TOML path | Type | Default | Example value | Usage and constraints |",
+            ("| TOML path | Type | Default | Example | When to use it |",
              "| TOML 路径 | 类型 | 默认值 | 示例值 | 用途与限制 |")[lang],
             "|---|---|---|---|---|",
         ]
         lines += [row(path, kind, lang) for path, kind in schema if group(path) == key]
-    lines += ["", ("Generated by `python3 scripts/config-reference.py --write`.",
-                   "本页由 `python3 scripts/config-reference.py --write` 生成。")[lang]]
+    lines += ["", "<!-- Generated by scripts/config-reference.py. -->"]
     return "\n".join(lines) + "\n"
 
 
@@ -593,8 +600,12 @@ def check_guides(schema):
         doc = guide.read_text()
         prose = re.sub(r"```.*?```", "", doc, flags=re.S)
         terms = set(re.findall(r"[\w-]+", " ".join(re.findall(r"`([^`]+)`", prose))))
+        dev = (DOCS.parent / "development" / guide.name.replace("README", "testing")).read_text()
         for path, _ in schema:
-            if path.split(".")[-1] not in terms:
+            if group(path) == "extensions":
+                if f"`{path}`" not in dev:
+                    raise SystemExit(f"missing developer guide entry for {path}")
+            elif path.split(".")[-1] not in terms:
                 raise SystemExit(f"{guide.name}: missing guide entry for {path}")
         for recipe in EXAMPLES.glob("*.toml"):
             if f"configs/{recipe.name})" not in doc:
@@ -691,12 +702,14 @@ def check_binary(binary, schema, examples, blocks):
                 file.write_text(sample(path, value))
                 run(file, f"{path} = {value!r}"[:120], valid)
                 checked += 1
-        # Keep user-facing blocks independent of the fixtures above.
+        # Run the manual examples in their own configuration directory.
         snippets_dir = folder / "snippets"
         snippets_dir.mkdir()
+        # The wallpaper walkthrough asks the reader to supply this image.
+        wallpaper = ROOT / "assets/screenshots/clock.png"
         file = snippets_dir / "config.toml"
         for location, body in blocks:
-            file.write_text(body)
+            file.write_text(body.replace('"/mnt/pictures/mountains.png"', literal(str(wallpaper))))
             run(file, location)
     print(f"SES checked {len(examples)} files, {len(blocks)} TOML blocks, "
           f"{len(schema)} field samples and {checked} boundary/option cases.")

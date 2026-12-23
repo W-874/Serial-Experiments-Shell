@@ -1,44 +1,30 @@
-# 应用启动器与桌面操作
+# 应用启动器
 
-[English](./launcher.md) · [模块](./README.zh-CN.md) · [配置](../configuration/README.zh-CN.md) · [CLI 与 IPC](../integration/cli.zh-CN.md)
+[English](launcher.md) · [手册首页](../README.zh-CN.md) · [模块索引](README.zh-CN.md) · [快捷键](../integration/compositors.zh-CN.md) · [环境变量](../integration/environment.zh-CN.md)
 
-## 应用启动器
+点击默认顶栏最左边的按钮，输入应用名的一部分，按 Enter 启动。如果用的是其他顶栏，可以在合成器中绑定 `ses toggle launcher`。应用启动器无需额外的索引服务。从 `bar.left` 移除 `launcher` 后仍可使用快捷键。关闭 `modules.launcher` 会同时停用按钮和面板。只读模式下能搜索，不能启动应用。
 
-**默认开启。** 点击顶栏左侧的启动器即可搜索已安装的应用。启动器可以与其他启动器共存，无需额外的索引服务。若只想使用合成器快捷键，可从 `bar.left` 中移除 `"launcher"`。设置 `modules.launcher = false` 可同时禁用按钮和面板。
+## 搜索和启动
 
-以下最小配置显式写出了默认值。在只读模式（`--read-only` 或 `services.readOnly = true`）中可以浏览原生索引，启动应用需要可写模式。模拟模式只显示占位提示，既不读取已安装的应用，也不会启动程序。
+可以搜索本地化名称、原名、桌面条目 ID、通用名称、关键词和描述。搜索忽略大小写，也会把全角 ASCII 字符转成半角。首字母也能匹配，例如输入 `vs` 可以找到 *Video Studio*。所有搜索词都要匹配，名称完全相同的应用排在最前。
 
-```toml
-[modules]
-launcher = true
-```
+- 滚动滚轮或按上下键移动。Home 和 End 跳到首尾，Page Up 和 Page Down 每次移动七项。
+- Backspace 删除前一个字符及其组合符号。输入框最多容纳 512 字节的 UTF-8 文本。超过 256 个字符或 16 个搜索词时不会显示结果。
+- 点击一行的主体或按 Enter 启动应用。启动成功后面板会关闭。按 Esc 关闭面板不会提交新的请求，先前发出的请求仍可能完成。
 
-可将 `ses toggle launcher` 绑定到合成器全局快捷键。要检查启动器的运行状态，请在同一显示会话中运行以下命令。
+## 输入法
 
-```sh
-ses open launcher
-ses stats
-```
+合成器支持 text-input-v3 时，可以使用 Fcitx5 搭配 Rime 等 Wayland 输入法。带下划线的部分还在输入法中，选定候选字后才会筛选结果。选好字再按 Enter 启动应用。输入法可以读取搜索框里的上下文。
 
-`launcher` 对象报告 `loading`、`launching`、结果数量 `count`、当前选择的索引 `selected`、已打开的操作列表长度 `actions` 和错误标志 `error`。原生启动器未打开时此项为 `null`。`ses close` 关闭面板，已提交的启动请求仍可能完成。IPC 没有启动器观察主题，也没有按名称运行程序或操作的命令。
+| 输入 `lan` | 选中「蓝」后 |
+| --- | --- |
+| ![拼音下面有下划线，仍显示五个应用](../../assets/screenshots/ime-preedit.png) | ![列表缩小到两个匹配的中文名称](../../assets/screenshots/ime-commit.png) |
 
-### 搜索与启动
+## 桌面操作
 
-1. 输入应用名、桌面文件 ID、通用名、关键词或说明中的部分文字。SES 同时匹配本地化名称和原名，忽略大小写，并将全角 ASCII 字符转为半角。例如，`vs` 可以匹配 **Video Studio**。每个搜索词都要匹配，名称完全相同的结果排在最前。输入框最多容纳 512 个 UTF-8 字节。查询超过 256 个字符或 16 个词时不显示结果。
-2. 用滚轮或 ↑/↓ 移动，Home/End 跳到首尾，Page Up/Down 每次移动七项。Backspace 删除上一个字素。点击一行的主体或按 Enter 启动应用。成功后面板关闭。按 Esc 关闭面板，不会提交新的启动请求。
-3. 中文输入需要支持 text-input-v3 的合成器和可信的 Wayland 输入法，例如 Fcitx5 配合 Rime。先将带下划线的预编辑文字上屏，再按 Enter 启动应用。只有已上屏的文字参与筛选。输入法可以接收启动器查询文本作为上下文。
+有些应用提供新建窗口之类的附加操作（Desktop Actions）。点击右侧箭头、右键点击应用，或选中应用后按 Tab 或右方向键。用滚轮或方向键选中操作，按 Enter 执行。点击返回标题，或按左方向键、Backspace、Esc 回到原来的搜索结果。
 
-### 哪些应用会出现
-
-每次打开时，SES 都会在工作线程中重新建立索引。它先扫描 `$XDG_DATA_HOME`（通常为 `~/.local/share`）下的 `applications/`，再扫描 `$XDG_DATA_DIRS`（默认为 `/usr/local/share:/usr/share`）中各绝对路径下的同名目录。每个桌面文件 ID 以最先找到的文件为准，即使文件被隐藏或无效。子目录中文件的 ID 由相对路径中的斜杠替换为连字符得到。
-
-SES 需要有权读取 UTF-8 编码的普通 `.desktop` 文件。文件必须属于当前用户或 root，且不能允许所有人写入。SES 会检查 `Type=Application`、`Name`、可见性字段（`Hidden`、`NoDisplay`、`OnlyShowIn`、`NotShowIn`）、`XDG_CURRENT_DESKTOP` 和可选的 `TryExec`。语言环境依次取自 `LC_ALL`、`LC_MESSAGES` 和 `LANG`。非空的 `Path` 必须是绝对路径。无法读取或无效的条目会被跳过。索引最多收录 4096 个应用，每个文件最大 256 KiB，目录数、读取总量和命令总量也有限制。当前选择附近的图标分批加载，缺失时显示通用图标。关闭面板后释放索引和图标缓存。
-
-## 桌面操作（Desktop Actions）
-
-应用可以提供新建窗口等操作。**桌面操作随启动器一起启用**，只有已安装的桌面文件声明了操作才会显示。SES 没有单独的操作配置列表。点击行末的右箭头、右键点击该行主体，或选中应用后按 Tab 或 → 即可查看。用滚轮或 ↑/↓ 选择后按 Enter，也可直接点击操作。点击顶部返回区域或按 ←、Backspace 或 Esc 可回到原来的搜索结果。
-
-例如，安装 Foot 后，以下桌面文件可提供一个具名操作。这是 XDG 桌面文件格式，应与 SES 的 TOML 配置分开。
+这些操作来自应用的 `.desktop` 文件。例如，安装 Foot 后可以使用下面这个桌面条目。它属于桌面条目文件，和 SES 的配置分开存放。
 
 ```ini
 [Desktop Entry]
@@ -53,36 +39,36 @@ Name=New window
 Exec=foot
 ```
 
-SES 根据 `Actions` 列出的顺序，最多接受 24 个不同的有效操作。每个 ID 只能包含 ASCII 字母、数字或连字符，并须有名称和目标均有效的同名 `[Desktop Action ID]` 分组。分组缺失或操作无效时会跳过。操作没有图标时使用应用图标。
+SES 按 `Actions` 列表顺序读取最多 24 个互不重复的有效操作。ID 可以包含 ASCII 字母、数字和连字符。每项都需要同名的 `[Desktop Action ID]` 分组、名称和有效的执行目标。无效项会跳过。操作没有自己的图标时沿用应用图标。
 
-### 启动方式
+## 终端与使用记录
 
-- **直接启动。** SES 将 `Exec` 解析为程序参数，按绝对路径或守护进程 `PATH` 中的绝对目录查找程序，并检查执行权限。支持展开 `%c`、`%k`、`%i` 和 `%%` 等桌面文件字段码。不会为 `%f`、`%F`、`%u` 或 `%U` 提供文件或 URL。没有隐式 Shell 展开，搜索文字也不会成为命令行参数。
-- **D-Bus 激活。** 设置 `DBusActivatable=true` 时，SES 会在本地会话总线上调用 `org.freedesktop.Application.Activate`，或将操作 ID 传给 `ActivateAction`。去掉扩展名后的文件名必须是有效的总线名称。SES 仅接受 `DBUS_SESSION_BUS_ADDRESS` 中的单个本地 `unix:` 地址，未设置时尝试 `$XDG_RUNTIME_DIR/bus`。调用失败或等待回复超过五秒时会提示错误。SES 不会再通过 `Exec` 重试。
-- **用户服务。** 如果检测到自身由 systemd 用户服务启动，SES 会通过 `systemd-run --user` 将直接启动的应用放在独立的服务单元中。显式设置 `SES_SYSTEMD_RUN` 也会使用该方式，其值必须是绝对路径。请求失败后不会在本地重复执行。除此之外，SES 可直接启动程序，无需 systemd。
-
-桌面文件及其中的操作可以用你的权限执行程序。请只安装可信的桌面文件并选用可信的终端命令。SES 在启动前会重新检查文件元数据。若文件已变化，请重新打开启动器。
-
-## 终端选择与使用历史
-
-如果希望对 `Terminal=true` 的直接启动条目使用 Foot，并停止读取和更新使用历史，可采用以下配置。[终端示例](../../examples/configs/terminal.toml) 还包含服务设置。
+标有 `Terminal=true` 的应用需要已安装的终端。下面的配置使用 Foot，同时关闭使用记录。更完整的例子见 [terminal.toml](../../examples/configs/terminal.toml)。
 
 ```toml
-[modules]
-launcher = true
-
 [launcher]
 terminal = ["foot", "--"]
 history = false
 ```
 
-- `launcher.terminal` 是终端命令的参数前缀，应包含终端所需的执行选项。最多提供 32 个字符串，每个最多 4096 字节，不能含控制字符。第一项必须是程序名或绝对路径，不能含 `=`。默认值 `[]` 会依次查找 `xdg-terminal-exec`、`foot`、`alacritty`、`kitty`、`wezterm`、`gnome-terminal`、`konsole` 和 `xterm`。
-- `launcher.history` 默认为 `true`。应用和桌面操作的成功启动都计入同一个桌面文件 ID。空查询或匹配分数相同时，先按使用次数和最近使用顺序排序，再按名称和 ID 排序。SES 在 `$XDG_STATE_HOME/ses/launcher.json`（通常为 `~/.local/state/ses/launcher.json`）中保存最多 512 个 ID、次数及相对顺序。这些信息可以反映应用使用习惯。文件中不含查询、命令行参数或时间戳。禁用历史后，已有文件仍会保留。
+`terminal` 是放在应用命令之前的参数列表，需要包含终端要求的执行选项。默认值 `[]` 会依次尝试 `xdg-terminal-exec`、`foot`、`alacritty`、`kitty`、`wezterm`、`gnome-terminal`、`konsole` 和 `xterm`。最多可以写 32 个参数，每项不超过 4096 字节，不能带控制字符。第一项为程序名或绝对路径，不能包含 `=`。
 
-## 常见问题
+使用记录默认开启。成功启动应用或执行桌面操作，都会记在应用的桌面条目 ID 下。搜索框为空或匹配程度相同时，先按使用频率和最近使用顺序排列，再按名称和 ID 排列。`$XDG_STATE_HOME/ses/launcher.json` 最多保存 512 个 ID、次数和相对顺序，通常位于 `~/.local/state/ses/launcher.json`。文件不记录查询词、参数或时间戳。关闭后停止读写，已有文件会保留。文件被占用或权限不安全时会跳过。文件只供本人读写，所在目录归当前用户所有，其他人和用户组不能写入。
 
-| 现象 | 检查与恢复 |
-|---|---|
-| 找不到应用或操作 | 安装后重新打开启动器。检查守护进程的 XDG 路径、可见性规则、用户目录中的覆盖文件和 `TryExec`。确认操作 ID 与分组名称完全匹配。上次扫描尚未结束时，请等它完成后重新打开。 |
-| 点击后面板仍然打开并报错 | 检查只读模式、执行权限、`Path`、终端及相应的 D-Bus 或用户服务。超时后，请先确认应用是否已启动，再决定是否重试。 |
-| 排序始终不变 | 检查 `history` 和文件所有权。SES 会跳过不安全或正在写入的状态文件，应用仍可启动。状态目录应属于当前用户，且组和其他用户不能写入，历史文件则应仅限所有者访问。 |
+## 搜不到应用
+
+装好应用后重新打开启动器。每次打开都会在后台重新扫描。如果上一次还没结束，稍等再打开。图标会在当前选中项附近分批加载，缺失时显示通用图标。关闭启动器会释放索引和图标。
+
+SES 先找 `$XDG_DATA_HOME`（通常为 `~/.local/share`）下的 `applications/`，再找 `$XDG_DATA_DIRS` 中各绝对路径（默认为 `/usr/local/share:/usr/share`）下的同名目录。相同 ID 只采用第一个文件，即使该文件隐藏或无效。因此用户目录里的副本可能挡住系统条目。子目录路径中的斜杠会在 ID 里变为连字符。
+
+桌面条目需要是可读的普通 UTF-8 文件，归当前用户或 root 所有，不能允许所有人写入。SES 会检查 `Type=Application`、`Name`、`Hidden`、`NoDisplay`、`OnlyShowIn`、`NotShowIn`、`XDG_CURRENT_DESKTOP` 和可选的 `TryExec`。`Path` 非空时必须为绝对路径。语言按 `LC_ALL`、`LC_MESSAGES`、`LANG` 的顺序选择。最多收录 4096 个应用，每个文件不超过 256 KiB。扫描目录、输入总量和命令也有上限。
+
+## 找到了却打不开
+
+桌面条目和终端命令都以当前用户的权限运行。SES 在启动前还会核对文件信息，编辑过条目后可以重新打开启动器。
+
+- 使用 `Exec` 时，SES 检查执行权限，按绝对路径或自身 `PATH` 中的绝对目录查找程序。支持展开 `%c`、`%k`、`%i` 和 `%%`。不会给 `%f`、`%F`、`%u` 或 `%U` 传入文件或网址。命令不经 Shell 展开，搜索词也不会传给应用。
+- 设置了 `DBusActivatable=true` 时，去掉扩展名的文件名必须是有效的总线名称。SES 调用 `org.freedesktop.Application.Activate`，或带操作 ID 调用 `ActivateAction`。会话总线地址只接受单个本机 `unix:` 地址，未设置时尝试 `$XDG_RUNTIME_DIR/bus`。调用失败或五秒内未收到回复，不会再尝试 `Exec`。
+- 由 [systemd 用户服务](../integration/nix.zh-CN.md)运行时，SES 会通过 `systemd-run --user` 在独立的应用单元里执行直接启动的命令。把 `SES_SYSTEMD_RUN` 设为绝对路径也会选用这种方式。失败后不会再脱离 systemd 重试。其他情况下可以直接启动应用。
+
+面板打开时，`ses stats` 的 `launcher` 中有 `loading`、`launching`、`count`、`selected`、`actions` 和 `error`。面板关闭后该项为 `null`。IPC 不接受要启动的程序名，也没有应用启动器的订阅主题。

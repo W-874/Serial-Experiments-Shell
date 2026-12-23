@@ -1,38 +1,19 @@
-# 外观与主题导出
+# 字体、颜色与主题导出
 
-[English](themes.md) · [全部预设与色值](palettes.zh-CN.md) · [配置](../configuration/README.zh-CN.md) · [截图库](../gallery.zh-CN.md) · [CLI](cli.zh-CN.md) · [Nix](nix.zh-CN.md)
+[English](themes.md) · [手册首页](../README.zh-CN.md) · [十套预设](palettes.zh-CN.md) · [配置手册](../configuration/README.zh-CN.md) · [截图](../gallery.zh-CN.md)
 
-默认的 `ses` 主题使用黑色顶栏和面板、浅色文字、蓝色选中块、直角边框和分段式刻度条。所有显示器共用一套调色板和字体。切换预设只改变颜色。[调色板参考](palettes.zh-CN.md)用同一场景展示各套预设，并列出实际 RGB 色值、对比度和导出命令。
-
-## 试用浅色或深色预设
-
-在[当前配置文件](../configuration/README.zh-CN.md)的 `[theme]` 下设置 `preset`。默认用户配置路径为 `~/.config/ses/config.toml`。文件已有 `[theme]` 时，直接修改该表。若要查看预设原色，请移除 `[theme]` 和 `[theme.palette]` 中显式指定的颜色。例如 [daily.toml](../../examples/daily.toml) 已设置 `background` 和 `accent`。
+先挑一套喜欢的预设，再调整个别颜色。所有屏幕共用字体和配色。想把默认的黑色顶栏换成浅色的 Catppuccin Latte，可以把下面两行加到 `config.toml`。已有 `[theme]` 时，只改里面的 `preset`。
 
 ```toml
 [theme]
 preset = "catppuccin-latte"
 ```
 
-如需先比较明暗效果，可在能直接运行 `ses` 的终端中执行下列命令。打开输出目录中的两张 PNG 即可查看模拟数据，无需改动桌面。顶栏和信息中心之外的蓝灰色是离线预览底色。守护进程单独读取[壁纸配置](../../examples/daily.toml)。
+![Catppuccin Latte 下的顶栏和日历](../../assets/screenshots/themes/catppuccin-latte.png)
 
-```sh
-(
-  set -eu
-  out=$(mktemp -d)
-  for preset in ses catppuccin-latte; do
-    ses theme show --preset "$preset" > "$out/$preset.toml"
-    ses theme check --config "$out/$preset.toml"
-    ses render hub --width 960 --height 352 --config "$out/$preset.toml" --out "$out/$preset.png"
-  done
-  printf '%s\n' "$out"
-)
-```
+喜欢深色可以试试 `"tokyo-night"` 或 `"catppuccin-mocha"`。保存后生效。如果颜色和[预览](palettes.zh-CN.md)不同，看看 `[theme]` 和 `[theme.palette]` 下有没有单独指定颜色。删掉 `preset` 就会回到默认的 `ses` 配色基础上。
 
-`show` 将预设展开为逐项写明色值的 TOML 片段。想让配色随预设变化时，只复制 `preset` 一行。保存当前文件可触发热重载，也可手动运行 `ses reload`。只更改主题时，当前面板保持打开。校验失败时，守护进程保留原有设置。要恢复默认配色，请改回 `preset = "ses"` 并移除颜色覆盖项。
-
-## 字体、中文显示和图标
-
-下面是默认设置。可以填写不超过 128 字节的字体族名，或不超过 4096 字节的字体文件绝对路径。两者均不能含控制字符。SES 不展开 `~` 和 shell 变量。若显式指定的路径无效，SES 加载该字体时会报错。
+## 字体和图标
 
 ```toml
 [theme]
@@ -42,49 +23,17 @@ iconFont = "JetBrainsMono Nerd Font"
 radius = 0
 ```
 
-| 设置 | 选择方式 |
-|---|---|
-| `font` | Fontconfig 的 `fc-match` 可以返回其他已安装的字体。至少需要一种可用的正文字体。 |
-| `cjkFont` | SES 先查找指定的字体族，找不到时再尝试 `Source Han Sans SC`。SES 只加载选中的字体，请安装包含所需汉字的字体。 |
-| `iconFont` | 图标字体或单个字形缺失时，SES 用短文本标签代替。给 `render` 或 `daemon` 传入 `--no-icons` 可让内置图标全部使用短标签。 |
-| `radius` | 只接受 `0`。顶栏和面板均为直角。 |
+可以写已安装的字体族名称或字体文件的绝对路径。至少需要一种可用的正文字体。显示中文时，安装包含所需汉字的 CJK 字体。SES 还会尝试 Source Han Sans SC。图标字体缺字时，顶栏会用简短文字替代。
 
-使用三个默认字体族名时，若 `SES_FONT`、`SES_CJK_FONT` 或 `SES_ICON_FONT` 指向已有文件，SES 会优先使用对应文件，然后才考虑 `fc-match`。检查下面命令实际返回的字体族名。替代字体即使外观相似，也可能缺字。在仓库根目录运行示例，比较[中文配置](../../examples/configs/zh-CN.toml)下的图标与短文本标签。
+运行 `fc-match 'Noto Sans CJK SC'` 可以查看 Fontconfig 实际选中的文件。使用默认字体族时，[字体环境变量](environment.zh-CN.md#字体)可以指定其他文件。输入中文还需要在[合成器](compositors.zh-CN.md)里单独配置输入法。
 
-```sh
-(
-  set -eu
-  for family in 'JetBrains Mono' 'Noto Sans CJK SC' 'JetBrainsMono Nerd Font'; do
-    fc-match -f '%{family}\n' "$family"
-  done
-  out=$(mktemp -d)
-  ses render network-focus --config examples/configs/zh-CN.toml --out "$out/icons.png"
-  ses render network-focus --config examples/configs/zh-CN.toml --no-icons --out "$out/labels.png"
-  printf '%s\n' "$out"
-)
-```
+启动器和托盘的应用图标使用[图标主题](../../src/icons/theme.rs)，与 `iconFont` 无关。SES 依次在用户配置目录的 `gtk-4.0/settings.ini` 和 `gtk-3.0/settings.ini` 中查找 `gtk-icon-theme-name`，默认使用 Adwaita，也会查找继承的主题和 hicolor。播放器没有提供封面时，`theme.mediaCover` 可以指定最大 4 MiB、2048 × 2048 的 PNG，支持绝对路径或相对配置文件的路径。
 
-装好字体后仍显示方块时，请更换字体族名或路径，或者重启 SES。重载时若字体设置不变，SES 会复用[字体数据库](../../src/render/text.rs)。输入法需要另行配置，详见[故障排查](../getting-started/troubleshooting.zh-CN.md)。
+## 尺寸与间距
 
-启动器和托盘另有[应用图标查找规则](../../src/icons/theme.rs)。SES 依次从用户配置目录中的 `gtk-4.0/settings.ini` 和 `gtk-3.0/settings.ini` 读取 `gtk-icon-theme-name`。默认使用 Adwaita，也会查找继承的主题和 hicolor。更换 `iconFont` 不会替换应用自带的图标。
+加高顶栏会增加文字周围的空白。想同时放大文字和控件，可以在合成器里调整屏幕缩放。SES 使用直角（`radius = 0`）和不透明颜色，没有单独的字号、DPI、内边距、边框宽度、模糊或透明度选项。
 
-## 尺寸、间距与多屏缩放
-
-下表的尺寸均为逻辑像素。想同时放大文字和控件，请在[合成器](compositors.zh-CN.md)中调整显示器缩放。SES 没有单独的字号、DPI、内边距、边框宽度或透明度选项。增大顶栏高度只会增加字形周围的空间。颜色使用不透明的 `#RRGGBB`，不支持透明通道、模糊或圆角。
-
-| 区域 | 布局与外观 |
-|---|---|
-| 顶栏 | 高度默认为 26，可设为 20–64。启动器占 37，每个工作区占 32，居中时钟最多占 64。窗口标题使用左侧剩余空间。标题和时钟的字号分别为 13、14。 |
-| 状态指示与托盘 | 单个状态图标占 35。带百分比时，图标为 15，间距为 5，字号为 12。一、二、三位数的指示项总宽分别为 50、58、66。托盘每格宽 28，与相邻模块最多间隔 8。 |
-| 控制中心与设备面板 | 多数面板宽度不超过 360。标准列表行高 43，标签字号 14，详情字号 12，标题字号 16。分隔线两边各留 18，线宽为 1。 |
-| 音频、麦克风、亮度和 OSD | 刻度条每段宽 6，间隔 2。音频静音时刻度条为空。OSD 最大为 300 × 58，可[单独设置](../../examples/configs/displays.toml)边距、位置和输出。 |
-| 信息中心、媒体和日历 | 屏幕宽度达到 720 时，媒体或通知与日历并排显示。更窄时改为上下排列。今天的日期使用选中色。媒体栏宽度达到 320 时，显示 72 × 72 的封面。 |
-| 启动器、桌面动作和剪贴板 | 结果行高 50。搜索框字号为 15，插入光标和预编辑下划线使用强调色。剪贴板进入隐私模式后，锁形图标会高亮。 |
-| 通知与会话菜单 | 通知弹窗宽度不超过 360。铃铛和摘要的颜色随紧急程度变化。不可用的会话操作显示为暗色，关机图标使用 `danger`。 |
-
-播放器未提供封面时，可用 `theme.mediaCover` 指定本地 PNG，大小不超过 4 MiB，宽高均不超过 2048。可以使用绝对路径，或相对配置文件所在目录的路径。没有图片且空间足够时，播放器会显示专辑图标。
-
-各输出继承 `[bar]`，可逐项覆盖。用 `ses stats` 查看实际输出名。笔记本屏幕较窄时，可设置 `iconOnly` 隐藏部分百分比，保留按钮功能。宽屏上可以用空列表恢复数值。空间不足时，[布局代码](../../src/layout.rs)仍可折叠托盘项、隐藏数值，最后再隐藏整个按钮。
+小屏幕上可以隐藏百分比，保留按钮。下面的例子在外接屏上恢复百分比。把 `DP-1` 换成 `ses stats` 列出的名称。
 
 ```toml
 [bar]
@@ -96,21 +45,21 @@ height = 26
 iconOnly = []
 ```
 
-合成器同时提供 `wp_fractional_scale_manager_v1` 和 `wp_viewporter` 时，SES 使用每个表面的首选缩放比例，步长为 1/120。否则按输出的整数倍数缩放。[高 DPI 示例](../../examples/configs/hidpi.toml)将 `eDP-1` 的顶栏高度设为 32，在 1.25 倍缩放下占 40 个物理像素。下面的离线预览应为 1200 × 440 像素。
+下表使用逻辑像素。缩放为 1.25 倍时，高 32 的顶栏占 40 个物理像素。另见[高分屏示例](../../examples/configs/hidpi.toml)和[缩放所需的协议](compositors.zh-CN.md#wayland-协议要求)。
 
-```sh
-(
-  set -eu
-  out=$(mktemp -d)
-  ses render hub --config examples/configs/hidpi.toml --output eDP-1 \
-    --width 960 --height 352 --scale 1.25 --out "$out/hidpi.png"
-  printf '%s\n' "$out/hidpi.png"
-)
-```
+| 区域 | 布局与外观 |
+|---|---|
+| 顶栏 | 高度默认为 26，可设为 20–64。启动器占 37，每个工作区占 32，居中时钟最多占 64。窗口标题使用左侧剩余空间。标题和时钟的字号分别为 13、14。 |
+| 状态指示与托盘 | 单个状态图标占 35。带百分比时，图标为 15，间距为 5，字号为 12。一、二、三位数的指示项总宽分别为 50、58、66。托盘每格宽 28，与相邻模块最多间隔 8。 |
+| 控制中心与设备面板 | 多数面板宽度不超过 360。标准列表行高 43，标签字号 14，详情字号 12，标题字号 16。分隔线两边各留 18，线宽为 1。 |
+| 音频、麦克风、亮度和 OSD | 刻度条每段宽 6，间隔 2。音频静音时刻度条为空。OSD 最大为 300 × 58，可[单独设置](../../examples/configs/displays.toml)边距、位置和输出。 |
+| 信息中心、媒体和日历 | 屏幕宽度达到 720 时，媒体或通知与日历并排显示。更窄时改为上下排列。今天的日期使用选中色。媒体栏宽度达到 320 时，显示 72 × 72 的封面。 |
+| 启动器、桌面动作和剪贴板 | 结果行高 50。搜索框字号为 15，插入光标和预编辑下划线使用强调色。剪贴板进入隐私模式后，锁形图标会高亮。 |
+| 通知与会话菜单 | 通知弹窗宽度不超过 360。铃铛和摘要的颜色随紧急程度变化。不可用的会话操作显示为暗色，关机图标使用 `danger`。 |
 
-## 自定义调色板
+## 自定义颜色
 
-SES 从预设开始，先应用 `[theme.palette]`，再应用直接写在 `[theme]` 下的颜色。下例最终的强调色为 `#7dcfff`。字体、`mediaCover`、`radius` 和 `preset` 须直接写在 `[theme]` 下。只用一层颜色覆盖的例子见 [palette.toml](../../examples/configs/palette.toml)。
+SES 先采用预设的颜色，再应用 `[theme.palette]` 中的设置，最后用 `[theme]` 下直接指定的颜色覆盖前两者。下面的例子最终使用 `#7dcfff` 作为强调色。日常配置把每种颜色写在一处更方便，见 [palette.toml](../../examples/configs/palette.toml)。
 
 ```toml
 [theme]
@@ -132,11 +81,11 @@ surface = "#181825"
 | `danger` | 紧急通知、危险操作和未接外部电源时的低电量提示。顶栏优先采用服务报告的低电量标志，缺失时以电量不超过 20% 为准。 |
 | `success`、`warning` | 前者用于已选设备行的勾号，后者用于有紧急提示但未激活的工作区。 |
 
-只有选用 `ses` 时，省略的 `surface`、`border`、`success`、`warning` 才分别跟随最终的 `background`、`track`、`accent`、`danger`。其他预设保留未指定角色的原色。
+使用 `ses` 预设时，省略的 `surface`、`border`、`success`、`warning` 分别跟随最终的 `background`、`track`、`accent`、`danger`。其他预设保留各自的原色。
 
-### 检查对比度
+### 对比度
 
-[校验代码](../../src/config/theme.rs)合并颜色后，按线性 sRGB 的相对亮度计算对比度。若想换用浅色背景，建议从浅色预设开始，让文字和选中色一起变化。
+颜色使用 `#` 加六位十六进制数字。[SES](../../src/config/theme.rs) 根据线性 sRGB 的相对亮度检查最终配色。想换浅色背景时，从浅色预设开始改，文字和选中项的颜色更容易搭配。
 
 | 逐项检查 | 分别与这些颜色比较 | 最小对比度 |
 |---|---|---|
@@ -144,67 +93,38 @@ surface = "#181825"
 | `onAccent` | `accent` | 4.5∶1 |
 | `secondary`、`accent`、`danger`、`success`、`warning` | `background`、`surface` | 3∶1 |
 
-先在仓库根目录运行以下命令，再把示例路径换成自己的配置文件。
+`ses check-config` 会指出哪一对颜色不符合要求。禁用的控件、未填充的刻度和悬停效果只涉及部分检查，改完颜色也可以看看这些位置。
 
-```sh
-ses theme check --config examples/configs/palette.toml
-ses theme show --config examples/configs/palette.toml
-ses check-config --config examples/configs/palette.toml
-```
+## 导出配色
 
-本例第一条命令输出 `OK ses`，第二条可查到最终强调色为 `#83e8ca`。校验失败时，`theme check` 隐藏配置细节。请在本机运行 `check-config`，定位不合格的色对或字段，并检查已启用的素材。用 `render` 检查字体加载效果。校验器只检查上表中的色对，还需目视检查空刻度、禁用控件和悬停状态。
-
-## 导出 JSON 和 CSS
-
-`ses theme` 离线运行，不连接守护进程。`show`、`check` 和 `export` 均可选用 `--preset NAME` 或 `--config FILE`。两者都省略时固定使用 `ses`，即使守护进程正使用其他配置。配置路径须指向不超过 1 MiB 的 UTF-8 普通文件。静态校验会检查整份 TOML，但不会打开字体、图片或扩展快照。
+下面的命令依次输出预设名、TOML 片段、检查结果、JSON 和 CSS，适用于 sh、Bash、zsh 和 fish。无需启动 SES。
 
 ```sh
 ses theme list
+ses theme show --preset tokyo-night
+ses theme check --preset catppuccin-latte
 ses theme export --preset tokyo-night-moon
-ses theme export --config examples/configs/palette.toml --format json
 ses theme export --preset material-3 --format css
-ses theme licenses
 ```
 
-默认输出单行 JSON，包含值为 `1` 的 `v`、基础预设 `preset` 和对象 `colors`。读取 `colors.accent` 可得到应用覆盖项后的强调色。CSS 在 `:root` 上声明变量。网页加载后可配套使用 `background: var(--ses-accent)` 和 `color: var(--ses-on-accent)`。两种格式均使用小写十六进制色值，省略字体和路径。
+想包含自己改过的颜色，把 `--preset NAME` 换成 `--config FILE`。两者都省略时始终使用 `ses`。主题命令会检查整份 TOML（最大 1 MiB 的普通 UTF-8 文件），不打开图片或字体。JSON 包含 `v`（1）、`preset` 和 `colors`。CSS 在 `:root` 上定义变量，`var(--ses-accent)` 和 `var(--ses-on-accent)` 可以配对使用。两种格式都省略路径和字体。
 
-## 编写模板
+### 自己写模板
 
-按目标应用的配置语法编写普通文本。用 `{{accent}}` 插入带井号的色值，用 `{{accent.hex}}` 省略井号。默认调色板下，两者分别生成 `#7dcfff` 和 `7dcfff`。以下示例输出完整的文字选中样式。
+将下面的内容保存为 `selection.css.tmpl`，运行 `ses theme export --template selection.css.tmpl`。默认配色下选中的文字是蓝底黑字。
 
-```sh
-(
-  set -eu
-  out=$(mktemp -d)
-  cat > "$out/selection.css.tmpl" <<'EOF'
+```css
 ::selection {
-  background: {{ accent }};
-  color: {{ onAccent }};
+  color: {{onAccent}};
+  background: {{accent}};
 }
-EOF
-  ses theme export --preset ses --template "$out/selection.css.tmpl"
-)
 ```
 
-生成的样式为蓝底 `#7dcfff`、黑字 `#000000`。[模板读取器](../../src/theme.rs)接受不超过 64 KiB 的 UTF-8 普通文件。键名区分大小写，前后可留空白。未知键名、嵌套和未闭合的占位符会报错。SES 只替换一次，不执行脚本、不转义、不展开环境变量，也不包含其他文件。其余文本会由目标程序解释，请只使用可信模板。`--template` 不能与 JSON 或 CSS 格式选项合用。
+`{{accent}}` 包含开头的井号，`{{accent.hex}}` 省略井号。[模板](../../src/theme.rs)使用最大 64 KiB 的普通 UTF-8 文件。名称区分大小写，周围可以有空格。未知、嵌套或未闭合的占位符会报错。SES 只替换一次，不做转义、表达式求值、变量展开或文件引入。生成的内容由目标应用解释，建议使用可信的模板。使用模板时不用再指定 JSON 或 CSS。
 
-## 与其他应用共用配色
+### 与其他程序共用颜色
 
-从启用了 [Matugen 的 DMS](https://duxlabs.dev/docs/dms/application-themes) 迁移时，原有的应用配色文件可能随壁纸或主题变化而重新生成。请将这些文件与 SES 导出文件分开存放。SES 采用固定色值，不从壁纸取色，导出结果写到标准输出。修改配色后需要重新导出，再重载目标应用。终端模板设置文字、背景、光标和选区颜色，保留原有的 ANSI 编号色。
-
-在仓库根目录执行下列命令，将六个片段写入新建的临时目录。检查文件后再导入。直接重定向到现用配置文件，即使导出失败也可能清空原文件。
-
-```sh
-(
-  set -eu
-  out=$(mktemp -d)
-  for file in examples/themes/*.tmpl; do
-    name=$(basename "$file" .tmpl)
-    ses theme export --config examples/configs/palette.toml --template "$file" > "$out/$name"
-  done
-  printf '%s\n' "$out"
-)
-```
+保存下表里的模板。在没有同名文件的目录中运行类似 `ses theme export --preset tokyo-night --template foot.ini.tmpl > ses.ini` 的命令，查看生成的文件后再引入。终端模板只改文字、背景、光标和选区，保留原有的 ANSI 编号颜色。
 
 | 配置片段 | 使用方式 |
 |---|---|
@@ -215,16 +135,11 @@ EOF
 | [gtk.css](../../examples/themes/gtk.css.tmpl) | 存为与 [GTK 4 用户样式表](https://docs.gtk.org/gtk4/class.CssProvider.html)同目录的 `ses.css`。样式表通常为 `~/.config/gtk-4.0/gtk.css`。在 `gtk.css` 开头添加 `@import url("ses.css");`。这会修改匹配控件的窗口背景和文字选区。重启应用查看效果。 |
 | [niri.kdl](../../examples/themes/niri.kdl.tmpl) | 在 [niri 25.11 及更高版本](https://niri-wm.github.io/niri/Configuration%3A-Include.html)中，存为与 `config.kdl` 同目录的 `ses-colors.kdl`。在布局设置之后的顶层添加 `include "ses-colors.kdl"`。边框需单独启用。 |
 
-要恢复原来的配色，请先移除导入语句并重载应用，再删除生成的片段。维护者可使用 [test-theme-apps.py](../../scripts/test-theme-apps.py)，在隔离的用户目录中调用六个应用解析器，检查所有预设与模板组合。
-
-```sh
-nix build
-nix develop .#theme-test -c python3 scripts/test-theme-apps.py --binary result/bin/ses
-```
+SES 导出的是静态配色。建议和 [DMS 中的 Matugen](https://duxlabs.dev/docs/dms/application-themes) 等自动生成的文件分开放。修改颜色后重新导出，让目标应用重载。恢复原样时先移除引入语句，再删除文件。
 
 ## Home Manager
 
-导入 [Home Manager 模块](nix.zh-CN.md)，通过 `extraSpecialArgs = { inherit ses; };` 传递 `ses` 输入。以下模块根据为 SES 构建的同一份 TOML 生成 foot 片段。按上表在 foot.ini 中加入引用。构建机必须能运行所选 SES 包。只改运行中的守护进程不会更新 Nix 产物。
+导入 [Home Manager 模块](nix.zh-CN.md)后，用 `extraSpecialArgs = { inherit ses; };` 传入 flake 输入。下面的模块用 SES 的同一份配置生成 foot 配色。按上表在 foot 中引入它。构建机需要能运行 SES。
 
 ```nix
 { config, pkgs, ses, ... }:
@@ -242,9 +157,9 @@ nix develop .#theme-test -c python3 scripts/test-theme-apps.py --binary result/b
 }
 ```
 
-## 来源和角色映射
+## 配色来源和对应关系
 
-[内置预设](../../src/config/theme/presets.rs)中的 `ses` 调色板由本项目提供，采用 [GPL-3.0-or-later](../../LICENSE)。其他预设将下列上游色表的 RGB 常量映射到 SES 的颜色角色。可通过 `ses theme licenses` 查看原始[版权及许可声明](../../src/config/theme/NOTICES.txt)。
+[`ses` 配色](../../src/config/theme/presets.rs)由本项目提供，采用 [GPL-3.0-or-later](../../LICENSE)。可以用 `ses theme licenses` 查看其他配色的[版权和许可声明](../../src/config/theme/NOTICES.txt)。
 
 - [Material Web v0.192](https://github.com/material-components/material-web/tree/86a9ab8b346eb38c333f1fa81d870ef52587fc12/tokens/versions/v0_192)，Apache-2.0。SES 使用固定深色调色板。
 - [Catppuccin 1.8.0](https://github.com/catppuccin/palette/blob/07d02aa110ef9eb7e7427afca5c73ba9cf7f8ebd/palette.json)，MIT。Latte 选用 mauve 代替 blue，以满足选中项对比度要求。
@@ -265,17 +180,3 @@ nix develop .#theme-test -c python3 scripts/test-theme-apps.py --binary result/b
 | `danger` | error80 | red | red | red | error |
 | `success` | secondary80 | teal | green | green | green1 |
 | `warning` | tertiary80 | maroon | yellow | warning | orange |
-
-## 复现预览图
-
-即使字体族名相同，字体文件不同也可能导致像素差异。在仓库根目录使用 release 构建和[参考字体文件](../../scripts/with-test-fonts.sh)，将所有预设渲染到新的临时目录，再对比预览图。一致时 `diff` 没有输出。[调色板检查脚本](../../scripts/check-palettes.py)将中英文参考页与编译后的预设比对。更改预设后，可在最后一条命令末尾加上 `--write` 重新生成页面。
-
-```sh
-(
-  set -eu
-  out=$(mktemp -d)
-  bash scripts/with-test-fonts.sh bash scripts/theme-gallery.sh target/release/ses "$out"
-  diff -qr assets/screenshots/themes "$out"
-)
-python3 scripts/check-palettes.py --binary target/release/ses
-```

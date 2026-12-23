@@ -1,21 +1,23 @@
-# Multiple outputs, wallpaper and on-screen display
+# Multiple monitors, wallpaper and on-screen display
 
-[简体中文](display.zh-CN.md) · [Modules](README.md) · [Configuration](../configuration/README.md) · [Gallery](../gallery.md)
+[简体中文](display.zh-CN.md) · [Manual](../README.md) · [Bar layout](bar.md) · [Example layouts](../configuration/cookbook.md) · [Compositors](../integration/compositors.md)
 
-One SES daemon serves the outputs on a Wayland display. The bar, wallpaper and on-screen display (OSD) have independent settings. The latter two are off by default. **Read-only mode can still draw both.** To coexist with another shell, leave unwanted roles off and check which program draws the background and volume indicator.
+One SES instance handles all monitors in the same Wayland session. You can give each a different bar, background and on-screen display (OSD). Wallpaper and OSD start off disabled. Both can appear in read-only mode.
 
-## Multiple outputs
+![Two monitors using Tokyo Night, with only the clock on the right](../../assets/screenshots/live-outputs.png)
 
-No extra module or monitor-management permission is needed. SES uses `wl_output` and the compositor's output metadata. The daemon requires `wl_compositor`, `wl_shm` and `zwlr_layer_shell_v1`. Set monitor position, rotation, scale and resolution in the [compositor](../integration/compositors.md). The `display` entry in the [control center](panels.md#display-and-keyboard-hints) explains that division of responsibility.
+## Multiple monitors
 
-Run `ses stats` in the daemon's display session. Copy the exact, case-sensitive names from `outputs[].name`. A name such as `wl-3` can be temporary until the compositor supplies one. Recheck after reconnecting a screen. This example removes just the bar on the named output.
+Find your monitor names in `outputs[].name` from `ses stats`. Copy the exact spelling and case into the examples. A name such as `wl-3` can be temporary while SES waits for the compositor's output information. Monitor position, rotation, resolution and scale are compositor settings.
+
+To hide just the bar on a projector, use the following. Panels, notifications and volume indicators can still appear there.
 
 ```toml
 [outputs."HDMI-A-1"]
 enable = false
 ```
 
-Unlisted screens inherit the global settings. Each `[outputs."NAME"]` can replace `enable`, `height`, `left`, `center`, `right` or `iconOnly`. An array replaces the entire list. The following variant puts bars on only two outputs and keeps window titles off the external monitor.
+To show a bar **only** on selected screens, disable the global bar and turn it on for each one you want. Here the laptop keeps the default left side and the external monitor omits the window title.
 
 ```toml
 [bar]
@@ -33,23 +35,39 @@ left = ["launcher", "workspaces"]
 right = ["audio", "control-center"]
 ```
 
-- Click a bar button to open a panel on that screen. Use a compositor shortcut or `ses open hub --output DP-1` to choose a named screen, even with its bar disabled. An unknown target returns `output-unavailable`. Without `--output`, panel commands choose the focused output if known, then the first output.
-- Only one root panel is open at a time. Opening another replaces it. Removing the panel's output closes it. Press Esc to go back or run `ses close`. The control center can differ by output because its collection uses the visible bar.
-- Layout uses logical pixels. Fractional rendering needs `wp_viewporter` and `wp_fractional_scale_manager_v1`. Otherwise SES uses an integer scale. Divide a surface's `scale120` in `ses stats` by 120 for its scale. For example, 150 means 1.25×.
-- Each output adds its own surfaces and buffers. Compare `outputs[].shmBytes` and `surfaces` before and after enabling a role. Service observations are shared. To reduce memory on a large screen, try a solid background or disable wallpaper there.
+Each output inherits omitted fields. It can override `enable`, `height`, `left`, `center`, `right` and `iconOnly`. Lists replace the whole region. The [control center](panels.md) can therefore contain different items on each screen. See also [multi-output.toml](../../examples/multi-output.toml).
 
-Review output names before sharing diagnostics. Before presenting, check every visible role, including notifications and titles. A disabled bar still allows panels, popups and OSD. For a working multi-screen layout, see the [output example](../../examples/multi-output.toml).
+Clicking a bar button opens the panel on that monitor. A command uses the focused display if known, otherwise the first one. `ses open hub --output DP-1` selects a particular screen even if its bar is off. Unknown names give `output-unavailable`. Opening a second panel replaces the first. Unplugging the monitor closes its panel.
+
+SES measures the layout in logical pixels. Fractional scaling needs `wp_viewporter` and `wp_fractional_scale_manager_v1`. Otherwise SES uses an integer scale. In `ses stats` divide `scale120` by 120. For example, 150 means 1.25×. Service readings are shared, but each display adds its own surfaces and buffers (`surfaces` and `shmBytes`).
 
 ## Wallpaper
 
-Enable `modules.wallpaper` to create the `ses-wallpaper` background layer. It takes no pointer input or keyboard focus. It has no direct panel, key command or observation topic. No wallpaper service or image file is needed for the default solid black background.
+If you already have a wallpaper program, keep using it. SES leaves the background alone by default. Its built-in wallpaper support takes the image from your configuration and has no picture picker.
+
+For a hand-written TOML file, replace `image` below with the absolute path of an existing PNG or JPEG. If NixOS or Home Manager generates the file, see [image files in Nix](../integration/nix.md#image-files).
 
 ```toml
 [modules]
 wallpaper = true
+
+[wallpaper]
+mode = "fill"
+image = "/mnt/pictures/mountains.png"
 ```
 
-`wallpaper.enable` defaults to `true` once the module is on. All four fields (`enable`, `mode`, `color` and `image`) can be overridden per output. Here only the laptop receives a background. The other screens stay available for another provider.
+This centers and crops the picture to fill every screen. A relative path also works and starts in the configuration directory. SES doesn't expand `~` or shell variables or fetch URLs. The `#RRGGBB` value of `color` fills any margins.
+
+### Leave one monitor alone
+
+To keep a projector on its existing background, append these lines, replacing `HDMI-A-1` with its name. Other screens keep their wallpaper.
+
+```toml
+[outputs."HDMI-A-1".wallpaper]
+enable = false
+```
+
+For the reverse arrangement, set the default for all screens to off and turn the background on for the laptop alone.
 
 ```toml
 [modules]
@@ -60,46 +78,38 @@ enable = false
 
 [outputs."eDP-1".wallpaper]
 enable = true
-mode = "solid"
 color = "#172033"
 ```
 
-To use a picture, place a readable PNG or JPEG beside the TOML, change `mode` in the enabled table to `"fit"` and add `image = "background.png"` using the actual filename. Relative paths start at the config directory. Absolute paths work too. Shell variables, `~` and web URLs are not expanded. The `#RRGGBB` color fills uncovered areas.
+`enable` under `[wallpaper]` already defaults to `true`. Set it only to change what monitors inherit. Each monitor can override `enable`, `mode`, `color` and `image`. To stop SES drawing backgrounds on every screen, including ones individually enabled, set `wallpaper = false` under `[modules]`.
 
-| Mode | Result |
-|---|---|
-| `solid` | Use the color and ignore any inherited image. |
-| `fill` | Scale proportionally to cover the output, cropping the excess around the center. |
-| `fit` | Fit the entire image, leaving the base color visible where needed. |
-| `center` | Center at original physical pixel size, clipping if necessary. |
-| `tile` | Repeat at original physical pixel size from the top left. |
+### How the picture fits
 
-Use local regular files of 1 byte to 32 MiB, at most 8192 pixels per side and 33,554,432 pixels per image. Check all enabled tables, even for disconnected outputs. A missing file, a missing required path or invalid file size rejects the configuration. `ses check-config` also tries to decode the images. With the daemon already using `display.toml`, validate before requesting a reload.
+`mode` selects a drawing method and doesn't accept `false`. Its default, `solid`, ignores the picture even when `image` is set. The `ses-wallpaper` layer takes no pointer or keyboard input and has no separate panel or IPC topic.
 
-```sh
-ses check-config --config display.toml && ses reload
-ses stats
-```
+| Mode | What you see |
+| --- | --- |
+| `solid` | The color alone, even with an inherited picture |
+| `fill` | A proportional image cropped around the center to fill the screen |
+| `fit` | The whole image, with margins if needed |
+| `center` | Original physical pixels, centered and clipped at the edges |
+| `tile` | Original physical pixels, repeated from the top left |
 
-A successful reload acknowledges the configuration. The daemon decodes images separately, one at a time, sharing a decoded image across outputs using the same path. Run `ses reload` explicitly after replacing a file in place. The per-generation decode budget is 67,108,864 pixels, separate from output buffers. Solid backgrounds can use a tiny stretched buffer with `wp_viewporter`.
+### Image limits and replacement
 
-If a picture fails, inspect `wallpaper.loading`, `wallpaper.error` and `outputs[].wallpaper`. A runtime decode failure keeps the previous background, or uses the base color on first load. If the scaled output exceeds the 33,554,432-pixel buffer limit, SES falls back to a stretched color when possible or omits that layer. Try a smaller source for decoder errors and a solid background for oversized outputs. Check for competing background layers. Avoid personal pictures on shared monitors and review image filenames in error reports.
+Use a local regular file from 1 byte to 32 MiB, up to 8192 pixels per side and 33,554,432 pixels in total. All enabled image paths count, even on disconnected monitors. A missing path, missing file or invalid size prevents reload. `ses check-config` also tries decoding. After replacing just the picture, run `ses reload`.
+
+The daemon decodes images one at a time after accepting the configuration. Screens using the same path share the decoded image. The total decoding budget for one configuration is 67,108,864 pixels. Buffers for display are separate. When decoding fails, the previous picture stays or the base color appears on first load. See `wallpaper.loading`, `wallpaper.error` and `outputs[].wallpaper` in `ses stats`.
+
+If a scaled screen needs more than 33,554,432 pixels, SES stretches a solid color with `wp_viewporter` where possible or leaves out the layer. A solid color can use a tiny buffer on large monitors. If you see a different background, look for a second wallpaper program.
 
 ## On-screen display
 
-`modules.osd` enables a transient, click-through overlay. It never takes keyboard focus and cannot be opened as a panel. This example observes native changes without allowing SES to modify device levels.
+Enable `modules.osd` to see changes in volume, microphone level, mute or backlight brightness. Changes made by other applications also count. The indicator passes clicks through and never takes keyboard focus.
 
-```toml
-[modules]
-osd = true
+![A volume indicator near the top of the screen](../../assets/screenshots/osd.png)
 
-[services]
-readOnly = true
-```
-
-The OSD follows changes to the default output volume or mute, microphone level or mute and backlight percentage. It needs at least one enabled, working source. [Audio and microphone](audio.md) need the user's PulseAudio-compatible server. [Brightness](power.md#brightness) needs a readable system backlight. Observations do not require write permission. Changes made outside SES count too. An initial reading, unchanged value or pending command does not trigger the indicator. A new observed change restarts the timeout. A disappearing source clears its indicator.
-
-This variant shortens the timeout, moves the indicator on the laptop and suppresses it entirely on a projector. Replace both output names with your own.
+This configuration shows the indicator on all screens except a projector. The laptop uses the top right instead of the bottom.
 
 ```toml
 [modules]
@@ -119,15 +129,11 @@ margin = 32
 enable = false
 ```
 
-| Field | Default and values |
-|---|---|
-| `osd.output` | `"active"` tries compositor focus, the open panel's output, the last pointer interaction with SES, then the first output. `"all"` selects all outputs. An exact output name selects only that screen. |
-| `osd.position` | `"bottom"`. Also accepts `"top-left"`, `"top"`, `"top-right"`, `"center"`, `"bottom-left"` and `"bottom-right"`. |
-| `osd.margin` | 48 logical pixels, range 0–4096. Placement is clamped to stay on screen and clear the SES bar. |
-| `osd.timeoutMs` | 1500 milliseconds, range 100–10000. Applies to all outputs. |
+- `output` defaults to `"active"`. SES tries compositor focus, the open panel's monitor, the last pointer interaction with SES, then the first monitor. `"all"` targets every screen. An exact name targets only that screen, even if disconnected.
+- `position` defaults to `"bottom"`. Other choices are `"top-left"`, `"top"`, `"top-right"`, `"center"`, `"bottom-left"` and `"bottom-right"`.
+- `margin` defaults to 48 logical pixels (0–4096). SES keeps the indicator on screen and clear of its bar.
+- `timeoutMs` defaults to 1500 milliseconds (100–10000) and applies to all screens. Each observed change restarts the timer.
 
-Per-output `osd.enable = false` excludes a screen. Overrides for `position` and `margin` affect only eligible screens. Setting `enable = true` cannot expand the global target or enable a disabled module. An unplugged named target does not redirect the overlay elsewhere.
+An output can override position and margin or opt out. Setting its `enable` to `true` can't add it to a different global target or activate a disabled module.
 
-SES keeps the enabled sources under observation while a connected screen can use the OSD, even without a bar. The overlay itself expires. To troubleshoot, run `ses get audio --json`, `ses get microphone --json` or `ses get brightness --json` and check `status`. Watch `osd` and `outputs[].osd` in `ses stats` immediately after a normal level change. Check the target, exclusions and source switches. Simulated keys in mock mode do not exercise the native observation path.
-
-The OSD has no independent `get` topic. Bind [hardware keys](../integration/cli.md) such as `ses key volume-up` or `ses key brightness-down` in the compositor if you want SES to request real changes. These need a writable backend and device permissions. The overlay can reveal volume and microphone state to an audience. Select a private output or disable the OSD when sharing.
+The OSD watches enabled [audio devices](audio.md) and [backlight](power.md) while a connected screen can show it, even with no bar. It waits for a changed reading. Initial values, unchanged readings and pending commands don't trigger it. Losing a device clears its indicator. If nothing appears, check the target and the relevant source with `ses get audio`, `ses get microphone` or `ses get brightness`. The OSD has no separate topic. [Hardware keys](../integration/compositors.md) need permission to change devices even though observing them doesn't.

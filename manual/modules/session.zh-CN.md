@@ -1,34 +1,37 @@
-# 会话菜单与锁屏请求
+# 会话菜单与锁屏
 
-[English](session.md) · [模块](README.zh-CN.md) · [配置](../configuration/README.zh-CN.md) · [电池与电源模式](power.zh-CN.md)
+[English](session.md) · [手册首页](../README.zh-CN.md) · [模块索引](README.zh-CN.md) · [电源模式](power.zh-CN.md) · [快捷键](../integration/compositors.zh-CN.md)
 
-**请保留可用的锁屏器及其直接快捷键。** SES 会请求当前会话锁屏。锁屏界面和密码验证由外部锁屏器负责。仅打开面板不能保护桌面。
+点击电源按钮或运行 `ses toggle session`。选中一项会先显示说明，确认后才发送请求。注销、重启或关机前记得保存工作，注销会直接结束当前登录会话。如果只想退出 SES，用 `ses quit`。
 
 ## 会话菜单
 
-`modules.power` 默认为 `true`，电源按钮默认位于顶栏右侧，用来打开当前登录会话的操作菜单。以下配置只在顶栏显示会话按钮，其他已启用的面板仍可通过命令访问。
+菜单由 `modules.power` 控制。`ses open power` 和 `ses open session` 打开同一个面板，IPC 返回的面板名为 `power`。
 
-```toml
-[bar]
-left = []
-center = []
-right = ["power"]
-```
+| 按钮 | 作用 | logind 方法 |
+| --- | --- | --- |
+| 锁定 | 请求锁定当前会话，需要开启 `modules.lock` 并有可用的锁屏程序 | `Session.Lock` |
+| 睡眠 | 系统支持时挂起到内存 | `Manager.Suspend` |
+| 休眠 | 系统支持时休眠，否则隐藏按钮 | `Manager.Hibernate` |
+| 注销 | 结束本次登录会话 | `Session.Terminate` |
+| 重启 | 重新启动计算机 | `Manager.Reboot` |
+| 关机 | 关闭计算机 | `Manager.PowerOff` |
 
-左击按钮或运行 `ses open power`。`ses toggle session` 也控制同一个面板，返回值中使用 `power`。点击可用的操作先查看说明，决定执行后再点单独的确认按钮。**请先保存工作**，尤其是注销、重启或关机前。注销会直接调用终止会话的方法。
+用 Tab 或方向键移动，Home 和 End 跳到首尾，按 Enter 或空格选择。没有选中项时，第一次按 Enter 会先移动焦点。进入确认页后需要重新选择。
 
-| 按钮 | 原生请求 | 可用条件 |
-|---|---|---|
-| 锁定 | `Session.Lock` | 需要启用 `modules.lock`，也要有响应请求的锁屏器才能保护屏幕。 |
-| 睡眠 | `Manager.Suspend` | 需要 `CanSuspend` 允许。 |
-| 休眠 | `Manager.Hibernate` | 仅在 `CanHibernate` 允许时显示。 |
-| 注销 | `Session.Terminate` | 终止当前登录会话，未保存的工作可能丢失。 |
-| 重启 | `Manager.Reboot` | 需要 `CanReboot` 允许。 |
-| 关机 | `Manager.PowerOff` | 需要 `CanPowerOff` 允许。 |
+确认之前，按 Esc 或点击返回箭头可以取消，也可以点击面板外部或运行 `ses close`。已经发送的操作无法通过关闭面板撤销。系统要求认证时，面板可以把键盘焦点交给认证窗口。
 
-原生后端需要系统 D-Bus 上的 `org.freedesktop.login1` 服务。SES 通过 `GetSession("auto")` 查找当前会话，并检查 `Active` 和 `LockedHint`。仅在会话处于活动状态且未锁定时才能继续。对于整机操作，只有服务返回 `yes` 或 `challenge` 时才能尝试执行，否则对应选项会被禁用或隐藏。SES 允许系统发起交互认证。系统策略和抑制锁仍然有效。请保留会话中的认证代理。SES 不会提权或绕过拒绝结果。
+## 锁屏
 
-如果习惯用键盘操作并且已能直接调用锁屏器，可以隐藏顶栏，保留会话菜单并移除其中的锁定操作。在[合成器](../integration/compositors.zh-CN.md)中绑定 `ses toggle power`。设置 `lock = false` 也会禁用独立锁屏面板。
+[控制中心](panels.zh-CN.md)的挂锁、会话菜单中的锁定和 `ses open lock` 都会先询问是否锁屏。如果想直接在顶栏右侧放一把锁，在 `[bar]` 下写 `right = ["lock"]`。
+
+**保留可用的锁屏程序和直接启动它的快捷键。** SES 通过 logind 请求锁屏，实际遮住屏幕和验证身份由独立的锁屏程序负责。只打开确认面板时，桌面仍可操作。
+
+发送请求后，SES 最多等待三秒，查看 logind 的 `LockedHint` 是否变为已锁定。如果出现「未确认锁定，请检查会话锁屏器」，说明会话还没有确认锁屏。离开电脑前，先直接调用已有的锁屏程序，并检查它与 logind 的配合。即使收到已锁定的信号，SES 也无法判断每块屏幕是否都已遮住。
+
+## 选择要保留的按钮
+
+如果快捷键已经直接调用锁屏程序，可以只给会话菜单绑定 `ses toggle power`，去掉菜单中的锁屏项。下面的配置还会隐藏顶栏。
 
 ```toml
 [bar]
@@ -39,16 +42,7 @@ power = true
 lock = false
 ```
 
-## 锁屏请求
-
-`modules.lock` 默认为 `true`，[控制中心](panels.zh-CN.md#控制中心)默认固定此项。点击控制中心的锁形图标、选择会话菜单里的“锁定”或运行 `ses open lock`，都会进入确认页。以下配置在顶栏右侧直接显示锁形图标，仍可通过 CLI 打开会话菜单。
-
-```toml
-[bar]
-right = ["lock"]
-```
-
-下面的配置禁用会话菜单，同时保留控制中心里的锁定入口和 `ses open lock`。设置 `power = false` 也会禁用 `session` 观察主题。没有单独的 `lock` 主题，也没有跳过确认的快捷命令。
+如果只想在控制中心保留锁屏按钮，可以关闭会话菜单，固定挂锁。`ses open lock` 仍然可用。关掉 `power` 也会停用 `session` 订阅主题。锁屏没有独立的订阅主题，也没有跳过确认的按键命令。
 
 ```toml
 [bar]
@@ -63,31 +57,17 @@ autoCollect = false
 pinned = ["lock"]
 ```
 
-确认原生锁屏请求后，SES 最多等待三秒，检查 logind 的 `LockedHint` 是否变为真。出现“`未确认锁定，请检查会话锁屏器`”表示未能确认锁定。此时请留在电脑旁，使用已知可靠的锁屏器，并检查它能否响应 logind 请求并报告锁定状态。即使收到了锁定提示，这也是会话报告的状态。SES 无法验证锁屏界面是否真正保护了每块屏幕。
+## 有些操作不可用
 
-## 导航、权限与取消
+只读模式会阻止会话操作，并停用单独的锁屏面板。其他情况下，SES 需要通过 `org.freedesktop.login1` 找到活跃且未锁定的会话。它调用 `GetSession("auto")`，读取 `Active` 和 `LockedHint`。睡眠、休眠、重启和关机分别要求 `CanSuspend`、`CanHibernate`、`CanReboot` 和 `CanPowerOff` 返回 `yes` 或 `challenge`。本机策略、其他应用的阻止请求或缺少认证代理仍可能让操作无法完成。
 
-- 用 Tab 或方向键移动焦点，Home 或 End 跳到首尾，Enter 或空格激活焦点所在的控件。未选中任何控件时，第一次按 Enter 只会设置焦点。确认页有独立焦点，继续前请看清提示。
-- 按 Esc 返回上一级或关闭根面板。确认前也可以点返回箭头、点击面板外部或运行 `ses close` 离开。已经提交的操作无法通过关闭面板撤销。需要外部认证时，SES 可以让出面板的输入焦点。
-- 发送请求前，SES 检查所选操作、服务状态版本和会话能力。执行前还会再次检查登录服务的所有者、会话身份及前台状态。会话发生变化后请重新核对。超时或服务重启后，避免自动重试。
-- `services.readOnly = true` 或 `--read-only` 会阻止请求，独立锁屏面板不可用。会话菜单可以显示只读状态。`--mock` 模拟确认流程，不执行系统操作。模拟锁屏后桌面仍可访问。
-
-## 不执行操作的排查方法
-
-想离线查看界面，可选一个尚未占用的 PNG 文件名运行预览。预览使用合成数据，无需 logind 会话。
+启用 `power` 后，可以在 sh、Bash、zsh 或 fish 中用以下命令查看可用操作。命令不会触发会话操作。按 Ctrl+C 停止订阅。
 
 ```sh
-ses render power-confirm --out session-preview.png
-```
-
-同一显示会话中有守护进程运行且已启用 `power` 时，可直接读取能力，无需打开确认页。用 Ctrl+C 停止订阅。
-
-```sh
-ses stats
 ses get session --json
 ses subscribe session --json
 ```
 
-仅显示会话按钮不会持续订阅会话能力。打开相关面板或观察 `session` 时才会请求数据。服务就绪后，返回值包含 `active`、`suspend`、`hibernate`、`reboot` 和 `shutdown`，没有用于验证锁屏的字段。这些信息会反映会话活动状态及系统能力，分享诊断结果前请先检查。
+打开面板或查询订阅主题时才会请求这些信息。只显示顶栏按钮不会一直订阅。`active`、`suspend`、`hibernate`、`reboot` 和 `shutdown` 表示当前会话和操作的可用性，都不能用来确认是否已经锁屏。
 
-如果菜单提示服务不可用，请检查系统总线、登录服务和守护进程所属的登录会话。如果控件不可用，请查看 `active`、相应的能力字段和只读设置。如果授权失败，请检查现有认证代理和本机策略。排除问题后重新打开面板。`ses quit` 只退出 SES。
+执行前，SES 会核对所选操作、服务归属、当前会话和权限是否发生变化。切换会话、请求超时或服务重启后，可以重新打开菜单，看看操作是否已经完成，再决定要不要重试。

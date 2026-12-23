@@ -1,38 +1,19 @@
-# Appearance and theme export
+# Fonts, colors and theme export
 
-[简体中文](themes.zh-CN.md) · [All preset previews and colors](palettes.md) · [Configuration](../configuration/README.md) · [Gallery](../gallery.md) · [CLI](cli.md) · [Nix](nix.md)
+[简体中文](themes.zh-CN.md) · [Manual](../README.md) · [All ten presets](palettes.md) · [Configuration](../configuration/README.md) · [Screenshots](../gallery.md)
 
-The default `ses` theme uses a black bar and panels, light text, blue selection blocks, square corners and segmented meters. All outputs share a palette and fonts. Presets change colors only. The [palette reference](palettes.md) shows every preset on the same scene, with the exact RGB values, contrast ratios and export commands.
-
-## Try a light or dark preset
-
-Set `preset` in the `[theme]` table of your [active file](../configuration/README.md), usually `~/.config/ses/config.toml`. Merge into any existing table. To see the stock colors, remove explicit colors from both `[theme]` and `[theme.palette]`. For example, [daily.toml](../../examples/daily.toml) already sets `background` and `accent`.
+Start with a preset you like and change individual colors as needed. All monitors share the same fonts and palette. To switch from the default black bar to Catppuccin Latte, add this to `config.toml` or edit your existing `[theme]` table.
 
 ```toml
 [theme]
 preset = "catppuccin-latte"
 ```
 
-To compare light and dark before changing your desktop, run this with `ses` on your path. Open the PNGs in the directory it prints. Both show simulated data. The blue-gray area outside the bar and hub belongs to the offline preview. The daemon uses a separate [wallpaper configuration](../../examples/daily.toml).
+![Catppuccin Latte with the calendar open](../../assets/screenshots/themes/catppuccin-latte.png)
 
-```sh
-(
-  set -eu
-  out=$(mktemp -d)
-  for preset in ses catppuccin-latte; do
-    ses theme show --preset "$preset" > "$out/$preset.toml"
-    ses theme check --config "$out/$preset.toml"
-    ses render hub --width 960 --height 352 --config "$out/$preset.toml" --out "$out/$preset.png"
-  done
-  printf '%s\n' "$out"
-)
-```
+For a darker bar try `"tokyo-night"` or `"catppuccin-mocha"`. Save to apply. If the result looks different from the [previews](palettes.md), look for color overrides under `[theme]` and `[theme.palette]`. Removing `preset` restores the default `ses` base palette.
 
-`show` expands the preset into a TOML fragment with every color explicitly set. Copy just the `preset` line if you want to keep inheriting colors. Saving the active file triggers a reload. You can also run `ses reload`. A theme-only change keeps the panel open. If validation fails, the daemon keeps the previous settings. Restore `preset = "ses"` and remove color overrides to get the default palette back.
-
-## Fonts, Chinese text and icons
-
-These are the defaults. Use a family name up to 128 bytes or an absolute font file path up to 4096 bytes. Control characters are invalid. SES does not expand `~` or shell variables. A bad explicit path fails when SES loads that font.
+## Fonts and icons
 
 ```toml
 [theme]
@@ -42,49 +23,17 @@ iconFont = "JetBrainsMono Nerd Font"
 radius = 0
 ```
 
-| Setting | How SES resolves it |
-|---|---|
-| `font` | Fontconfig's `fc-match` can substitute another installed family. At least one usable text face is required. |
-| `cjkFont` | SES looks for the named face and then tries `Source Han Sans SC` if the family is missing. Install a font with the Chinese glyphs you need. SES loads selected faces only. |
-| `iconFont` | A missing icon family or glyph falls back to short text labels. `--no-icons` on `render` or `daemon` forces those labels for built-in symbols. |
-| `radius` | Only `0` is valid. The bar and panels have square corners. |
+Use installed family names or absolute font file paths. SES needs at least one working text face. For Chinese, install a CJK font with the characters you need. SES also tries Source Han Sans SC. If an icon glyph is missing, the bar can show a short label.
 
-For the three default family names, an existing file named by `SES_FONT`, `SES_CJK_FONT` or `SES_ICON_FONT` takes precedence over `fc-match`. Check the actual family returned below. A substitute may look similar but lack the requested characters. Run the example from the checkout and compare the [Chinese configuration](../../examples/configs/zh-CN.toml) with and without icon glyphs.
+`fc-match 'Noto Sans CJK SC'` shows which file Fontconfig chose. With the default families, [font environment variables](environment.md#fonts) can override the match. Input methods for typing Chinese are configured separately in the [compositor](compositors.md).
 
-```sh
-(
-  set -eu
-  for family in 'JetBrains Mono' 'Noto Sans CJK SC' 'JetBrainsMono Nerd Font'; do
-    fc-match -f '%{family}\n' "$family"
-  done
-  out=$(mktemp -d)
-  ses render network-focus --config examples/configs/zh-CN.toml --out "$out/icons.png"
-  ses render network-focus --config examples/configs/zh-CN.toml --no-icons --out "$out/labels.png"
-  printf '%s\n' "$out"
-)
-```
+Application and tray artwork comes from [icon themes](../../src/icons/theme.rs), independently of `iconFont`. SES looks for `gtk-icon-theme-name` in the user’s `gtk-4.0/settings.ini`, then `gtk-3.0/settings.ini`. It defaults to Adwaita and checks inherited themes and hicolor. For missing player artwork, `theme.mediaCover` accepts a PNG up to 4 MiB and 2048 × 2048, absolute or relative to the configuration file.
 
-If newly installed fonts still show boxes, change the family or path, or restart SES. Reloading with unchanged font settings reuses the [font database](../../src/render/text.rs). Input methods are configured separately from display fonts. See [troubleshooting](../getting-started/troubleshooting.md).
+## Size and spacing
 
-Launcher and tray artwork have a separate [icon lookup](../../src/icons/theme.rs). For theme names, SES reads `gtk-icon-theme-name` from `gtk-4.0/settings.ini` and then `gtk-3.0/settings.ini` under the user configuration directory. It defaults to Adwaita and checks inherited themes and hicolor. Changing `iconFont` will not replace application artwork.
+A taller bar leaves more room around the same text. Use your compositor's display scale to enlarge everything together. SES uses square corners (`radius = 0`) and opaque colors. It has no independent text size, DPI, padding, border width, blur or opacity settings.
 
-## Sizes, spacing and multiple displays
-
-Dimensions below are logical pixels. Change the output scale in your [compositor](compositors.md) to enlarge text and controls together. SES has no font size, DPI, padding, border width or opacity setting. A taller bar adds room around the same glyphs. Colors are opaque `#RRGGBB` values. Alpha channels, blur and rounded corners are unavailable.
-
-| Area | Layout and appearance |
-|---|---|
-| Top bar | Height defaults to 26 and accepts 20–64. The launcher occupies 37, each workspace 32 and the centered clock up to 64. The title uses leftover space on the left. Title and clock text are 13 and 14 respectively. |
-| Status and tray | A single status icon gets 35. An indicator with a percentage combines a 15-pixel icon, a gap of 5 and 12-pixel text. One to three digits take 50, 58 or 66 in total. Tray cells use 28 with up to 8 extra at each boundary. |
-| Control center and device panels | Most panels are at most 360 wide. Standard rows are 43 high, with 14-pixel labels, 12-pixel details, 16-pixel headings and 18-pixel side insets for dividers. Separators are one pixel thick. |
-| Audio, microphone, brightness and OSD | Level meters use 6-pixel segments separated by 2 pixels. Muted audio shows an empty meter. The OSD is at most 300 × 58. Its margin, position and output have [separate settings](../../examples/configs/displays.toml). |
-| Hub, media and calendar | Media or notifications sit beside the calendar at widths of 720 or more. They stack below that width. Today uses the selection colors. Media shows 72 × 72 artwork when its column is at least 320 wide. |
-| Launcher, desktop actions and clipboard | Results use 50-pixel rows. The 15-pixel search text has an accent caret and preedit underline. Clipboard privacy highlights the lock. |
-| Notifications and session menu | Popups use up to 360 pixels in width. Urgency changes the bell and summary colors. Unavailable session actions are dimmed. The shutdown icon uses `danger`. |
-
-For media without player artwork, `theme.mediaCover` accepts a local PNG up to 4 MiB and 2048 × 2048, relative to the configuration directory or absolute. With no image, the player shows an album symbol when space permits.
-
-Each output inherits `[bar]` and can replace individual settings. Use names from `ses stats`. For a narrow laptop screen, hide selected percentages with `iconOnly`. The buttons still work. On a wider display, use an empty list to restore the values. The [layout](../../src/layout.rs) can still fold tray items, suppress values and drop buttons if space runs out.
+For a narrow screen, keep the buttons and hide their percentages. Here the external monitor restores those values. Replace `DP-1` with a name from `ses stats`.
 
 ```toml
 [bar]
@@ -96,21 +45,21 @@ height = 26
 iconOnly = []
 ```
 
-With `wp_fractional_scale_manager_v1` and `wp_viewporter`, SES uses each surface's preferred scale in units of 1/120. Otherwise it uses the integer output scale. The [HiDPI example](../../examples/configs/hidpi.toml) sets the bar on `eDP-1` to 32. At 1.25× it occupies 40 physical pixels. This offline preview should measure 1200 × 440.
+Sizes below use logical pixels. At 1.25× a 32-pixel bar occupies 40 physical pixels. See [HiDPI settings](../../examples/configs/hidpi.toml) and [scaling requirements](compositors.md#wayland-requirements).
 
-```sh
-(
-  set -eu
-  out=$(mktemp -d)
-  ses render hub --config examples/configs/hidpi.toml --output eDP-1 \
-    --width 960 --height 352 --scale 1.25 --out "$out/hidpi.png"
-  printf '%s\n' "$out/hidpi.png"
-)
-```
+| Area | Layout and appearance |
+|---|---|
+| Top bar | Height defaults to 26 and accepts 20–64. The launcher occupies 37, each workspace 32 and the centered clock up to 64. The title uses leftover space on the left. Title and clock text are 13 and 14 respectively. |
+| Status and tray | A single status icon gets 35. An indicator with a percentage combines a 15-pixel icon, a gap of 5 and 12-pixel text. One to three digits take 50, 58 or 66 in total. Tray cells use 28 with up to 8 extra at each boundary. |
+| Control center and device panels | Most panels are at most 360 wide. Standard rows are 43 high, with 14-pixel labels, 12-pixel details, 16-pixel headings and 18-pixel side insets for dividers. Separators are one pixel thick. |
+| Audio, microphone, brightness and OSD | Level meters use 6-pixel segments separated by 2 pixels. Muted audio shows an empty meter. The OSD is at most 300 × 58. Its margin, position and output have [separate settings](../../examples/configs/displays.toml). |
+| Hub, media and calendar | Media or notifications sit beside the calendar at widths of 720 or more. They stack below that width. Today uses the selection colors. Media shows 72 × 72 artwork when its column is at least 320 wide. |
+| Launcher, desktop actions and clipboard | Results use 50-pixel rows. The 15-pixel search text has an accent caret and preedit underline. Clipboard privacy highlights the lock. |
+| Notifications and session menu | Popups use up to 360 pixels in width. Urgency changes the bell and summary colors. Unavailable session actions are dimmed. The shutdown icon uses `danger`. |
 
-## Customize the palette
+## Color overrides
 
-SES starts with the preset, applies `[theme.palette]`, then applies colors written directly under `[theme]`. The final accent here is `#7dcfff`. Keep fonts, `mediaCover`, `radius` and `preset` directly under `[theme]`. See [palette.toml](../../examples/configs/palette.toml) for a custom palette using one layer of overrides.
+The preset supplies the initial colors. `[theme.palette]` overrides individual roles. Values directly under `[theme]` take priority over both. The final accent here is `#7dcfff`. In your own file it's simpler to keep each color in one place, as in [palette.toml](../../examples/configs/palette.toml).
 
 ```toml
 [theme]
@@ -132,11 +81,11 @@ surface = "#181825"
 | `danger` | Critical notifications, destructive actions and low battery on battery power. The bar uses the reported low flag or, if missing, 20% and below. |
 | `success`, `warning` | Check marks on selected device rows and urgent inactive workspaces respectively |
 
-For `ses` only, omitted `surface`, `border`, `success` and `warning` follow the resolved `background`, `track`, `accent` and `danger` respectively. Other presets keep their original values for omitted roles.
+With `ses`, omitted `surface`, `border`, `success` and `warning` follow the resolved `background`, `track`, `accent` and `danger` respectively. Other presets keep their own colors.
 
-### Check contrast
+### Contrast
 
-[Validation](../../src/config/theme.rs) checks the final colors after merging. It uses relative luminance in linear sRGB. Start with a light preset for a light background so that text and selection colors change together.
+Use six hexadecimal digits after `#`. [SES checks](../../src/config/theme.rs) the relative luminance of the final colors in linear sRGB. For a light background, start with a light preset so the text and selection colors work together.
 
 | Each of these colors | Against each of these colors | Minimum |
 |---|---|---|
@@ -144,67 +93,38 @@ For `ses` only, omitted `surface`, `border`, `success` and `warning` follow the 
 | `onAccent` | `accent` | 4.5∶1 |
 | `secondary`, `accent`, `danger`, `success`, `warning` | `background`, `surface` | 3∶1 |
 
-Run these from the checkout. Replace the example path with your file when ready.
+`ses check-config` identifies a failing pair. Also look at disabled controls, empty tracks and hover states, which the checks only partly cover.
 
-```sh
-ses theme check --config examples/configs/palette.toml
-ses theme show --config examples/configs/palette.toml
-ses check-config --config examples/configs/palette.toml
-```
+## Export a palette
 
-The first command prints `OK ses` for this example. The second shows the final accent `#83e8ca`. On failure, `theme check` hides configuration details. Use `check-config` locally to identify the failing pair or malformed field and check enabled assets. Use `render` to exercise font loading. Also inspect unfilled tracks, disabled controls and hover states visually. The validator checks only the pairs above.
-
-## Export JSON and CSS
-
-`ses theme` runs offline and never connects to the daemon. For `show`, `check` and `export`, choose `--preset NAME` or `--config FILE`. Omitting both always selects `ses`, even with another active configuration. A config must resolve to a regular UTF-8 file of at most 1 MiB. Static validation covers the whole TOML without opening fonts, images or extension snapshots.
+In sh, Bash, zsh or fish, these commands print the preset names, a TOML fragment, a validation result, JSON and CSS respectively. They work with SES stopped.
 
 ```sh
 ses theme list
+ses theme show --preset tokyo-night
+ses theme check --preset catppuccin-latte
 ses theme export --preset tokyo-night-moon
-ses theme export --config examples/configs/palette.toml --format json
 ses theme export --preset material-3 --format css
-ses theme licenses
 ```
 
-The default JSON is one line with `v` set to `1`, the base `preset` and a `colors` object. Read `colors.accent` for the effective accent, including overrides. CSS declares variables on `:root`. After loading it in a web page, use `background: var(--ses-accent)` and `color: var(--ses-on-accent)` together. Both formats use lowercase hex digits and omit fonts and paths.
+Use `--config FILE` in place of `--preset NAME` to include your overrides. Without either option the base is always `ses`. Theme commands check the whole TOML (regular UTF-8 file, up to 1 MiB) without opening images or fonts. JSON includes `v` (1), `preset` and `colors`. CSS defines variables on `:root`. Pair `var(--ses-accent)` with `var(--ses-on-accent)`. Both formats omit paths and fonts.
 
-## Write a template
+### Write a template
 
-Save literal text in the destination program's syntax. Use a color role such as `{{accent}}` for `#7dcfff`, or `{{accent.hex}}` for `7dcfff` without the hash in the default palette. This example prints a complete rule for text selection.
+Save the following as `selection.css.tmpl`, then run `ses theme export --template selection.css.tmpl`. The default palette gives you black text on blue.
 
-```sh
-(
-  set -eu
-  out=$(mktemp -d)
-  cat > "$out/selection.css.tmpl" <<'EOF'
+```css
 ::selection {
-  background: {{ accent }};
-  color: {{ onAccent }};
+  color: {{onAccent}};
+  background: {{accent}};
 }
-EOF
-  ses theme export --preset ses --template "$out/selection.css.tmpl"
-)
 ```
 
-The result uses blue `#7dcfff` behind black `#000000`. The [template reader](../../src/theme.rs) accepts regular UTF-8 files up to 64 KiB. Keys are case-sensitive and allow surrounding whitespace. Unknown keys, nested tokens and unclosed tokens fail. SES makes one substitution pass with no evaluation, escaping, environment expansion or includes. Only use trusted templates because the destination application interprets the literal text. Choose `--template` separately from JSON or CSS output.
+`{{accent}}` includes the leading hash, `{{accent.hex}}` omits it. [Template files](../../src/theme.rs) must be regular UTF-8 files up to 64 KiB. Names are case-sensitive and allow surrounding spaces. Unknown, nested and incomplete placeholders fail. SES substitutes once without escaping or evaluating expressions, variables or includes. The receiving program interprets the result. Use trusted templates and omit JSON and CSS flags.
 
-## Share colors with applications
+### Share colors with other programs
 
-If migrating from [DMS with Matugen](https://duxlabs.dev/docs/dms/application-themes), you may have application files that regenerate on wallpaper or theme changes. Keep those files separate. SES uses static colors, never samples wallpaper and writes exports to standard output. After changing colors, regenerate your fragments and reload the receiving applications. The terminal templates cover text, background, cursor and selection, leaving the numbered ANSI colors alone.
-
-From the repository root, write all six fragments to a fresh directory. Check the files before importing them. Redirecting directly to a working configuration can truncate it even when export fails.
-
-```sh
-(
-  set -eu
-  out=$(mktemp -d)
-  for file in examples/themes/*.tmpl; do
-    name=$(basename "$file" .tmpl)
-    ses theme export --config examples/configs/palette.toml --template "$file" > "$out/$name"
-  done
-  printf '%s\n' "$out"
-)
-```
+Save a template linked below, then use a command such as `ses theme export --preset tokyo-night --template foot.ini.tmpl > ses.ini` in a directory where `ses.ini` is a new file. Inspect it before importing. Terminal templates change text, background, cursor and selection colors, leaving numbered ANSI colors alone.
 
 | Fragment | How to use it |
 |---|---|
@@ -215,16 +135,11 @@ From the repository root, write all six fragments to a fresh directory. Check th
 | [gtk.css](../../examples/themes/gtk.css.tmpl) | Save as `ses.css` beside [GTK 4’s user stylesheet](https://docs.gtk.org/gtk4/class.CssProvider.html), usually `~/.config/gtk-4.0/gtk.css`. Add `@import url("ses.css");` at the top of `gtk.css`. This styles window backgrounds and selected text on matching widgets. Restart the app to verify. |
 | [niri.kdl](../../examples/themes/niri.kdl.tmpl) | With [niri 25.11 or later](https://niri-wm.github.io/niri/Configuration%3A-Include.html), save as `ses-colors.kdl` beside `config.kdl`. Add `include "ses-colors.kdl"` at top level after the layout settings. Enable borders separately. |
 
-To revert, remove the import and reload the application before removing the generated fragment. Maintainers can test every preset and template with six parsers in an isolated home using [test-theme-apps.py](../../scripts/test-theme-apps.py).
-
-```sh
-nix build
-nix develop .#theme-test -c python3 scripts/test-theme-apps.py --binary result/bin/ses
-```
+SES exports a static palette. Keep these files separate from automatic generators such as [Matugen in DMS](https://duxlabs.dev/docs/dms/application-themes). Regenerate the fragment after changing colors and reload the other application. To revert, remove the import before deleting the file.
 
 ## Home Manager
 
-Import the [Home Manager module](nix.md) and pass your `ses` input through `extraSpecialArgs = { inherit ses; };`. This module generates the foot fragment from the exact TOML built for SES. Add the foot include shown above. The builder must be able to run the selected SES package. Changing the running daemon alone leaves the Nix output unchanged.
+After importing the [Home Manager module](nix.md), pass the flake input via `extraSpecialArgs = { inherit ses; };`. The following module builds the foot fragment using the same configuration as SES. Add the foot include from the table. The builder must be able to run SES.
 
 ```nix
 { config, pkgs, ses, ... }:
@@ -242,9 +157,9 @@ Import the [Home Manager module](nix.md) and pass your `ses` input through `extr
 }
 ```
 
-## Sources and role mapping
+## Sources and color mapping
 
-The [built-in presets](../../src/config/theme/presets.rs) include the project's `ses` palette under [GPL-3.0-or-later](../../LICENSE). The other presets map RGB constants from these upstream tables. Their original [copyright and license notices](../../src/config/theme/NOTICES.txt) are also available through `ses theme licenses`.
+The project supplies the [`ses` palette](../../src/config/theme/presets.rs) under [GPL-3.0-or-later](../../LICENSE). `ses theme licenses` prints the other [copyright and license notices](../../src/config/theme/NOTICES.txt).
 
 - [Material Web v0.192](https://github.com/material-components/material-web/tree/86a9ab8b346eb38c333f1fa81d870ef52587fc12/tokens/versions/v0_192), Apache-2.0. SES maps the static dark palette.
 - [Catppuccin 1.8.0](https://github.com/catppuccin/palette/blob/07d02aa110ef9eb7e7427afca5c73ba9cf7f8ebd/palette.json), MIT. Latte uses mauve instead of blue to reach the selection contrast threshold.
@@ -265,17 +180,3 @@ The [built-in presets](../../src/config/theme/presets.rs) include the project's 
 | `danger` | error80 | red | red | red | error |
 | `success` | secondary80 | teal | green | green | green1 |
 | `warning` | tertiary80 | maroon | yellow | warning | orange |
-
-## Reproduce the previews
-
-Different font files can change pixels even with the same family name. From the repository root, use a release build and the [reference font files](../../scripts/with-test-fonts.sh) to compare all renders in a fresh directory. A successful `diff` prints nothing. The [palette checker](../../scripts/check-palettes.py) compares both reference pages with the compiled presets. Append `--write` to the last command to regenerate the pages after a preset change.
-
-```sh
-(
-  set -eu
-  out=$(mktemp -d)
-  bash scripts/with-test-fonts.sh bash scripts/theme-gallery.sh target/release/ses "$out"
-  diff -qr assets/screenshots/themes "$out"
-)
-python3 scripts/check-palettes.py --binary target/release/ses
-```

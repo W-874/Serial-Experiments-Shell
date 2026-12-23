@@ -1,4 +1,4 @@
-# Compatibility check for the older Symbols Nerd Font setting.
+# Use this example if your icons come from Symbols Nerd Font.
 # For the current icon font, start with examples/compact.toml.
 [bar]
 height = 26
@@ -18,9 +18,6 @@ notifications = true
 [controlCenter]
 autoCollect = true
 exclude = ["clipboard"]
-pinned = [
-  "microphone", "night-light", "display", "keyboard", "lock",
-]
 
 [theme]
 font = "JetBrains Mono"

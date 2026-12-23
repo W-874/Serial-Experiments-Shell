@@ -1,47 +1,37 @@
-# Notifications, history and Do Not Disturb
+# Notifications and Do Not Disturb
 
-[简体中文](./notifications.zh-CN.md) · [Modules](./README.md) · [Configuration](../configuration/README.md) · [CLI and IPC](../integration/cli.md)
+[简体中文](notifications.zh-CN.md) · [Manual](../README.md) · [Modules](README.md) · [Hub](panels.md) · [Using another shell](../getting-started/migration.md)
 
-## Notification service
-
-**Off by default.** Enable this if SES should receive desktop notifications from applications in your session. It can run with the bar hidden. For the minimum setup, add the following to your configuration and reload SES.
+To have SES receive notifications, enable the module. It works even with the bar hidden. Leave it off, the default, if you want to keep your current notification server.
 
 ```toml
 [modules]
 notifications = true
 ```
 
-Use a native daemon with access to the session D-Bus. SES accepts a single local `unix:` address in `DBUS_SESSION_BUS_ADDRESS`, or tries `$XDG_RUNTIME_DIR/bus` if the variable is unset. SES needs permission to own `org.freedesktop.Notifications` and receive calls at `/org/freedesktop/Notifications`. It needs no root privileges. Read-only mode (`--read-only` or `services.readOnly = true`) prevents hosting. Mock mode uses sample notices.
+Only one program can receive desktop notifications on a session bus, even if you use several displays. SES waits for the current server to exit and can take over when the name becomes free. It can't import earlier messages. Read-only mode keeps the service off.
 
-Only one server can own this name on a session bus, even across displays. SES leaves an existing server in place, reports `unavailable` and watches for the name to become free. It can acquire the name later. Keep `modules.notifications = false` if another shell should always handle notifications. SES cannot import that server's history.
-
-SES advertises the freedesktop Notifications 1.3 capabilities `body` and `actions`. Text is plain. SES ignores supplied icon paths, image data and URLs. The app name, summary and body are limited to 96, 256 and 512 characters. Treat names and buttons as claims made by the sending app. An action sends `ActionInvoked` back to that connection and can have real effects in the app. Only the originating connection may replace or withdraw an active ID. Identical messages without a replacement ID create separate entries.
-
-### Check delivery
-
-From the daemon's display, run `ses get notifications --json` and check for `mode` set to `native` and `status` set to `ready`. Close the hub. If you have libnotify's `notify-send` tool, try the following with the default settings. Expect a brief popup followed by a readable, expired entry in history.
-
-```sh
-notify-send -t 2000 'SES test' 'Open history after two seconds'
-sleep 3
-ses open notifications
-```
-
-Use `ses toggle notifications` for a compositor binding and `ses close` to close just the panel. `ses subscribe notifications --json` follows changes. When ready, `count` includes expired entries, `active` counts live ones, `quiet` reports Do Not Disturb and `popup` indicates a pending popup. That flag does not guarantee it fits on screen. The local IPC topic omits message contents and action keys. There are no CLI commands to invoke actions, clear history or toggle quiet mode.
+![Download notification with a View action](../../assets/screenshots/notification.png)
 
 ## Notification history
 
-Click the clock to open the hub, or use `ses open notifications` for the list alone. `notifications` cannot be placed directly in a bar array. The newest entries come first. The list shows up to four rows at a time, or two alongside the hub player. Low urgency uses the secondary color and critical urgency uses the danger color.
+Click the clock or run `ses open notifications` to see recent messages. To open history from a shortcut use `ses toggle notifications`. There is no separate notification button for `bar.right`.
 
-- **Mouse.** Scroll over the list. Click a row or a popup's text to read details. On a live entry, select **打开** for the app's default action if offered, or choose a named action. Details show up to eight named actions and the popup shows up to two. An action normally removes the entry. A `resident` entry stays and its popup closes.
-- **Keyboard.** In the panel, move with Tab, Shift+Tab or ↑/↓. Use Page Up/Down with a row focused to scroll, Enter or Space to activate a focused control, and Esc to go back or close. Popups never take keyboard focus.
-- **Remove.** Press Delete on a focused row, click **移除** in details or use the popup's close button. The trash button (**清空通知**) clears the whole list, including active notices. These operations cannot be undone. Closing the panel keeps the list.
+Newest messages come first. The list shows up to four rows, or two below the player in the hub. Low urgency uses the secondary color and critical urgency uses the danger color.
 
-History lives in memory while SES owns the service. Normal expiry leaves readable text without actions. Expired `transient` notices, withdrawals and dismissals leave no history row. `notifications.historyLimit` defaults to 50 entries (1–200), counting live and expired together. SES trims the oldest expired entry first, then the oldest live one if needed. Lowering the limit trims immediately. Disabling the service, losing ownership or exiting discards the list.
+- Click a row or the text of a popup for details. Scroll over the list, or select a row with Tab, Shift+Tab or Up and Down and use Page Up or Page Down.
+- Select **打开** for the application's default action, when offered, or choose a named button. Press Enter or Space to activate a focused control and Esc to go back. Popups never take keyboard focus.
+- Delete removes the selected row. You can also click **移除** in the details or close a popup. The trash button (**清空通知**) removes everything, including active notices. Closing the panel keeps the list.
+
+The sender supplies the name and buttons. An action can do something in that application. A popup shows up to two named actions and details show up to eight. Using an action removes the message unless the sender marked it `resident`, in which case only the popup closes.
+
+Clicking the text of a popup opens the notification panel. After you act on a message, the history may stay open. Press Esc to close it. `timeoutMs` limits the popup only.
+
+Expired messages normally keep their text but lose their buttons. Expired `transient` messages, withdrawn messages and dismissed messages disappear. `historyLimit` defaults to 50 active and expired entries combined (1–200). SES trims the oldest expired entries first, then active entries if needed. Lowering the limit takes effect immediately. Disabling the service, losing the bus name or quitting clears the in-memory list.
 
 ## Do Not Disturb and popup timing
 
-For a presentation, start in quiet mode and keep a shorter history. The moon button (**勿扰**) can restore popups during the session.
+For presentations, you can start in Do Not Disturb mode and keep a shorter history. Click the moon (**勿扰**) or focus it and press Enter to bring popups back.
 
 ```toml
 [modules]
@@ -54,16 +44,33 @@ quiet = true
 popups = true
 ```
 
-- `quiet` defaults to `false`. Click the moon or focus it and press Enter. Toggling clears the current popup. Turning quiet mode off does not replay missed popups. A reload that changes the configured `quiet` value resets the temporary choice. A new service starts with the configured value.
-- `popups` defaults to `true`. Set it to `false` for history only, even if the moon is off. Both switches suppress overlays for all urgencies, including critical. Neither stops collection or hides history from someone at your screen. Clear the list before sharing it.
-- `timeoutMs` defaults to 5000 ms (500–60000). With a client timeout of `-1`, ordinary notices use this expiry and critical or `resident` notices stay active. A client timeout of `0` means no expiry and a positive value sets the lifetime in milliseconds. Popups last at most `timeoutMs`, less if the entry expires sooner. Changes to this setting apply to new submissions.
+`quiet` defaults to `false`. Toggling it closes the current popup. Missed popups don't replay. Your choice lasts until the service restarts or a reload changes the configured `quiet` value.
 
-SES shows only the latest popup, at the upper right of the active output below the bar. It waits for bus events and the next expiry deadline. A bounded queue and batched updates limit work during bursts. A full queue can reject calls with `LimitsExceeded`.
+For history alone, set `popups = false`. It defaults to `true`. Both settings suppress even critical popups. The history is still visible to anyone looking at the panel.
 
-## When something is missing
+`timeoutMs` defaults to 5000 milliseconds (500–60000). A popup lasts at most this long, or less if the message expires sooner. Changes apply to new messages. The application's requested lifetime determines how long actions stay available.
 
-| Symptom | Check and recover |
-|---|---|
-| The hub has no notification section | Check the direct panel and `ses stats` for the mode. Check session bus access and the current owner, for example with `busctl --user status org.freedesktop.Notifications` if installed. Choose one server in session startup and recheck `ready`. |
-| History grows but no popup appears | Check both switches. Close the hub, notification, power, lock, clipboard, network or Bluetooth panel and finish pending prompts. SES also skips overlapping or oversized popups. Send a fresh test notice. |
-| Details close or buttons disappear | Expiry, replacement or a new notice can invalidate a selection. Reopen the row and check it is still active. SES rejects stale actions. |
+| Requested lifetime | Expiry |
+| --- | --- |
+| `-1` | Use `timeoutMs` for ordinary entries. Critical and `resident` entries stay active. |
+| `0` | Stay active until dismissed or withdrawn. |
+| Positive | Expire after that many milliseconds. |
+
+## No popup appeared
+
+Only the latest popup appears, below the bar at the top right of the active display. SES skips popups that won't fit or would overlap, including while the hub, notifications, session, lock, clipboard, network or Bluetooth panels or prompts are in the way. Close the panel and look for the message in history.
+
+With libnotify installed, you can send yourself a reminder. These commands work in sh, Bash, zsh and fish.
+
+```sh
+notify-send -t 2000 'Reminder' 'Take a break'
+ses open notifications
+```
+
+If history is empty, `busctl --user status org.freedesktop.Notifications` shows which program owns the service. SES needs a [local session bus](../integration/environment.md) and permission to receive calls at `/org/freedesktop/Notifications`. `ses get notifications --json` and `ses subscribe notifications --json` report `count` (including expired messages), `active`, `quiet` and `popup`. A pending popup may not fit. The [IPC topic](../integration/ipc.md) omits message text and action keys. It doesn't offer actions, clearing or quiet mode changes.
+
+## Application support
+
+SES implements the freedesktop Notifications 1.3 `body` and `actions` capabilities. It uses plain text and ignores supplied icon paths, image data and URLs. App name, summary and body are limited to 96, 256 and 512 characters respectively.
+
+Only the original connection can replace or withdraw an active ID. Identical text alone creates another entry. Actions send `ActionInvoked` to the original connection. Replacement or expiry can invalidate an open detail view. During bursts SES batches updates and can return `LimitsExceeded` if its queue fills.

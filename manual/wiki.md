@@ -1,21 +1,14 @@
-# Maintaining the GitHub Wiki
+# Publishing the Wiki
 
-[简体中文](wiki.zh-CN.md) · [Manual](README.md) · [Development](development/README.md) · [Contributing](../CONTRIBUTING.md)
+[简体中文](wiki.zh-CN.md) · [Manual](README.md)
 
-The SES GitHub Wiki is generated from the maintained Markdown files in this repository. Do not edit generated pages directly in the GitHub Wiki web editor; future syncs will reject unrecorded edits so manual changes are never silently overwritten.
+Edit the Markdown in [the manual](README.md), [changelog](../CHANGELOG.md) or [contribution guide](../CONTRIBUTING.md). The [Wiki generator](../scripts/wiki.py) copies these sources to a separate Git repository. An edit made only through the Wiki web interface can block the next sync.
 
-## Single-source architecture
+## Add or move a page
 
-- **Source of truth**: All handbook chapters under `manual/` plus the root [CHANGELOG.md](../CHANGELOG.md), [CHANGELOG.zh-CN.md](../CHANGELOG.zh-CN.md), [CONTRIBUTING.md](../CONTRIBUTING.md) and [CONTRIBUTING.zh-CN.md](../CONTRIBUTING.zh-CN.md).
-- **Generator and sync tool**: [scripts/wiki.py](../scripts/wiki.py) maps every source file in `SECTIONS` and `SHARED` to a stable Wiki slug (`<Slug>` in English and `<Slug>-zh-CN` in Simplified Chinese) and generates `_Sidebar.md` and `_Footer.md`.
-- **Parity requirements**:
-  - Every `manual/**/*.md` file must be registered in `scripts/wiki.py` (no orphaned pages, no missing sources).
-  - Every bilingual pair must keep identical fenced code blocks (checked by [scripts/check-docs.py](../scripts/check-docs.py)) and link to its peer language page (checked by `scripts/wiki.py check`).
-  - `_Sidebar.md` must reach every published content page.
+Create both `foo.md` and `foo.zh-CN.md` and link them to each other. Write the prose for each audience and keep fenced examples identical. Register the pair in `SECTIONS`. Its order controls the sidebar. Keep the old Wiki slug when moving a source and update incoming links in both READMEs and the manual. The generated bilingual [dependency table](development/dependencies.md) is shared.
 
-## Link and image conversion rules
-
-Outside fenced code blocks, `scripts/wiki.py` rewrites relative Markdown links automatically while leaving literal examples inside code fences untouched:
+Write relative links as you would elsewhere in the repository. The generator converts links outside fenced examples.
 
 | Source target | GitHub Wiki output | Local preview (`--local`) |
 |---|---|---|
@@ -24,9 +17,9 @@ Outside fenced code blocks, `scripts/wiki.py` rewrites relative Markdown links a
 | Non-Wiki source file or directory | `https://github.com/W-874/Serial-Experiments-Shell/blob/main/<path>` (or `tree/main/...`) | Relative path to the local file/directory |
 | External `https://`, `http://`, `mailto:` or `#anchor` | Preserved verbatim | Preserved verbatim |
 
-## Validate and preview locally
+## Preview a change
 
-Run these commands from the repository root using Python 3.11 or newer. Choose fresh output directories **outside** the repository tree:
+From the repository root, run these commands in sh, Bash, zsh or fish with Python 3.11 or newer. Give each build a new output directory outside the repository.
 
 ```sh
 python3 scripts/check-docs.py
@@ -36,34 +29,28 @@ python3 scripts/wiki.py build --local --out ../ses-wiki-preview
 python3 scripts/wiki.py build --out ../ses-wiki-github
 ```
 
-- `scripts/wiki.py check` verifies reproducibility, page coverage, sidebar reachability, unconverted relative links and bilingual switches.
-- `scripts/test-wiki.py` runs unit tests covering manual-edit protection, alias/path collisions, symlink refusal, local preview resolution and fenced code preservation.
-- Open `../ses-wiki-preview/Home.md` in a local Markdown viewer to verify navigation and local images before syncing.
+Open `../ses-wiki-preview/Home.md` in a Markdown viewer to follow local links. The second build uses GitHub destinations. The checks cover reproducibility, source coverage, sidebar navigation, language links and images. [Sync tests](../scripts/test-wiki.py) exercise edit protection and filename collisions.
 
-## Safe synchronization workflow
+## Publish from main
 
-Sync the Wiki **only after** documentation changes are merged into `main` and CI is green on `main`, because generated image and source-file links point to `main`.
-
-1. Maintain a separate clone of the Wiki repository outside the source checkout:
+After merging the sources to `main` and checking the workflow, use that revision for publication. Images and code links point to `main`. Clone the Wiki once as a sibling of the project.
 
 ```sh
 git clone https://github.com/W-874/Serial-Experiments-Shell.wiki.git ../ses-wiki
 ```
 
-2. Pull the latest remote Wiki history and verify the clone is clean:
+Before each update, fetch other contributors’ changes. Start with a clean checkout. The sync command without `--apply` only prints a plan.
 
 ```sh
 git -C ../ses-wiki pull --ff-only
 git -C ../ses-wiki status
 ```
 
-3. Run a dry-run sync first and inspect every planned `add`, `update` or `remove`:
-
 ```sh
 python3 scripts/wiki.py sync --wiki ../ses-wiki
 ```
 
-4. Apply the plan, inspect the diff, commit and push normally (never force-push the Wiki):
+Review proposed additions, updates and removals. Apply the plan, inspect the diff and push a normal commit. If the remote moved meanwhile, reconcile it and inspect the plan again.
 
 ```sh
 python3 scripts/wiki.py sync --wiki ../ses-wiki --apply
@@ -74,29 +61,16 @@ git -C ../ses-wiki commit -m "docs(wiki): sync manual from main"
 git -C ../ses-wiki push origin master
 ```
 
-5. After pushing, re-run `python3 scripts/wiki.py sync --wiki ../ses-wiki` (or against a fresh clone) and confirm it reports `Dry run 0 changes`, then spot-check `Home`, `Home-zh-CN`, `_Sidebar` and rendered images on GitHub.
+Run the dry run again. Expect `Dry run 0 changes`. Open both home pages on GitHub and follow a sidebar link, language switch and image.
 
-## Manual-edit protection
+## When a sync stops
 
-Every generated file begins with an HTML comment containing its SHA-256 hash and filename:
+Each managed file starts with a filename and content hash.
 
 ```html
 <!-- SES Wiki | scripts/wiki.py | sha256=<digest> | <Page>.md -->
 ```
 
-Before writing a single file, `scripts/wiki.py sync` refuses to proceed if any of the following is true:
+The sync checks all files before writing. It rejects a target inside the source tree, an unsuitable or dirty Git checkout, symlinks, edited managed files and collisions with unmanaged names, including aliases differing only by case or extension. Retiring a page from `SECTIONS` only removes an unchanged generated copy. Unrelated pages stay in place.
 
-- The target path is inside the source repository, is not a clean Git checkout root, or its `origin` does not match the SES Wiki repository.
-- Any previously generated page (including a retired page about to be removed) was edited after generation so its SHA-256 no longer matches the header.
-- An unmanaged page collides with a managed slug, including case, extension or subdirectory aliases (for example `home.md`, `HOME.markdown` or `folder/Home.md`).
-- Any symlink exists in the Wiki checkout.
-
-Unmanaged pages whose names do not collide with any managed slug are preserved untouched. Only the initial single-line placeholder `Home.md` containing `Serial Experiments Shell` can be replaced explicitly via `--adopt-home`. If a manual edit was made to a generated page on GitHub, port the desired change into `manual/` first, update or revert the Wiki file intentionally, and then sync normally.
-
-## Adding, moving or retiring a page
-
-1. Create or move both the English (`foo.md`) and Simplified Chinese (`foo.zh-CN.md`) files under `manual/`, keeping fenced code blocks identical and linking the two languages to each other.
-2. Update `SECTIONS` in [scripts/wiki.py](../scripts/wiki.py) while keeping existing Wiki slugs stable whenever a source file moves.
-3. Update inbound links across `README.md`, `README.zh-CN.md` and `manual/`.
-4. Re-run `python3 scripts/check-docs.py`, `python3 scripts/wiki.py check` and `python3 scripts/test-wiki.py`.
-5. When a page is intentionally retired from `SECTIONS`, `scripts/wiki.py sync` removes the old generated file automatically only if its hash still matches its managed header.
+Compare a manual edit with the source, carry the desired text into the manual, then resolve the Wiki copy deliberately before retrying. `--adopt-home` applies only to the original one-line `Home.md` containing `Serial Experiments Shell`.

@@ -1,12 +1,12 @@
-# Performance measurements
+# Measuring performance
 
-[简体中文](README.zh-CN.md) · [Development](../development/README.md) · [Benchmark tools](../../benchmarks/README.md)
+[简体中文](README.zh-CN.md) · [Manual](../README.md) · [Building SES](../development/README.md) · [Benchmark tools](../../benchmarks/README.md)
 
-**These are historical measurements.** The tables compare [aebf27d](https://github.com/W-874/Serial-Experiments-Shell/commit/aebf27d72b77660fe69dd81cff1988ae8118662a) with [ae32acd](https://github.com/W-874/Serial-Experiments-Shell/commit/ae32acdd2d6cf4b63998d34855234a34916ad73d) before the v0.1.0 release. They describe one machine and a specific set of synthetic workloads. Use the reproduction steps below to measure the release or your own configuration.
+On one pre-release build, the clock alone used a median 8,468 KiB of proportional memory (PSS) at idle. The daily configuration used 11,369 KiB. These results compare [aebf27d](https://github.com/W-874/Serial-Experiments-Shell/commit/aebf27d72b77660fe69dd81cff1988ae8118662a) and [ae32acd](https://github.com/W-874/Serial-Experiments-Shell/commit/ae32acdd2d6cf4b63998d34855234a34916ad73d) on one machine before v0.1.0. For a current build, [run the benchmark](#measure-a-local-build).
 
-At `ae32acd`, median idle PSS was 8,468 KiB for the clock and 11,369 KiB for the daily profile. The clearest change between builds came from pointer handling. Reusing the accepted layout eliminated 4,092 frame builds in a run of 4,092 motions inside the clock. Damage tracking had already prevented repaints. Crossing controls still changes hover, a drag keeps its starting target, and clicks and scrolling recheck state. Each interactive surface retains a target list. The same changes also raised median time in the mixed-script cache test by 10.9%.
+The biggest difference came from moving the pointer within the clock. Reusing the accepted layout saved 4,092 frame builds for 4,092 motions. Damage tracking already avoided painting those frames. Crossing controls still changes hover, dragging retains its initial target and clicks and scrolling recheck state. Each interactive surface now retains targets. The mixed-script cache workload took 10.9% longer at the median.
 
-## Test conditions
+## Test machine and workloads
 
 - **Host** — NixOS 26.11, Linux 6.18.68, Intel Core i7-9700KF (8 cores), 31 GiB RAM, RTX 2060. Each case and round used a fresh headless Sway 1.12 session with software rendering at 1366 × 768. This setup excludes the cost of driving a physical monitor.
 - **Build** — Rust 1.99.1, locked dependencies, Cargo release profile, thin LTO, one code generation unit and stripped debug information. The [font wrapper](../../scripts/with-test-fonts.sh) verifies JetBrains Mono, JetBrainsMono Nerd Font and Noto Sans CJK SC by file hash. The three rounds ran sequentially for each commit without concurrent builds or tests. Background load and CPU frequency were uncontrolled.
@@ -20,11 +20,11 @@ At `ae32acd`, median idle PSS was 8,468 KiB for the clock and 11,369 KiB for the
 | `daily` | [Daily configuration](../../examples/daily.toml) including the tray, private clipboard history, OSD and a solid wallpaper. |
 | `waybar` | Waybar 0.16 with a 26 px bar and a single clock. A and B repeat the same build alongside the two SES revisions. The only matched SES case is `clock`. |
 
-DMS is absent because the harness could not isolate a service group with equivalent functionality. During the first attempt at the third `minimal` run on `ae32acd`, the sampler recorded a 3.63 s gap, exceeding its 2 s limit. The previous test retained that trace separately and repeated the entire run under the same conditions. The tables include only complete runs.
+The harness could not isolate an equivalent DMS service group. One attempt at round three of `minimal` on `ae32acd` had a 3.63-second sampling gap, above the 2-second limit. That trace was set aside and the full round repeated. Only complete rounds appear below.
 
-## How to read the numbers
+## Reading the tables
 
-[The sampler](../../benchmarks/metrics.py) reads Linux procfs once per second during idle runs, including both endpoints. After 10 s of warmup, 300 s yields 301 readings per round. Table cells are medians over three rounds. Memory is the mean within each round in KiB. Parentheses show the range of the three PSS means.
+After ten seconds of warmup, the [sampler](../../benchmarks/metrics.py) reads procfs once per second for five minutes. Including both endpoints yields 301 readings per round. The tables show medians of three rounds. For memory, each round contributes its mean in KiB. Parentheses beside PSS give the range of the three means.
 
 | Metric | Interpretation |
 | --- | --- |
@@ -52,9 +52,9 @@ DMS is absent because the harness could not isolate a service group with equival
 
 ### From an event to a repaint
 
-`dispatches` counts trips through the event loop minus one idle stats probe. These include useful work. The tests did not classify spurious wakeups or measure power. `frameBuilds` counts UI frames and `sceneBuilds` counts scene creation. A frame can require multiple scenes. `draws` counts raster passes, while `frames` counts submissions with damaged content. Their counts can differ when SES reuses buffers. `damagePixels` sums the submitted rectangles, including any unchanged pixels inside them.
+`dispatches` counts loop passes after subtracting one idle probe. It includes useful work and does not measure power or spurious wakeups. `frameBuilds` counts UI frames, each potentially containing several `sceneBuilds`. Buffer reuse can make raster passes (`draws`) differ from damaged submissions (`frames`). `damagePixels` counts the whole submitted rectangle, including unchanged pixels.
 
-The next table lists first-frame time in ms, renderer cache payload (`cacheBytes`) and mapped shared memory (`shmBytes`) in bytes, then active service subscriptions and connections. Cache and SHM figures describe selected allocations and overlap with resident memory. Do not add them to PSS or RSS.
+The next table gives first frame time in milliseconds, cache payload and mapped shared memory in bytes, then subscriptions and connections. `cacheBytes` and `shmBytes` overlap resident memory. Adding them to PSS or RSS would double count.
 
 | Case | Build | First frame ms | Frames built | Scenes | Draws | Commits | Damage px | Cache | SHM | Subs | Conn |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -67,9 +67,9 @@ The next table lists first-frame time in ms, renderer cache payload (`cacheBytes
 | full | ae32acd | 3.938 | 5 | 5 | 5 | 5 | 8320 | 6238 | 284160 | 6 | 2 |
 | daily | ae32acd | 4.712 | 5 | 5 | 5 | 5 | 8320 | 6234 | 284224 | 7 | 2 |
 
-## Interaction
+## Interaction costs
 
-Three rounds per build, each with 4 s warmup. The sampler reads process counters before and after a fixed workload with an 80 ms settling period at the end. CPU ms includes IPC processing and any work during that period. Parentheses give the range. Compare delivered motions and finished operations alongside time because event coalescing can change the work per run. Auxiliary commits include outside-click capture.
+Each build ran three rounds with four seconds of warmup. CPU time includes IPC and the final 80 ms settling period. Parentheses show the range. Compare completed operations and delivered motions too, since event coalescing can change both. Auxiliary commits include the surface that catches outside clicks.
 
 - **Mock** — `pointer` sends 4,092 acknowledged Sway moves per pattern with a 500 μs pause after each. `same` stays over the clock after the tooltip opens. `sweep` moves across the bar. `sliders` uses a virtual pointer to drag audio and brightness controls.
 - **Native** — `panels` opens and closes the hub, audio and control center 21 times each. `desktop` combines notification replacement, a private clipboard, CJK launcher search, bursts from NetworkManager, BlueZ and MPRIS, a palette reload and a second output at 1.25×. Typing a search string here does not test IME composition.
@@ -108,16 +108,16 @@ Median / nearest-rank P95 / maximum. Values from JSON keys ending in `Us` are co
 | observedLaunchUs | ae32acd | 32.567 | 34.038 / 34.634 / 34.634 |
 | pointerCommitUs | ae32acd | – | 0.084 / 0.098 / 0.155 |
 
-## Resource lifetime and tradeoffs
+## Resource use over time
 
 - Within the clock, median CPU time fell from 465.05 to 279.49 ms. At `ae32acd`, Daily checks the actual front buffer before building another wallpaper scene. Scale resets, invalidations and image replacements still repaint. Other dirty changes can rebuild unrelated bars. A single damage rectangle may span unchanged pixels. Layer dismissal without viewporter still needs a full logical-size transparent buffer. A more complex region scheduler needs evidence from larger workloads.
 - The mixed CJK workload renders 3,000 unique labels and a recurring label at 1.25×. Three-run median elapsed time in µs was 131548 → 145847. The median rose by 10.9% with overlapping ranges. After 2,048 labels the lowest observed mask count rose from 61 to 1,536. We kept the new bounds to avoid dropping the entire working set. The pixel sum remained 16,061,778,849. Label, mask and launcher caches at `ae32acd` evict a cold batch under pressure. They have payload limits of 1 MiB, 4 MiB and 512 KiB respectively. This bounds retained data at the cost of recency bookkeeping. Hash storage, font mappings, active images and shaping internals are additional. The previous policy discarded all masks at 2,048 entries.
 - Panel cycles 1, 6 and 21 ended with median PSS 14138 → 14998 → 15024 KiB, mapped SHM 284224 → 284224 → 284224 bytes, 34 → 34 → 34 FDs and 4 → 4 → 4 threads. Closing restored surface, subscription and match counts. A separate 900 s Daily observation had PSS 11389–11457 KiB, 4 threads, 34 FDs and 15 damaged commits. Longer sessions with real devices remain untested.
 - Cargo release binary sizes were 11285744 → 11309864 bytes. Nix runtime closures measured separately with the pinned flake were 144559816 → 144588288 bytes.
 
-## Measure your own build
+## Measure a local build
 
-Use a Linux Git checkout with procfs access. Enter the [test shell](../development/README.md) on the first line and run the remaining commands from the project root in the same Bash session. This short smoke test verifies the setup but can miss every clock tick. Choose a fresh `--out` path for every run.
+Use a Linux checkout with procfs access. Enter the [test environment](../development/README.md) on the first line and stay in the same Bash session at the repository root. Each run needs a fresh output path. The short run below checks the setup and may miss every clock tick.
 
 ```sh
 nix develop .#test
@@ -130,9 +130,9 @@ bash scripts/with-test-fonts.sh python3 benchmarks/run.py \
   --rounds 1 --warmup 2 --seconds 3 --cycles 2 --moves 200
 ```
 
-### Measure one bar
+### Measure a single bar
 
-For three five-minute idle samples of the current release build, use [compact.toml](../../examples/compact.toml) or replace it with a trusted configuration that shows a bar. The harness copies the TOML to a temporary directory. Relative asset paths will resolve there, so use absolute paths for any test images. The private services still supply simulated data. The initial and final service counters in `results.json` help confirm what ran.
+This command collects three five-minute idle samples using [compact.toml](../../examples/compact.toml). You can substitute a trusted configuration with a visible bar. The harness copies it to a temporary directory, so use absolute image paths. Private services still supply synthetic readings. Check the first and last service counters in `results.json` and keep a diff with local changes. The recorded revision defaults to HEAD.
 
 ```sh
 bash scripts/with-test-fonts.sh python3 benchmarks/run.py \
@@ -141,13 +141,11 @@ bash scripts/with-test-fonts.sh python3 benchmarks/run.py \
 cat "$OUT/custom/summary.md"
 ```
 
-The harness records the checkout’s HEAD by default. If you measure local edits, save the diff with the result. For a clean comparison use the two-commit procedure below.
+### Reproduce the comparison
 
-### Repeat the historical workloads
+The following Bash block extracts build inputs for two local commits and builds both before collecting samples. The harness, seat, fixtures and host libraries stay the same. For one committed version set `REVISIONS="HEAD"`. For an uncommitted change use a saved binary as described in the [benchmark guide](../../benchmarks/README.md).
 
-The next block requires both commits in local Git history. It extracts only build inputs into empty directories and builds both binaries before sampling. It keeps the harness, fixtures, test seat and host libraries constant. To measure only the checked-out commit, set `REVISIONS="HEAD"` instead. This measures committed sources. For an uncommitted change, use a saved release binary and record the change separately as described in the [benchmark guide](../../benchmarks/README.md).
-
-Stop unrelated builds and profilers first. Budget about 93 minutes per revision for idle and stability sampling with Waybar, plus setup and interaction. The test shell does not supply Waybar. If missing from `PATH`, it appears under `skipped`. To include it, pass the same executable via `--waybar` in both idle runs.
+Allow about 93 minutes per revision for idle and stability runs including Waybar, plus setup and interaction. Stop competing builds and profilers. The test environment does not include Waybar. When absent from `PATH` it appears in `skipped`. Pass the same binary via `--waybar` for both idle runs to include it.
 
 ```sh
 REVISIONS="aebf27d ae32acd"
@@ -186,7 +184,7 @@ REVISIONS="aebf27d ae32acd"
 )
 ```
 
-With the historical pair, compare matching run directories. For other commits, substitute the directory names created above. For a single run, read its `summary.md`, `results.json` and idle CSV files directly. Nix closure size is separate. Check out each corresponding revision and run `nix build` and `nix path-info -S ./result` outside the sampling windows.
+For other revisions replace the directory names below. Single runs produce `summary.md`, `results.json` and idle CSV files. Measure Nix closure size outside the sampling window with `nix build` and `nix path-info -S ./result` at each revision.
 
 ```sh
 for case_dir in idle interactive; do
@@ -198,6 +196,14 @@ done
 
 ## Investigate a change
 
-- **Idle cost** — Compare the same modules, subscriptions and service state. A clock has minute deadlines. A playing media view, live observers and changes from real services can generate more events. Start with `clock`, then add one feature at a time to isolate a change.
+For high idle CPU usage, compare `clock` with one added feature at a time. Playing media, repeating IPC queries, reconnects and file rewrites can all wake the main loop. Prefer subscriptions to polling. Look at changes in `frames`, `wakeups`, `pointerMotions`, `reloads`, `rejected`, `services.reconnects` and `timers` in `ses stats`. Each query itself wakes SES.
+
+For a live daemon, find its PID with `systemctl --user show ses.service -p MainPID` or `ps -u "$(id -u)" -o pid,etime,rss,comm`. In Bash, set `pid` to that number. With procfs access and sysstat installed, sample matching idle points after each panel cycle.
+
+```sh
+grep -E '^(Rss|Pss|Private_Clean|Private_Dirty):' "/proc/$pid/smaps_rollup"
+pidstat -p "$pid" 1 10
+```
+
 - **Memory** — Compare PSS with renderer cache bytes, buffer slots, SHM, threads and FDs after the same number of panel cycles. First-use font mappings, CJK fallback, glyph variety and live images can raise memory even when subscriptions return to baseline. Repeated unbounded growth deserves a longer run.
 - **Display and latency** — More outputs, higher resolution and fractional scaling increase the number of buffer pixels. GPU drivers and compositors can change buffer release timing and event delivery. The software run does not estimate GPU load. Repeat on the target machine before drawing conclusions about responsiveness or battery life.

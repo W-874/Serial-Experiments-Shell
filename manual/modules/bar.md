@@ -1,41 +1,22 @@
-# Bar, clock and desktop information
+# Bar, clock and workspaces
 
-[简体中文](bar.zh-CN.md) · [Modules](README.md) · [Configuration](../configuration/README.md) · [Multiple outputs](display.md)
+[简体中文](bar.zh-CN.md) · [Manual](../README.md) · [Modules](README.md) · [Control center](panels.md) · [Multiple monitors](display.md)
 
-## Start with the time
+The bar sits at the top of each display. It normally reserves 26 logical pixels for itself, so maximized windows start just below it. The bar leaves keyboard focus with your application until you open a panel.
 
-The bar is enabled by default. SES puts one top layer on each enabled output and asks the compositor to reserve its height. Run it as your session user with access to `wl_compositor`, `wl_shm` and `zwlr_layer_shell_v1`. Without layer-shell the daemon cannot start. An offline render still works.
-
-Save this as `bar.toml` to show just the local time. This changes the visible entries. The [clock recipe](../../examples/configs/clock.toml) also disables all modules except the clock and calendar.
-
-```toml
-[bar]
-left = []
-center = ["clock"]
-right = []
-```
-
-Check the file and preview the bar without connecting to your display. The preview uses simulated data and a fixed time. Choose an unused PNG filename.
-
-```sh
-ses check-config --config bar.toml
-ses render bar --config bar.toml --out bar-preview.png
-```
-
-In a spare Wayland session, start `ses daemon --config bar.toml`. Expect the clock at the top center. A second bar can reserve additional space. Use `ses stats` from another terminal on the same display to check `outputs[].bar`. If the bar is absent, verify the output name, global and per-output `enable` settings and layer-shell support. `ses quit` stops this display's SES instance.
+![Workspace, centered clock and volume on a short bar](../../assets/screenshots/live-minimal.png)
 
 ## Arrange the bar
 
-| Field in `[bar]` | Default | Constraints |
-|---|---|---|
-| `enable` | `true` | `false` removes the bar and its reservation. Independent panels and background roles remain available. |
-| `height` | `26` | 20–64 logical pixels. The bar stays on the top edge. |
-| `left` | `launcher`, `workspaces`, `window-title` | Use any subset in your preferred order. |
-| `center` | `clock` | `["clock"]` or `[]`. |
-| `right` | `bluetooth`, `network`, `audio`, `brightness`, `battery`, `control-center`, `power` | Accepts `control-center` and [collectable IDs](panels.md#control-center). |
-| `iconOnly` | `[]` | Suppresses percentages for `network`, `audio`, `brightness` or `battery`. Actions and hover hints remain. |
+Edit `[bar]` in [config.toml](../configuration/README.md). Each list replaces that part of the layout. Leave out a list to keep its default, or set it to `[]` to clear it. A module can appear only once across the three regions.
 
-Lists replace defaults. Each entry can appear once across the three regions. The separate `iconOnly` list also rejects duplicates. For a laptop, keep battery percentage visible and let the [control center](panels.md#control-center) collect omitted controls.
+| Region | Default order | What fits here |
+| --- | --- | --- |
+| `left` | `launcher`, `workspaces`, `window-title` | Any of these in any order |
+| `center` | `clock` | The clock or an empty list |
+| `right` | `bluetooth`, `network`, `audio`, `brightness`, `battery`, `control-center`, `power` | The control center and its [buttons](panels.md#control-center) |
+
+On a laptop, you might want to see the battery percentage but only icons for sound and network. This gives the microphone and lock fixed places in the control center and puts brightness and Bluetooth first in its list.
 
 ```toml
 [bar]
@@ -50,17 +31,23 @@ pinned = ["microphone", "lock"]
 order = ["brightness", "bluetooth"]
 ```
 
-SES measures each output separately. The clock keeps its center position. The title gets the remaining left-hand space after the launcher and whole workspace cells. On the right, the tray can fold into overflow, percentage labels disappear from left to right and then entire actions drop out. To recover a missing button, shorten `right` or use its direct panel command. An empty tray, an unsupported battery and unavailable desktop data can also leave gaps in your expected layout.
+`height` accepts 20–64 logical pixels. `iconOnly` accepts `network`, `audio`, `brightness` and `battery`, each at most once. Hover for about half a second to see a description or reading.
 
-Hover over a target for about half a second for its hint. Left-click a panel button to open it or click it again on the same output to close it. A click on unused bar space closes the panel. Scrolling over volume or brightness requests a two-point adjustment, middle-clicking volume toggles mute and right-clicking a radio opens its power prompt when permitted. The [microphone](audio.md#microphone) button toggles mute directly. Review device and network names before taking screenshots.
+The clock stays centered when space gets tight. The title takes the space left after the launcher and whole workspace buttons. On the right, the tray can fold up and percentage labels disappear from left to right before SES drops whole buttons. A control that no longer fits can still be in the control center or opened from a [keyboard shortcut](../integration/compositors.md).
 
-The bar takes no keyboard focus. Bind panel commands in your [compositor](../integration/compositors.md). SES redraws on changes and reuses undamaged areas. Even a button lost to narrow-screen layout can still request data if it remains in the configured `right` list. Remove the ID from that list and check other consumers, including OSD and IPC subscriptions, to reduce work.
+`enable = false` under `[bar]` removes the bar and frees the reserved space. It keeps standalone panels and other enabled features.
+
+## Mouse controls
+
+- Click a panel button again on the same screen, or click empty space on the bar, to close the panel.
+- Scroll over volume or brightness to change it by two percentage points. Middle-click volume to mute or unmute. The microphone button switches mute on a single left click.
+- Right-click Wi-Fi or Bluetooth for the power prompt when the device allows it.
 
 ## Clock
 
-`modules.clock` defaults to `true`. The fixed 24-hour `HH:MM` display uses the local system clock without a calendar service, network access or extra permission. SES schedules the next minute boundary while a bar needs the time or an open hub or calendar needs the date. If time appears frozen, check `timers.minute` in `ses stats`, the system time zone and whether the daemon started with `--fixed-time`.
+The clock uses local time in 24-hour `HH:MM` format. Click it or run `ses toggle hub` for the [calendar, player and notifications](panels.md). The time and date refresh on minute boundaries while visible.
 
-Click the time or use `ses toggle hub`. The panel accepts `clock` and `hub` and reports `clock` in IPC replies. It can reveal track names and notifications. To keep the click limited to the calendar, use the following configuration. For a clock with no click action, also disable `calendar`. The time remains visible and opening the hub reports `unavailable`. See [calendar keys and hub sections](panels.md#hub).
+To show only the clock and open just the calendar when clicked, use this layout. Turning off `calendar` here as well leaves the time with no panel to open.
 
 ```toml
 [bar]
@@ -76,43 +63,22 @@ notifications = false
 
 ## Workspaces
 
-`modules.workspaces` is on by default. With this small bar, each output shows its own workspace markers and title when available.
+The accent color marks the active workspace. The warning color marks an urgent window on another workspace. If all the markers won't fit, the visible group follows the active workspace.
 
-```toml
-[bar]
-left = ["workspaces", "window-title"]
-center = []
-right = []
-```
-
-The active marker uses the accent color. Urgent inactive workspaces use the warning color. When space is short, the visible set follows the active workspace. Hover over an actionable marker to see its name. Left-click requests activation, closes the open panel and waits for the compositor's state update. Read-only mode or a missing activation capability leaves the markers passive. SES provides no workspace management panel, IPC topic or keyboard cycling shortcut. Configure switching keys, workspace creation and window movement in the compositor.
+Hover over a clickable marker for its name. Click to close any panel and request a switch. The highlight moves when the compositor confirms it. The markers are passive in read-only mode and on compositors that only report workspace state. Set up keyboard switching, window moves and workspace creation in the compositor.
 
 ## Window title
 
-`modules.window-title` is also on by default. The title follows the active window on each output as reported by the adapter. An empty title can fall back to the application ID. On niri an active workspace without a usable label shows `Desktop`. On generic Wayland the entry disappears without a matching activated window. Hover for the title hint. There is no window action, keyboard command, panel or IPC topic for this entry.
+The title follows the active window reported for each output. SES can use the application ID if the title is empty. With no usable label the space stays blank. Hover over a title to read it. Clicking it doesn't switch windows.
 
-Titles and workspace names can disclose documents, websites or project names. This example keeps both on the laptop and removes them from the presentation output. Replace the name with one from `ses stats`. Use `modules.window-title = false` to turn off title display everywhere.
+When presenting, you can hide both the title and workspace names on the projector. Replace `HDMI-A-1` with its name from `ses stats`. To hide titles everywhere, set `window-title = false` under `[modules]`.
 
 ```toml
-[compositor]
-adapter = "auto"
-
 [bar]
 left = ["workspaces", "window-title"]
 
 [outputs."HDMI-A-1"]
 left = ["launcher"]
-
-[services]
-readOnly = true
 ```
 
-## Check the desktop source
-
-Both entries use the same `compositor.adapter`. SES needs access to this session's Wayland globals or niri socket. The compositor decides which data and actions to expose.
-
-- `"auto"` tries an absolute `NIRI_SOCKET` that points to a socket. An unsuccessful initial connection or handshake falls back to Wayland. A confirmed niri connection retries after disconnection.
-- `"niri"` retries an absolute socket path even when it is temporarily unavailable. Without an absolute path SES uses Wayland. The niri adapter reads `EventStream` and sends `FocusWorkspace` by ID on a separate connection.
-- `"wayland"` uses `ext_workspace_manager_v1` for workspace groups and `zwlr_foreign_toplevel_manager_v1` for activated windows. These capabilities are independent. A compositor can show workspaces without allowing activation or provide titles without workspaces.
-
-Inspect `compositor`, `outputs[].workspaces`, `activeWorkspace` and `hasTitle` in `ses stats`. Check the protocol support and session environment if the entries stay empty on a wide output. The client subscribes on demand. An active-output OSD can also need focus data. Removing titles on only one output still leaves other consumers. With no title consumer SES discards window labels, although the niri event stream can still carry them.
+If either part is missing on a wide screen, see [compositor support](../integration/compositors.md). A compositor may provide only one of the two. The [troubleshooting guide](../getting-started/troubleshooting.md) explains how to tell.

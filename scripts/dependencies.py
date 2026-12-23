@@ -17,10 +17,11 @@ if {(p["name"], p["version"], p["source"]) for p in external} != locked:
 
 print("""# Cargo dependencies · Cargo 依赖清单
 
-Generated with `python3 scripts/dependencies.py`. Covers build, test and target-specific
-packages across platforms. See [provenance](provenance.md) for native libraries and packaging checks.
+[English manual](../README.md) · [中文手册](../README.zh-CN.md)
 
-本表按上游声明列出锁定的第三方包，包括构建、测试和其他平台的条件依赖。另见[系统库和分发检查](provenance.zh-CN.md)。
+Each crate name links to the version in [Cargo.lock](../../Cargo.lock). This list includes build tools, tests and platform-specific dependencies. For system libraries and license notes see [credits and licenses](provenance.md).
+
+点击包名可以查看 [Cargo.lock](../../Cargo.lock) 锁定的版本。表中也列出了构建、测试和其他平台用到的依赖。系统库和许可证说明见[来源与授权](provenance.zh-CN.md)。
 
 | Crate | Version | Declared license | Upstream |
 |---|---|---|---|""")
@@ -28,7 +29,7 @@ for p in sorted(external, key=lambda p: (p["name"], p["version"])):
     name, ver = p["name"], p["version"]
     if p["source"] != "registry+https://github.com/rust-lang/crates.io-index":
         raise SystemExit(f"Review new source for {name} before linking it")
-    url = f"https://crates.io/crates/{name}/{ver}"
+    url = f"https://docs.rs/crate/{name}/{ver}"
     source = p.get("repository") or p.get("homepage") or url
     license_id = p["license"] or p["license_file"]
     if not license_id or Path(license_id).is_absolute():

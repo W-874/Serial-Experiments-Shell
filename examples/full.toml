@@ -14,7 +14,6 @@ right = ["bluetooth", "network", "audio", "brightness", "battery", "control-cent
 
 [controlCenter]
 autoCollect = true
-pinned = ["microphone", "night-light", "display", "keyboard", "lock"]
 exclude = ["clipboard"]
 
 [modules]
