@@ -239,18 +239,30 @@ def positions(s, shots):
         visible(s, "audio", value, targets={FIRST: rect})
         pixels(s, shots, pos, rect)
 
-    # Open an actual keyboard-interactive surface underneath the OSD.
+    # Pointer events pass through to a real client on the private seat.
+    term = s.spawn("foot", "--config=/dev/null", "sh", "-c",
+                   r"printf '\033[?1000h'; stty raw -echo; cat > osd-keys")
+    keys = s.root / "osd-keys"
+    until(keys.exists, message="private terminal")
     for value in (60, 61):
-        s.ses("open", "hub")
+        if value == 60:
+            s.click(683, 12)
+            s.wait(lambda st: st["outputs"][0]["panel"], "calendar")
+            time.sleep(.1)
+            s.click(683, 100)
+        else:
+            s.ses("open", "hub")
         s.wait(lambda st: st["keyboardFocus"] and st["panel"] == "clock", "focused panel")
         audio.ctl(s, "set-sink-volume", "out_a", f"{value}%")
         visible(s, "audio", value, targets={FIRST: area(pos="bottom")}, focus=True)
         if value == 60:
-            # The OSD lies over the panel dismiss layer.
             s.click(683, 691)
+            until(lambda: b"\x1b[M " in keys.read_bytes(), message="press through OSD")
         else:
             s.key("Escape")
         s.wait(lambda st: not st["keyboardFocus"] and not st["panel"], "input through OSD")
+    term.terminate()
+    term.wait(timeout=4)
 
 
 def outputs(s, shots):
