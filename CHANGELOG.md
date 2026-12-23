@@ -1,35 +1,33 @@
 # Changelog
 
-[简体中文](CHANGELOG.zh-CN.md) · [Release policy](manual/release.md) · [Manual](manual/README.md) · [Source](README.md)
+[简体中文](CHANGELOG.zh-CN.md) · [Release policy](manual/release.md) · [Manual](manual/README.md)
 
-All notable user-visible changes to Serial Experiments Shell (SES) are documented here. SES follows Semantic Versioning; see the [release policy](manual/release.md) for `0.x` compatibility expectations.
+## Unreleased
+
+The [quick start](manual/getting-started/tutorial.md) now begins with a real desktop session. New guides cover autostart, Nix image paths, keyboard shortcuts and scripting. The handbook also includes new desktop screenshots, a glossary and a symptom-based troubleshooting guide.
+
+The default command help focuses on daily use. [Development options](manual/development/testing.md) remain available explicitly. Missing battery, audio, microphone, backlight, window title and playback information no longer produces placeholder readings in the affected views. Real zero readings remain visible.
 
 ## [0.1.0] - 2026-12-23
 
-First public source release of Serial Experiments Shell.
+The first public source release includes a Wayland bar, independent panels and a CPU renderer in one Rust process. It supports layer-shell, ext-workspace, foreign toplevel and data-control protocols, plus niri IPC with automatic selection, late output names and hotplug.
 
-### Added
+### Desktop features
 
-- **Modular Wayland bar and panels**: Single foreground Rust process using a CPU renderer for a configurable top bar, hub (clock, calendar, media, notifications), control center, application launcher, audio/microphone, brightness/battery/power profiles, Wi-Fi, Bluetooth, session power menu, system tray, OSD overlays and wallpaper layers.
-- **Declarative TOML configuration and live reload**: 108 documented configuration paths covering bar slots, per-output overrides, module switches, read-only guard, privacy filters and theme settings, plus 14 runnable example profiles and automatic config reload.
-- **CLI and local IPC**: `ses daemon`, `ses open`/`close`/`toggle`, `ses reload`, `ses quit`, `ses stats`, `ses get`/`subscribe`, hardware-key `ses key` actions, offline `ses check-config`, `ses render` previews, `ses theme` inspection/export and `ses --version`.
-- **Compositor support**: Generic Wayland protocols (`wlr-layer-shell`, `ext-workspace`, foreign toplevel, `wlr-data-control`) plus an optional niri IPC adapter with automatic fallback and late output name / monitor hotplug handling.
-- **Color palettes and external export**: Ten built-in presets (`ses`, Material 3, four Catppuccin flavors, four Tokyo Night variants), contrast validation, semantic role overrides and JSON/CSS/template export (`ses theme export`, `ses theme licenses`).
-- **Nix flake and modules**: Reproducible Nix package, NixOS and Home Manager modules (`programs.ses`), theme export helper (`lib.exportTheme`) and six evaluated consumer flake examples under `examples/nix/`.
-- **Licensing and documentation**: Unified **GPL-3.0-or-later** license across source, documentation and Nix metadata, third-party notices, bilingual English and Simplified Chinese manual under `manual/`, and a single-source GitHub Wiki generator with safety checks.
+The clock opens calendar, media and notifications. The control center brings together sound, microphone, brightness, battery, power profiles, networking, Bluetooth and session actions. Other modules include the application launcher, tray, clipboard, wallpaper and on-screen indicators. Notifications, clipboard history, tray, OSD, wallpaper and power profiles start disabled. Clipboard history uses memory and includes sensitive-content filters.
 
-### Reliability and efficiency improvements included in 0.1.0
+### Configuration and integration
 
-- On-demand service lifecycle: disabled modules stay idle and subscriptions tear down when the last consumer leaves.
-- Application launcher under systemd user services starts independent transient units (systemd 254+) with D-Bus activation preserved.
-- Shaped text measurement across search, input-method cursor positioning, tooltips and notification wrapping; private text excluded from the shared label cache.
-- Pointer movement within the same control reuses hit targets; unchanged wallpaper scenes skip redraws; text, glyph and application icon caches are bounded with batch eviction.
-- Service recovery across repeated clock/timer cancellations, distinct Bluetooth discovery vs confirmed connection state, explicit reload pickup of overwritten wallpaper files and compact notification layout when only a body is provided.
-- Opt-in defaults for notifications, clipboard history, tray, OSD, wallpaper and power profiles; clipboard sensitive-content filtering and in-memory-only storage.
+The release documents 108 TOML paths and 14 example profiles, including per-monitor layouts and live reload. Local commands and IPC cover panel control, readings, subscriptions, hardware keys, diagnostics and shutdown of SES. Tools also check configurations, preview panels and export themes to JSON, CSS or templates. Ten palettes cover SES, Material 3, four Catppuccin flavors and four Tokyo Night variants with contrast checks and color overrides.
 
-### Known limitations
+The Nix flake supplies packages, NixOS and Home Manager modules, `lib.exportTheme` and six example flakes. The English and Simplified Chinese manual also supplies the GitHub Wiki. Source and documentation use [GPL-3.0-or-later](LICENSE) with [third-party notices](THIRD_PARTY_NOTICES.md).
 
-- Most interface labels are in Simplified Chinese.
-- Automated testing covers headless Sway, nested niri and synthetic services on x86-64 Linux; Hyprland, River, AArch64 hardware, physical suspend/resume cycles, broad wireless/Bluetooth hardware interoperability and long-term desktop replacement remain unverified.
-- External monitor brightness via DDC/CI is not supported.
-- External screen lockers and authentication agents remain the user's responsibility.
+### Reliability and resource use
+
+Services release subscriptions when unused. Applications launched by the user service can run independently with systemd 254 or newer. D-Bus activation remains available. Text shaping covers search, IME cursor positions, tooltips and notification wrapping. Private labels bypass the shared cache. Text, glyph and icon caches have limits and evict entries in batches.
+
+Pointer motion reuses click targets within a control. Unchanged backgrounds skip repainting. Explicit reload picks up replaced images. Other fixes cover repeated timer cancellations, Bluetooth discovery versus connection, and compact notifications without a summary.
+
+### Limitations
+
+Most interface text is in Simplified Chinese. External monitor brightness over DDC/CI is unavailable. Use external lockers and authentication agents. Tests on x86-64 with headless Sway and nested niri leave Hyprland, River, AArch64 hardware, physical sleep cycles, varied wireless devices and extended daily use unverified.

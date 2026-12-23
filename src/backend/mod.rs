@@ -221,7 +221,7 @@ pub trait Backend {
         false
     }
     fn diagnostics(&self) -> serde_json::Value {
-        let mut result = serde_json::json!({"mode":"mock", "subscriptions":0, "matches":0, "connections":0, "calls":0, "reconnects":0});
+        let mut result = serde_json::json!({"mode":self.state().mode(), "subscriptions":0, "matches":0, "connections":0, "calls":0, "reconnects":0});
         self.state().describe(&mut result);
         result
     }

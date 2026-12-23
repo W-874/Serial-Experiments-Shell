@@ -1,12 +1,8 @@
 # System tray
 
-[简体中文](./tray.zh-CN.md) · [Modules](./README.md) · [Configuration](../configuration/README.md) · [CLI and IPC](../integration/cli.md)
+[简体中文](tray.zh-CN.md) · [Manual](../README.md) · [Modules](README.md) · [Control center](panels.md) · [Multiple monitors](display.md)
 
-The tray displays status icons and menus published by running applications. **It is off by default.** A native, writable daemon can host items. Read-only mode (`--read-only` or `services.readOnly = true`) and mock mode disable hosting. The tray is independent of [desktop notifications](./notifications.md).
-
-## Enable and place the tray
-
-For a minimal tray on the right of the bar, use the following configuration and open an app that provides a StatusNotifierItem. The tray occupies no space until there is an eligible item. Arrays replace the whole region, so include other buttons you want to keep.
+The tray shows icons and menus from running applications. It starts off disabled. To put it at the right of the bar, enable the module and add `"tray"` to `bar.right`. The following example replaces the whole right side with just the tray.
 
 ```toml
 [modules]
@@ -16,7 +12,11 @@ tray = true
 right = ["tray"]
 ```
 
-The next example shows up to four application icons on the default bar. On `DP-1`, the control center collects the tray instead. Replace `DP-1` with an exact output name from `ses stats`.
+There's no empty space reserved for the tray. The first icon appears when an application publishes an active StatusNotifierItem. If you already have a tray in another bar, both can show the same icons. To stop SES hosting them, turn off `modules.tray`. Hiding the bar leaves the host running. The tray is independent of [notifications](notifications.md).
+
+## Show fewer icons
+
+This layout shows up to four icons. On `DP-1`, the tray moves into the control center instead. Replace the name with one from `ses stats`.
 
 ```toml
 [modules]
@@ -36,48 +36,36 @@ autoCollect = true
 order = ["tray"]
 ```
 
-- `tray.maxItems` defaults to 64 (integer, 1–64). It limits visible app icons on each bar. Extra items go behind a right arrow labelled **更多应用**. With five items and the example above, a wide bar shows four icons plus the arrow.
-- Each cell takes 28 logical pixels. A narrow bar can fold more icons, show just the arrow or drop the tray entirely. The control center can collect a missing tray unless excluded. A visible tray is skipped there even if pinned. Each output computes its own layout.
-- Enabling the module starts the background host even when the bar is hidden. Use `modules.tray = false` to release it.
+`maxItems` counts application icons, from 1 to 64, with 64 as the default. A fifth application in this example adds a **更多应用** arrow on a wide screen. Each cell takes 28 logical pixels. On a narrower screen SES may fold more icons, leave only the arrow or hide the tray. The control center can collect a hidden tray unless excluded. It skips a visible tray even if pinned.
 
-## Session bus and coexistence
+## Use icons and menus
 
-SES needs access to your session D-Bus, permission to own a host name, register it and call the publishing applications. No root access is needed. SES accepts a single local `unix:` address in `DBUS_SESSION_BUS_ADDRESS`, or tries `$XDG_RUNTIME_DIR/bus` if it is unset. SES looks for `org.kde.StatusNotifierWatcher` first, then `org.freedesktop.StatusNotifierWatcher` at `/StatusNotifierWatcher`. It registers with the first existing watcher. When neither exists, it tries to provide both names without replacing another owner.
+![Application menu with a More submenu, checked option and disabled item](../../assets/screenshots/tray.png)
 
-Multiple hosts can show the same apps. Keep the module off if another panel should be the only host. If SES is the watcher, disabling it also releases the watcher names. Applications may need to register again. SES supports the KDE and freedesktop StatusNotifierItem interfaces and `com.canonical.dbusmenu` (DBusMenu). Legacy XEmbed-only icons need a separate solution.
+Hover for the title. An underline means the application requests attention. SES skips `Passive` items. If it can't load an image it uses the first non-space character of the title.
 
-## Using icons and menus
+- Left- or right-click an icon with a menu to open it. Click again to close. Use the arrow for folded applications.
+- Without a DBusMenu, a left click asks the application to activate or, for `ItemIsMenu`, to open its context menu. A right click asks for the context menu. Wayland doesn't supply a global pointer position, so SES sends coordinates (0, 0).
+- Middle-click sends `SecondaryActivate`. The wheel sends vertical `Scroll`, even on a folded row. The application decides how to handle these requests.
+- Move with Up and Down or Tab and Shift+Tab. Home and End jump to the ends. Enter or Space activates the selection. Right requests a menu or opens a submenu. Unlabelled actions are hidden and disabled rows can't be activated.
+- With a visible icon's menu open, Page Up and Page Down cycle between visible icons with menus. Left or Esc goes back one level, returns to folded items or closes the menu. You can also click the back heading.
 
-Hover over a bar icon to see its title. SES hides `Passive` items and underlines those reporting `NeedsAttention`. Without a usable image it falls back to the first non-space character of the title.
+## Open the tray from a shortcut
 
-| Task | Interaction |
-|---|---|
-| Open a menu | Left- or right-click an icon with a DBusMenu. Click the same icon again to close. Click the overflow arrow for the remaining apps. |
-| Use an item without a DBusMenu | Left-click sends `Activate` unless `ItemIsMenu` requests a context menu. Right-click sends `ContextMenu`. The app controls the result. SES sends coordinates (0, 0) because Wayland does not expose a global pointer position. |
-| Send an app-specific command | Middle-click sends `SecondaryActivate`. The wheel over a tray item sends vertical `Scroll`, including over an overflow row. An app may ignore either request. |
-| Navigate a panel | Use ↑/↓ or Tab/Shift+Tab to focus, Home/End to reach the ends and Enter or Space to activate. → requests a focused item's menu or opens a submenu. Click a labelled row to select it. Disabled rows cannot be activated. |
-| Change or leave a menu | With a visible icon's menu open, Page Up/Down cycle among visible icons with menus if there are several. ← or Esc backs out one level, returns to overflow for a folded item or closes the menu. Click the back heading when present. |
+Bind `ses toggle tray` or run `ses open tray`. Add `--output DP-1` for one display. SES first opens the folded items. If all are visible it chooses the first application with a DBusMenu. If none has one, it requests the first application's context menu, so there may be no SES panel. With no items the command returns `unavailable`.
 
-## CLI and IPC
+Use `ses get tray --json` or `ses subscribe tray --json` in sh, Bash, zsh or fish. `count` includes folded items and excludes passive ones. Compare it with `outputs[].trayVisible` in `ses stats`. `attention` and `icons` count items requesting attention and items with images. `menu`, `entries` and `canBack` describe the open menu. IPC omits titles and labels and can't invoke arbitrary menu actions.
 
-```sh
-ses get tray --json
-ses open tray
-ses close
-```
+## If an icon or menu is missing
 
-When ready, `count` includes folded items and excludes `Passive` items. `attention` and `icons` count attention requests and available images. `menu`, `entries` and `canBack` describe the current DBusMenu. Use `ses subscribe tray --json` to follow changes. These reports omit titles and menu labels. IPC offers no command to invoke an arbitrary menu item.
+Check whether the application has a tray option. SES understands the KDE and freedesktop StatusNotifierItem interfaces and `com.canonical.dbusmenu`. XEmbed-only icons need a separate bridge. A running tray with zero items is normal when no application has registered. In read-only mode the host is off.
 
-`ses open tray` opens overflow if there are hidden items on that output. Otherwise it prefers the first app with a DBusMenu. If none has one, SES requests the first app's context menu, which can leave the SES panel closed. With no items, opening returns `unavailable`. Bind `ses toggle tray` to a compositor shortcut or add `--output DP-1` to target an output.
+If you see a letter or a dot, the application has registered but SES could not load its icon. Compare `count` and `icons` in `ses get tray --json`. SES can look up a theme name or use a supplied bitmap up to 256 × 256. An application that sends only a 512 × 512 bitmap will get a text label. For a PNG supplied by path, SES only accepts restricted files owned by you at `$XDG_RUNTIME_DIR/tray-icon/tray-icon-*.png`. An image in the application cache or a custom theme directory will be ignored.
 
-## Privacy, cost and troubleshooting
+Menus belong to applications. A menu can disappear when its application changes the layout or loses the bus name. Reopen it to see the new choices. Commands already sent may have taken effect.
 
-Titles, icons and menu labels come from applications and can expose activity on a shared screen. Menu selections are real commands sent to the app. SES ties each item to its bus owner and discards stale menu targets. It ignores application-provided theme paths. Apart from named theme icons and supplied pixmaps, only restricted user-owned PNG exports under `$XDG_RUNTIME_DIR/tray-icon/tray-icon-*.png` are accepted.
+### Sharing a session bus
 
-SES follows D-Bus signals, combines bursts of changes and tracks up to 64 registrations. It resolves named icons as needed. DBusMenu loads one level at a time, examining up to 128 children per level with a maximum of eight levels including the root. Closing releases the menu rows and their subscriptions.
+SES needs a [local session bus](../integration/environment.md) and permission to register its host and contact applications. It tries `org.kde.StatusNotifierWatcher`, then `org.freedesktop.StatusNotifierWatcher` at `/StatusNotifierWatcher`. It registers with the first existing watcher. If neither exists, SES tries to provide both names without replacing another owner. Disabling the module releases those names. Applications may need to register again.
 
-| Symptom | Check and recover |
-|---|---|
-| No icons | Check `ses stats` for mode and `ses get tray --json` for readiness. Check session bus access. If the tray is ready with zero items, check for a StatusNotifierItem on the same bus and see whether the app reports `Passive`. Enable the app's tray option if available. |
-| Count is positive but icons are absent | Compare `outputs[].trayVisible` in `ses stats` with `count`. Check `bar.right`, output overrides, overflow and control center exclusions. Use `ses open tray` to reach folded items. If letters appear, check the local icon theme or the app's exported image. |
-| Empty or disappearing menu | An app may lack a menu, change its layout or lose its bus name. Reopen after it stabilizes. Unlabelled actions are hidden. After a timeout, check the app's state before repeating an action. |
+SES follows up to 64 registrations, batches signals and loads named icons as needed. It tracks menu ownership and loads one level at a time, up to 128 children per level and eight levels including the root. Closing the menu releases rows and subscriptions.

@@ -1,25 +1,34 @@
 # Serial Experiments Shell
 
-[简体中文](README.zh-CN.md) · [Source](../README.md) · [v0.1.0](../CHANGELOG.md) · [Screenshots](gallery.md)
+[简体中文](README.zh-CN.md) · [Install](getting-started/README.md) · [Quick start](getting-started/tutorial.md) · [Configuration](configuration/README.md) · [All fields](configuration/fields.md)
 
-SES is a modular Wayland bar and desktop shell for Linux. You decide which panels and services to run. Your compositor manages windows, monitor placement and shortcuts.
+SES is a modular Wayland desktop shell. The bar shows your workspaces, active window and system controls. Click the clock for the calendar and media controls, or open a panel from a compositor shortcut. You can keep the panels even if you use another bar.
 
-**New to SES?** [Check your desktop](overview.md), [install SES](getting-started/README.md), then [try it in two terminals](getting-started/tutorial.md). You can render a preview before starting anything on your display.
+![The default bar and calendar on Sway](../assets/screenshots/live-calendar.png)
 
-## Choose a setup
+[Gallery](gallery.md) · [Themes](integration/palettes.md) · [Supported desktops and common questions](overview.md)
 
-| I want to… | Start here |
-|---|---|
-| Keep my shell and call one panel | [Read-only trial](getting-started/tutorial.md) · [Bindings](integration/compositors.md) |
-| Replace Waybar or move from DMS | [Migration and recovery](getting-started/migration.md) · [Recipes](configuration/cookbook.md) |
-| Configure a daily desktop | [Modules](modules/README.md) · [Privacy and ownership](security.md) · [Appearance](integration/themes.md) |
-| Manage one or more hosts with Nix | [NixOS and Home Manager](integration/nix.md) |
-| Diagnose a missing control or a failed reload | [Troubleshooting](getting-started/troubleshooting.md) · [CLI and IPC](integration/cli.md) |
+## Try it
 
-## Reference
+[Install SES](getting-started/README.md), then run `ses daemon` from a terminal in niri, Sway or another Wayland session with layer-shell. Click the clock. Press Esc to close the panel.
 
-- [TOML configuration](configuration/README.md) · [All 108 fields](configuration/fields.md) · [Ten palettes](integration/palettes.md)
-- [Performance and measurement](performance/README.md) · [Architecture](development/architecture.md) · [Build and test](development/README.md)
-- [Contributing](../CONTRIBUTING.md) · [Maintain the Wiki](wiki.md) · [Releases and upgrades](release.md) · [Licensing and credits](development/provenance.md)
+With Nix flakes you can launch SES straight from GitHub.
 
-The online manual follows `main`. For an exact match, open `manual/README.md` in the same checkout as your executable.
+```sh
+nix run github:W-874/Serial-Experiments-Shell/v0.1.0 -- daemon
+```
+
+The [quick start](getting-started/tutorial.md) covers the first configuration change and how to quit. If you already have a shell, see [keeping Waybar, DMS or Noctalia](getting-started/migration.md).
+
+## Set up your desktop
+
+- **Layout** — [Edit config.toml](configuration/README.md), [arrange the bar](modules/bar.md), [choose panels](modules/panels.md) and [configure multiple monitors](modules/display.md).
+- **Daily use** — [Browse features](modules/README.md), [set up autostart](getting-started/autostart.md), [add shortcuts](integration/compositors.md) or [use NixOS and Home Manager](integration/nix.md).
+- **Customization** — [Ready-to-use configurations](configuration/cookbook.md), [fonts and colors](integration/themes.md), [TOML reference](configuration/fields.md).
+- **Automation** — [Command line](integration/cli.md), [IPC and scripts](integration/ipc.md), [environment variables](integration/environment.md).
+
+## Help and project information
+
+[Fix a problem](getting-started/troubleshooting.md) · [Privacy](security.md) · [Glossary](glossary.md) · [Development](development/README.md) · [Changelog](../CHANGELOG.md) · [License and credits](development/provenance.md)
+
+This manual follows `main`. The [v0.1.0 manual](https://github.com/W-874/Serial-Experiments-Shell/tree/v0.1.0/manual) documents the tagged release.

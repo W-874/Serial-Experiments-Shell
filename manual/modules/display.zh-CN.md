@@ -1,21 +1,23 @@
 # 多显示器、壁纸与屏幕提示
 
-[English](display.md) · [模块](README.zh-CN.md) · [配置](../configuration/README.zh-CN.md) · [图集](../gallery.zh-CN.md)
+[English](display.md) · [手册首页](../README.zh-CN.md) · [顶栏布局](bar.zh-CN.md) · [配置示例](../configuration/cookbook.zh-CN.md) · [合成器](../integration/compositors.zh-CN.md)
 
-一个 SES 守护进程服务于同一 Wayland 显示会话的所有输出。顶栏、壁纸和屏幕提示（OSD）分别配置，后两项默认关闭。**只读模式下仍可以绘制壁纸和屏幕提示。** 与其他 Shell 共存时，请关闭不需要的功能，并核对当前由哪个程序绘制背景和音量提示。
+同一 Wayland 会话里，一个 SES 实例就能管理所有屏幕上的顶栏、壁纸和屏幕提示（OSD）。三项可以分别设置。壁纸和屏幕提示默认关闭，启用后在只读模式下也能显示。
+
+![双屏使用 Tokyo Night 配色，右屏只显示时间](../../assets/screenshots/live-outputs.png)
 
 ## 多显示器
 
-多屏支持无需额外启用模块或取得显示器管理权限。SES 使用 `wl_output` 和合成器提供的输出信息。守护进程需要 `wl_compositor`、`wl_shm` 和 `zwlr_layer_shell_v1`。请在[合成器](../integration/compositors.zh-CN.md)中设置显示器位置、旋转、缩放与分辨率。[控制中心](panels.zh-CN.md#显示与键盘提示)中的 `display` 条目会说明这项分工。
+运行 `ses stats`，在 `outputs[].name` 中找到显示器名称。下面的例子要换成自己的名称，大小写也要一致。合成器还没提供完整信息时，`wl-3` 这样的名字可能只是临时名称。屏幕位置、旋转、分辨率和缩放在合成器中设置。
 
-在守护进程所在的显示会话中运行 `ses stats`，从 `outputs[].name` 复制区分大小写的完整名称。合成器尚未提供名称时，`wl-3` 这样的名字可能只是临时值。重新连接显示器后请再次检查。以下配置只移除指定输出上的顶栏。
+只想在投影仪上隐藏顶栏，可以这样写。面板、通知和音量提示仍然可能出现在投影仪上。
 
 ```toml
 [outputs."HDMI-A-1"]
 enable = false
 ```
 
-未单独列出的屏幕继承全局配置。每个 `[outputs."NAME"]` 都可以覆盖 `enable`、`height`、`left`、`center`、`right` 或 `iconOnly`。数组会整体替换原列表。下面的配置只在两块屏幕上显示顶栏，并在外接显示器上隐藏窗口标题。
+要让顶栏**只在指定屏幕上显示**，先全局关闭，再分别打开。这个例子在笔记本上保留默认左侧布局，在外接显示器上去掉窗口标题。
 
 ```toml
 [bar]
@@ -33,23 +35,39 @@ left = ["launcher", "workspaces"]
 right = ["audio", "control-center"]
 ```
 
-- 点击顶栏按钮可在对应屏幕打开面板。也可以绑定合成器快捷键，或用 `ses open hub --output DP-1` 指定屏幕，即使这块屏幕没有顶栏。目标名称不存在时会返回 `output-unavailable`。不指定 `--output` 时，面板命令优先选择已知的焦点输出，否则选择第一个输出。
-- 同一时刻只有一个根面板。打开另一个面板会替换原面板。拔掉承载面板的输出时，面板会关闭。按 Esc 返回，或运行 `ses close` 关闭。控制中心按当前顶栏实际可见的内容收集条目，因此各屏可能不同。
-- 布局使用逻辑像素。分数缩放渲染需要 `wp_viewporter` 和 `wp_fractional_scale_manager_v1`，缺少时使用整数缩放。将 `ses stats` 中图层的 `scale120` 除以 120 即可得到缩放倍数。例如 150 表示 1.25 倍。
-- 每个输出有自己的图层和缓冲区。可对比启用某项功能前后的 `outputs[].shmBytes` 和 `surfaces`。各输出共享服务观测数据。若想降低高分辨率屏幕的内存开销，可以改用纯色背景或单独关闭该屏壁纸。
+每台显示器都继承未写出的全局设置，可以单独改 `enable`、`height`、`left`、`center`、`right` 和 `iconOnly`。列表会替换整个区域。各屏幕的[控制中心](panels.zh-CN.md)因此可能收纳不同的按钮。另见 [multi-output.toml](../../examples/multi-output.toml)。
 
-分享诊断结果前请检查输出名称。演示前请核对所有可见内容，包括通知和标题。禁用顶栏后仍可显示面板、弹窗和屏幕提示。可直接参考[多屏配置示例](../../examples/multi-output.toml)。
+点击哪块屏幕上的顶栏按钮，面板就在哪块屏幕上打开。命令默认选择有焦点的屏幕，无法判断时选第一块。`ses open hub --output DP-1` 可以指定屏幕，即使它的顶栏已关闭。名称不存在时返回 `output-unavailable`。打开第二个面板会关闭第一个，拔掉显示器也会关闭上面的面板。
+
+布局采用逻辑像素。分数缩放需要 `wp_viewporter` 和 `wp_fractional_scale_manager_v1`，否则使用整数缩放。把 `ses stats` 中的 `scale120` 除以 120 就是缩放倍数，例如 150 表示 1.25 倍。各屏幕共用设备读数，但各自需要独立的图层表面和缓冲区，可查看 `surfaces` 和 `shmBytes`。
 
 ## 壁纸
 
-启用 `modules.wallpaper` 可创建 `ses-wallpaper` 背景层。它不接收指针输入，也不获取键盘焦点。没有独立面板、按键命令或观察主题。默认的纯黑背景无需壁纸服务或图片文件。
+如果你已经有喜欢的壁纸程序，可以继续用它。SES 默认不接管壁纸。目前 SES 自带的壁纸功能通过配置文件选图，没有选图面板。
+
+手写 TOML 时，可以直接使用图片原来的位置。把下面的 `image` 换成自己的 PNG 或 JPEG 的绝对路径。用 NixOS 或 Home Manager 生成配置时，见 [Nix 中的图片文件](../integration/nix.zh-CN.md#图片文件)。
 
 ```toml
 [modules]
 wallpaper = true
+
+[wallpaper]
+mode = "fill"
+image = "/mnt/pictures/mountains.png"
 ```
 
-模块开启后，`wallpaper.enable` 默认为 `true`。`enable`、`mode`、`color`、`image` 四个字段都可按输出覆盖。下面的配置只为笔记本内屏绘制背景，其他屏幕留给其他程序。
+保存后，各屏幕都会居中裁切这张图，铺满屏幕。也可以用相对路径，这时才从配置文件所在目录开始查找。路径不展开 `~` 或 Shell 变量，也不支持网址。图片没有覆盖的地方用 `color` 指定的 `#RRGGBB` 底色填充。
+
+### 只关闭一块屏幕的壁纸
+
+例如，想让投影仪继续用原来的壁纸程序，把下面两行加到文件末尾。把 `HDMI-A-1` 换成投影仪的名称。其他屏幕不受影响。
+
+```toml
+[outputs."HDMI-A-1".wallpaper]
+enable = false
+```
+
+反过来，如果只想让笔记本显示 SES 壁纸，可以把所有屏幕的默认值设为关闭，再给内屏单独开启。
 
 ```toml
 [modules]
@@ -60,46 +78,38 @@ enable = false
 
 [outputs."eDP-1".wallpaper]
 enable = true
-mode = "solid"
 color = "#172033"
 ```
 
-使用图片时，将可读的 PNG 或 JPEG 放在 TOML 文件旁，在启用的表中把 `mode` 改成 `"fit"`，再按实际文件名添加 `image = "background.png"`。相对路径从配置文件所在目录解析，也可使用绝对路径。不会展开 Shell 变量或 `~`，也不解析网络网址。图片未覆盖处填充指定的 `#RRGGBB` 底色。
+`[wallpaper]` 下的 `enable` 默认为 `true`，只有想改变各屏幕继承的默认值时才需要写。单屏设置可以覆盖 `enable`、`mode`、`color` 和 `image`。要让所有屏幕都停用 SES 壁纸，包括单独开启的屏幕，在 `[modules]` 下改为 `wallpaper = false`。
+
+### 图片如何铺放
+
+`mode` 只管图片的显示方式，不能填 `false`。默认的 `solid` 会忽略图片，所以只写 `image` 时看到的仍是纯色。壁纸层 `ses-wallpaper` 不接收鼠标和键盘输入，没有独立面板或 IPC 订阅主题。
 
 | 模式 | 效果 |
-|---|---|
-| `solid` | 使用纯色，忽略继承的图片。 |
-| `fill` | 保持比例缩放至铺满输出，围绕中心裁掉多余部分。 |
-| `fit` | 完整显示图片，必要时露出底色。 |
-| `center` | 按原始物理像素大小居中，超出的部分会被裁掉。 |
-| `tile` | 从左上角开始按原始物理像素大小平铺。 |
+| --- | --- |
+| `solid` | 只显示纯色，即使继承了图片也会忽略 |
+| `fill` | 等比放大或缩小，居中裁切，铺满屏幕 |
+| `fit` | 完整显示图片，必要时留边 |
+| `center` | 按原始物理像素居中，超出屏幕的部分裁掉 |
+| `tile` | 按原始物理像素从左上角开始平铺 |
 
-请使用 1 字节到 32 MiB 的本地普通文件，单边不超过 8192 像素，每张图不超过 33,554,432 像素。所有已启用的表都需要检查，即使对应输出尚未连接。文件不存在、缺少必需路径或文件大小超限会导致配置被拒绝。`ses check-config` 还会尝试解码图片。若守护进程已经在使用 `display.toml`，可以先验证再请求重载。
+### 图片限制和替换方法
 
-```sh
-ses check-config --config display.toml && ses reload
-ses stats
-```
+使用本地普通文件，大小在 1 字节到 32 MiB 之间，每边不超过 8192 像素，总计不超过 33,554,432 像素。所有已启用的图片路径都会检查，包括暂时没接上的屏幕。缺少路径、找不到文件或文件大小不合要求时，热重载会失败。`ses check-config` 还会尝试解码图片。只替换了图片时，运行 `ses reload` 即可。
 
-重载成功表示配置已生效。图片会单独逐个解码，不同输出使用相同路径时共享解码结果。原地替换图片后请明确运行 `ses reload`。每轮解码的总预算为 67,108,864 像素，输出缓冲区另计。支持 `wp_viewporter` 时，纯色背景可通过拉伸很小的缓冲区绘制。
+配置生效后，SES 在后台逐张解码。路径相同的屏幕共用解码结果。每份配置的总解码上限为 67,108,864 像素，显示缓冲区另计。解码失败时保留上一张图，首次加载失败则显示底色。可以查看 `ses stats` 的 `wallpaper.loading`、`wallpaper.error` 和 `outputs[].wallpaper`。
 
-如果图片显示异常，请查看 `wallpaper.loading`、`wallpaper.error` 和 `outputs[].wallpaper`。运行时解码失败会保留上一张背景，首次加载失败则使用底色。若缩放后的输出超过 33,554,432 像素的缓冲区上限，SES 会尽量回退到拉伸的纯色背景，否则省略该背景层。解码出错时可尝试更小的源图，输出尺寸太大时可改用纯色背景。也请排查是否有多个程序同时绘制背景。共享屏幕时避免使用私人照片，提交错误报告前请检查其中的图片文件名。
+如果屏幕缩放后的缓冲区超过 33,554,432 像素，SES 会尽量用 `wp_viewporter` 拉伸纯色背景，无法拉伸时跳过这一层。大屏幕用纯色背景可以节省缓冲区内存。如果看到的是其他壁纸，可以看看是否还有另一个壁纸程序在运行。
 
 ## 屏幕提示
 
-`modules.osd` 启用短暂显示、允许点击穿透的提示层。它不会获取键盘焦点，也不能作为面板打开。下面的配置可观察原生设备的变化，同时禁止 SES 修改设备数值。
+开启 `modules.osd` 后，音量、麦克风音量、静音状态或背光亮度变化时会出现短暂的提示。在其他应用里调节也会触发。鼠标点击可以穿过提示，键盘焦点不受影响。
 
-```toml
-[modules]
-osd = true
+![音量提示出现在屏幕上方](../../assets/screenshots/osd.png)
 
-[services]
-readOnly = true
-```
-
-屏幕提示跟随默认输出音量及静音状态、麦克风音量及静音状态和背光百分比的变化。至少需要一个已启用且正常工作的数据源。[音频和麦克风](audio.zh-CN.md)需要当前用户可用的 PulseAudio 兼容服务端，[亮度](power.zh-CN.md#亮度)需要可读取的系统背光设备。观察变化无需写入权限。其他程序做出的修改同样有效。首次读数、未改变的值和仍在等待执行的命令都不会触发提示。每次观察到新变化都会重新计时，数据源消失时会清除它的提示。
-
-下例缩短提示时长，在投影仪以外的所有屏幕显示提示，并单独调整笔记本内屏的位置。请替换两个输出名称。
+下面的设置让投影仪以外的屏幕都显示提示。笔记本上的提示放在右上角，其他屏幕放在底部。
 
 ```toml
 [modules]
@@ -119,15 +129,11 @@ margin = 32
 enable = false
 ```
 
-| 字段 | 默认值与可选值 |
-|---|---|
-| `osd.output` | `"active"` 依次尝试合成器焦点、当前面板所在输出、最近一次与 SES 发生指针交互的输出，最后使用第一个输出。`"all"` 选择全部输出，填写完整输出名则只选择该屏。 |
-| `osd.position` | 默认为 `"bottom"`，还可选 `"top-left"`、`"top"`、`"top-right"`、`"center"`、`"bottom-left"` 和 `"bottom-right"`。 |
-| `osd.margin` | 默认 48 逻辑像素，范围 0–4096。最终位置会限制在屏幕内，并避开 SES 顶栏。 |
-| `osd.timeoutMs` | 默认 1500 毫秒，范围 100–10000，所有输出共用。 |
+- `output` 默认为 `"active"`，依次尝试合成器报告的焦点屏幕、当前面板所在屏幕、上次用鼠标操作 SES 的屏幕，最后选第一块屏幕。`"all"` 选择全部屏幕。写具体名称就只在那块屏幕上显示，拔掉后不会转移到别处。
+- `position` 默认为 `"bottom"`，还可以选 `"top-left"`、`"top"`、`"top-right"`、`"center"`、`"bottom-left"` 和 `"bottom-right"`。
+- `margin` 默认为 48 个逻辑像素，可设为 0–4096。SES 会让提示留在屏幕内，并避开自己的顶栏。
+- `timeoutMs` 默认 1500 毫秒，可设为 100–10000，对全部屏幕生效。每次读数变化都会重新计时。
 
-分屏设置 `osd.enable = false` 可以排除某个屏幕。`position` 和 `margin` 只对符合条件的屏幕生效。设置 `enable = true` 不能扩大全局目标范围或开启被禁用的模块。拔掉指定名称的输出后，提示不会转移到其他屏幕。
+单独的屏幕可以覆盖位置和边距，也可以关闭提示。把某个屏幕的 `enable` 设为 `true`，并不能扩大全局选定的范围，也不会启用已关闭的模块。
 
-只要有已连接的屏幕可能使用屏幕提示，SES 就会持续观察已启用的数据源，即使没有顶栏。提示层本身会在超时后消失。排查时运行 `ses get audio --json`、`ses get microphone --json` 或 `ses get brightness --json`，检查 `status`。在正常调整音量或亮度后立即查看 `ses stats` 中的 `osd` 与 `outputs[].osd`。核对目标、被排除的屏幕及数据源开关。模拟模式下的按键不会经过原生观测流程。
-
-屏幕提示没有独立的 `get` 主题。若希望由 SES 请求实际修改，可在合成器中绑定 `ses key volume-up` 或 `ses key brightness-down` 等[硬件快捷键命令](../integration/cli.zh-CN.md)，需要可写的后端及对应设备权限。提示层可能向观众暴露音量和麦克风状态。共享屏幕时，可指定私人输出或禁用屏幕提示。
+只要有已连接的屏幕可以显示提示，SES 就会监听已启用的[音频设备](audio.zh-CN.md)和[背光](power.zh-CN.md)，即使顶栏已关闭。只有读数发生变化才显示提示。第一次读取、数值不变或操作仍在等待时都不会弹出。设备消失时对应的提示也会消失。没有提示时，可以检查目标屏幕，再用 `ses get audio`、`ses get microphone` 或 `ses get brightness` 查看相应读数。屏幕提示没有独立的订阅主题。监听读数不需要写权限，用[硬件按键](../integration/compositors.zh-CN.md)调节设备则需要。

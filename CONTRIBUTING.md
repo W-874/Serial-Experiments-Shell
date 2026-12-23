@@ -1,12 +1,21 @@
 # Contributing to SES
 
-[简体中文](CONTRIBUTING.zh-CN.md)
+[简体中文](CONTRIBUTING.zh-CN.md) · [Build the project](manual/development/README.md) · [Tests](manual/development/testing.md) · [Manual](manual/README.md)
 
-Start with a small, reproducible problem. For new features, describe the user action, the proposed TOML or CLI, what happens when disabled and how SES coexists with other desktop services. Keep window management, global shortcuts and monitor arrangement with the compositor.
+## Report a problem
 
-- Follow [the development guide](manual/development/README.md). Run rustfmt, Clippy with warnings denied and locked workspace tests. Add a regression test that exercises the failure.
-- Use a focused [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/) for each change, with an imperative subject. Keep moves separate from logic. Avoid unrelated dependency updates.
-- Keep mock and native paths consistent. Use private buses and disposable compositors for integration tests. Do not test shutdown, pairing or network changes on a contributor's session.
-- Include the reproducer, tests run, limitations and rollback implications in a pull request. Document public changes in English and Simplified Chinese. For visual changes, include before and after renders at matching sizes, changed regions and the reason. For performance changes, include both revisions, identical settings, sampling scope and raw measurements stripped of identifying data.
-- Reproduce with synthetic inputs. Remove usernames, paths, addresses, wireless names, tokens, clipboard content, notifications and window titles before sharing. Never post private configurations, real credentials or a security exploit publicly. Use a maintainer's private reporting channel if available.
-- Record the source and permission for every asset and adapted excerpt. Submit only work you are entitled to contribute under [GPL-3.0-or-later](LICENSE). Identify third-party material in [the notices](THIRD_PARTY_NOTICES.md) and retain its original terms.
+Tell us what you did, what you expected and what happened. Include `ses --version`, installation method, compositor version and the smallest configuration that shows the issue. For a missing button, it helps to know which screen you used and whether the corresponding panel opens.
+
+Replace personal data with examples. Review screenshots and logs for account names, paths, wireless names, addresses, secrets, clipboard text, notifications and titles. For a security issue use a private maintainer channel when available. Keep sensitive details out of public issues.
+
+## Propose a change
+
+For a feature, describe the action it supports and show the TOML or command you have in mind. Explain how to turn it off and how it coexists with other desktop tools. Window management, global shortcuts and monitor placement belong to the compositor. For a documentation change, edit [both language versions](manual/wiki.md) in the repository.
+
+Write a regression test close to the failure. Keep Native and Mock behavior consistent where they share a contract. Use private buses and disposable compositors for device and session tests. Keep pairing, networking and shutdown tests away from your login. Run rustfmt, Clippy with warnings denied and the locked workspace tests for code changes.
+
+## Open a pull request
+
+Keep each [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/) focused, with an imperative subject. Separate file moves from logic changes. Include the reproducer, tests, limitations and rollback implications. For UI changes, show matching before and after images and explain visible differences. For performance changes, give both revisions, settings, measurement scope and anonymized raw results.
+
+Contribute only material you can share under [GPL-3.0-or-later](LICENSE). Cite the origin and permission for each asset or adaptation. Keep original terms and update the [third-party notices](THIRD_PARTY_NOTICES.md).

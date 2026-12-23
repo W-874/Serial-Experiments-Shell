@@ -1,48 +1,48 @@
-# Modules
+# Features and modules
 
-[简体中文](README.zh-CN.md) · [Manual](../README.md) · [Configuration](../configuration/README.md) · [CLI and IPC](../integration/cli.md)
+[简体中文](README.zh-CN.md) · [Manual](../README.md) · [Bar layout](bar.md) · [Panel controls](panels.md) · [Shortcuts](../integration/compositors.md)
 
-Start with the [clock and calendar](../../examples/configs/clock.toml) for a small bar, [standalone panels](../../examples/standalone.toml) to keep your current bar, or the [daily desktop](../../examples/daily.toml) to try the full shell. The last example enables clipboard history, notifications, the tray and wallpaper. Check who already provides those roles before starting it.
+Start with the [default bar](../gallery.md), a [clock and calendar](../../examples/configs/clock.toml) or [panels alongside another bar](../../examples/standalone.toml).
 
-## Find a module
+Use the **module ID** under `[modules]` in [config.toml](../configuration/README.md). For example, `audio = false` turns off playback controls everywhere. To keep the panel on a shortcut, leave audio enabled and remove it from `bar.right`.
 
-Use the ID in `[modules]`. **Default** describes the configuration before checking the backend, devices and permissions. **Panel** gives the argument to `ses open` or `ses toggle`. **Topic** gives the argument to `ses get` or `ses subscribe`. A dash means that interface is absent.
+The **panel** column gives the names for `ses open` and `ses toggle`. **Topic** lists the names you can use with `ses get` and `ses subscribe`. A dash means there's no separate command of that kind.
 
-| Guide and ID | Default | Entry point | Panel | Topic |
-|---|---|---|---|---|
-| [Launcher](launcher.md) and [desktop actions](launcher.md#desktop-actions) · `launcher` | On | Left | `launcher` | — |
-| [Workspaces](bar.md#workspaces) · `workspaces` | On | Left | — | — |
-| [Window title](bar.md#window-title) · `window-title` | On | Left | — | — |
-| [Clock](bar.md#clock) and [hub](panels.md#hub) · `clock` | On | Center | `clock` or `hub` | — |
-| [Calendar](panels.md#calendar) · `calendar` | On | Hub | `calendar` | — |
-| [Media and MPRIS](media.md) · `media` | On | Hub | `media` | `media` |
-| [Notifications](notifications.md), [history](notifications.md#notification-history) and [do not disturb](notifications.md#do-not-disturb-and-popup-timing) · `notifications` | Off | Hub and popups | `notifications` | `notifications` |
-| [Bluetooth](radios.md#bluetooth) · `bluetooth` | On | Right | `bluetooth` | `bluetooth` |
-| [Network](radios.md#network) · `network` | On | Right | `network` | `network` |
-| [Audio](audio.md) and [per-app volume](audio.md#per-application-volume) · `audio` | On | Right | `audio` | `audio` |
-| [Microphone](audio.md#microphone) · `microphone` | On | Control center | `microphone` | `microphone` |
-| [Brightness](power.md#brightness) · `brightness` | On | Right | `brightness` | `brightness` |
-| [Battery](power.md#battery) · `battery` | On | Right | `battery` | `battery` |
-| [Power profiles](power.md#power-profiles) · `power-profiles` | Off | Battery panel | `power-profiles` | `power-profiles` |
-| [Control center](panels.md#control-center) · `control-center` | On | Right | `control-center` | — |
-| [Session menu](session.md#session-menu) · `power` | On | Right | `power` or `session` | `session` |
-| [Lock request](session.md#lock-requests) · `lock` | On | Control center and session menu | `lock` | — |
-| [Display hint](panels.md#display-and-keyboard-hints) · `display` | On | Control center | — | — |
-| [Keyboard hint](panels.md#display-and-keyboard-hints) · `keyboard` | On | Control center | — | — |
-| [Night light simulation](panels.md#night-light-simulation) · `night-light` | On, mock only | Control center and brightness panel | — | — |
-| [Nearby demo](panels.md#nearby-demo) · `nearby` | Extension off | Control center if enabled | `nearby` | — |
-| [System tray](tray.md) · `tray` | Off | Right or control center | `tray` | `tray` |
-| [Clipboard history](clipboard.md) and [privacy](clipboard.md#clipboard-privacy) · `clipboard` | Off | Right or control center | `clipboard` | — |
-| [On-screen display](display.md#on-screen-display) · `osd` | Off | Level changes | — | — |
-| [Wallpaper](display.md#wallpaper) · `wallpaper` | Off | Background layer | — | — |
+## Enabled by default
 
-The [bar](bar.md#arrange-the-bar) has its own `[bar]` table. [Multiple outputs](display.md) use named `[outputs]` entries. The [hub and control center](panels.md) serve different purposes. Click the time for your calendar, player and notifications. Use the control center for device controls and shortcuts.
+What you see depends on the compositor, available devices and the space on each display. Click the time to open the hub. The control center gathers shortcuts that don't fit on the bar.
 
-## Show, hide or disable
+| Feature | Module ID | Where to find it | Panel | Topic |
+| --- | --- | --- | --- | --- |
+| [Application launcher](launcher.md) | `launcher` | Left | `launcher` | — |
+| [Workspaces](bar.md) | `workspaces` | Left | — | — |
+| [Window title](bar.md) | `window-title` | Left | — | — |
+| [Clock and hub](panels.md) | `clock` | Center | `clock` or `hub` | — |
+| [Calendar](panels.md) | `calendar` | Hub | `calendar` | — |
+| [Media player](media.md) | `media` | Hub | `media` | `media` |
+| [Bluetooth](radios.md) | `bluetooth` | Right | `bluetooth` | `bluetooth` |
+| [Network](radios.md) | `network` | Right | `network` | `network` |
+| [Volume and playback streams](audio.md) | `audio` | Right | `audio` | `audio` |
+| [Microphone](audio.md) | `microphone` | Control center | `microphone` | `microphone` |
+| [Backlight](power.md) | `brightness` | Right | `brightness` | `brightness` |
+| [Battery](power.md) | `battery` | Right | `battery` | `battery` |
+| [Control center](panels.md) | `control-center` | Right | `control-center` | — |
+| [Session menu](session.md) | `power` | Right | `power` or `session` | `session` |
+| [Lock screen](session.md) | `lock` | Session menu and control center | `lock` | — |
+| [Display settings hint](panels.md) | `display` | Control center | — | — |
+| [Keyboard settings hint](panels.md) | `keyboard` | Control center | — | — |
 
-- Removing `audio` from `bar.right` leaves its panel available. Automatic collection can put it in the control center. Excluding it there still permits `ses open audio`.
-- Setting `modules.audio = false` disables that module everywhere. `microphone` has its own switch, even though the two share a sound server.
-- Setting `bar.enable = false` keeps independent panels and enabled background roles. A hidden icon does not stop clipboard collection or release a notification service name.
-- A module can be idle until an output, panel, OSD or IPC client needs it. Check `ses stats` for the running instance and see the [configuration guide](../configuration/README.md) for file selection and reload rules.
+## Optional features
 
-Each TOML block is valid as a separate file. When combining examples, merge keys into existing tables and keep any required asset settings. When trying an unfamiliar setup, use a spare Wayland session. `--mock` simulates devices but still creates real Wayland surfaces. `--read-only` limits native actions but can still display private titles, wallpaper and level changes.
+The [daily desktop example](../../examples/daily.toml) brings several of these together. If another program already handles notifications, the clipboard or the desktop background, pick the parts you want from the individual guides. Turning off the bar leaves enabled services running.
+
+| Feature | Module ID | Where to find it | Panel | Topic |
+| --- | --- | --- | --- | --- |
+| [Notifications and history](notifications.md) | `notifications` | Hub and popups | `notifications` | `notifications` |
+| [System tray](tray.md) | `tray` | Right or control center | `tray` | `tray` |
+| [Clipboard history](clipboard.md) | `clipboard` | Right or control center | `clipboard` | — |
+| [Power profiles](power.md) | `power-profiles` | Battery panel | `power-profiles` | `power-profiles` |
+| [Wallpaper](display.md) | `wallpaper` | Desktop background | — | — |
+| [On-screen display](display.md) | `osd` | Volume or brightness change | — | — |
+
+[Choosing what runs in the background](../configuration/cookbook.md) · [All configuration fields](../configuration/fields.md) · [Command line](../integration/cli.md)

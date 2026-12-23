@@ -1,10 +1,15 @@
 # Battery, power profiles and brightness
 
-[简体中文](./power.zh-CN.md) · [Modules](./README.md) · [Configuration](../configuration/README.md) · [CLI and IPC](../integration/cli.md)
+[简体中文](power.zh-CN.md) · [Manual](../README.md) · [Modules](README.md) · [Session menu](session.md) · [On-screen display](display.md)
 
-Battery and brightness are enabled on the right by default. Power profiles are off by default. The separate `power` panel handles session actions.
+The bar includes battery and backlight controls by default. A desktop with no system battery won't show a battery button. Without a usable backlight the sun icon is dim and has no percentage. To remove that button too, merge this into your configuration.
 
-For a laptop, keep the two readings and add profile selection. This replaces the right side of the bar.
+```toml
+[modules]
+brightness = false
+```
+
+On a laptop, you can give the right side of the bar to these two readings and add a choice of power profile.
 
 ```toml
 [bar]
@@ -14,7 +19,37 @@ right = ["brightness", "battery"]
 power-profiles = true
 ```
 
-For a compact bar, hide the backlight percentage and show brightness changes on the OSD. This example moves both entries into the control center on one output. Replace `HDMI-A-1` with a name from `ses stats`. Output rules change placement only. The controls still address the same hardware.
+![Battery details with the balanced power profile selected](../../assets/screenshots/battery.png)
+
+## Battery
+
+Click the battery, then select the charge row for details. `ses open battery` opens the same panel. Depending on the hardware, you'll see external power, estimated time to full or empty, battery health and the number of system batteries.
+
+The bolt means external power is connected, even when charging has stopped. On battery, UPower's low, critical and action warnings use the danger color. Without a usable warning level, SES uses a threshold of 20% or less.
+
+SES reads combined charge from UPower's `DisplayDevice` over the system bus. For one battery, health can come from a valid, nonzero `Capacity`. When all batteries report both full and design energy, SES can divide total full energy by total design energy. Missing estimates stay blank. Battery readings are read-only. Related changes arriving within 60 ms are grouped together.
+
+`ses get battery --json` returns `unsupported` if UPower finds no present system battery. For `unavailable`, check access to `org.freedesktop.UPower` on the system bus. Setting `modules.battery = false` stops battery requests.
+
+## Power profiles
+
+Enable `modules.power-profiles` to see the available profiles below the battery information. Use `ses open power-profiles` even on a computer without a battery. Profiles have no separate bar button. The `power` button opens the [session menu](session.md).
+
+Click a mode or select it and press Enter to switch immediately. SES requests the change once, reads back the active profile and follows subsequent changes. It doesn't hold the profile or offer a key command to set one. Read-only mode and system policy can prevent changes.
+
+The provider must publish `org.freedesktop.UPower.PowerProfiles` or the older `net.hadess.PowerProfiles` on the system bus. Only advertised modes among `power-saver`, `balanced` and `performance` appear. `ses get power-profiles --json` reports `active`, `count` and `degraded`. If performance is limited, check the provider's restrictions. A missing provider gives `unavailable`, and a list with no recognized modes gives `unsupported`.
+
+## Brightness
+
+Click the sun or use `ses open brightness`. Click or drag the slider. Scrolling over the bar icon or slider changes brightness by two percentage points, as do Left and Right on the focused slider. For [keyboard shortcuts](../integration/compositors.md), `ses key brightness-up` and `ses key brightness-down` use five-point steps. Requests are limited to 5–100% and rounded to the nearest hardware unit.
+
+SES selects one valid device from `/sys/class/backlight`, preferring `raw`, then `platform`, then `firmware`. It reads `actual_brightness` when valid and otherwise uses `brightness`. Kernel events and file changes update the reading. A separate monitor connected by DDC/CI needs its own tool. Use the compositor or a color temperature utility for night light.
+
+Adjustments go through logind's `org.freedesktop.login1.Session.SetBrightness`. Rapid slider movements can be combined. If you can see the value but can't change it, look at `writable` in `ses get brightness --json` and check session authorization. Even with a write path available, logind can refuse a request. You don't need to change sysfs permissions.
+
+## A compact bar on the second monitor
+
+This hides the percentage, enables the on-screen indicator and moves both controls into the control center on the second monitor. Replace `HDMI-A-1` with a name from `ses stats`. Both screens still control the same backlight.
 
 ```toml
 [bar]
@@ -22,8 +57,6 @@ right = ["brightness", "battery", "control-center"]
 iconOnly = ["brightness"]
 
 [modules]
-battery = true
-brightness = true
 power-profiles = true
 osd = true
 
@@ -31,34 +64,4 @@ osd = true
 right = ["control-center"]
 ```
 
-With the daemon running, inspect each service independently. Use `ses subscribe battery --json` to follow changes. Each topic also accepts `subscribe`. In panels use Tab or Up/Down to focus a row, Enter to activate and Esc to go back or close. Bind panel and key commands in the compositor. `--read-only` on the daemon blocks changes.
-
-```sh
-ses get battery --json
-ses get power-profiles --json
-ses get brightness --json
-```
-
-## Battery
-
-Click the battery or run `ses open battery`, then select the charge row. The details can include external power, time to full or empty, health and the number of system batteries. A bolt indicates external power even when charging has stopped. On battery, UPower's low, critical and action levels trigger the `danger` color. With no usable warning level, the threshold is 20% or less.
-
-- SES needs read access to `org.freedesktop.UPower` on the system bus. It reads composite charge from `DisplayDevice`. Health uses a single battery's valid nonzero `Capacity` or the ratio of total full to design energy when all batteries report both. Missing estimates are omitted.
-- SES combines bursts of device and property signals over 60 ms. It has no battery write command. IPC reports readings without device identifiers.
-- If `get` returns `unsupported`, UPower found no present system battery. SES hides the bar entry. For `unavailable`, check the system bus and UPower, then repeat the query. Set `modules.battery = false` to stop requesting battery data.
-
-## Power profiles
-
-With `modules.power-profiles = true`, use `ses open power-profiles` even on a machine without a battery. When the service is ready, the same choices appear in the battery panel. There is no separate bar entry. Click a mode or select it with Enter to request it immediately. Check the marked row or the `active` field in the query result.
-
-- The system bus service `org.freedesktop.UPower.PowerProfiles` or its legacy name `net.hadess.PowerProfiles` must advertise at least one of `power-saver`, `balanced` and `performance`. Only advertised modes appear. SES reports `unsupported` for an empty list of recognized modes and `unavailable` for a missing service.
-- System policy must allow setting `ActiveProfile`. SES writes once, reads back the result and follows property changes. It never holds a profile. IPC exposes `active`, `count` and `degraded`, omitting applications and hold reasons. There is no key command to set a mode.
-- If performance is limited, check `degraded` and the provider's restrictions. If selection fails, check read-only mode and authorization, then reopen the panel to see current choices.
-
-## Brightness
-
-Click the sun or run `ses open brightness`. Click or drag the slider. Scroll over the bar icon or slider, or press Left/Right on the focused slider, for two percentage points per step. Bind `ses key brightness-up` and `ses key brightness-down` for five-point steps. Native requests are limited to 5–100% and rounded to hardware units.
-
-- Reads need access to `/sys/class/backlight`. SES picks one valid device, preferring `raw`, then `platform`, then `firmware`. The displayed percentage uses `actual_brightness` when valid, otherwise `brightness`. Kernel events and file watches trigger updates. SES combines queued slider changes.
-- Writes go through logind's `org.freedesktop.login1.Session.SetBrightness` on the system bus. If the reading works but adjustment fails, check `writable`, read-only mode and session authorization. A detected logind service can still refuse the request. Leave sysfs permissions intact. IPC omits the device path.
-- Without a backlight, SES reports `unsupported` and shows a dim icon without a percentage. External monitor DDC/CI control is unavailable. Use `modules.brightness = false` to hide this control. Night light is a mock feature.
+All commands here work in sh, Bash, zsh and fish. For updates, replace `get` with `subscribe`, for example `ses subscribe battery --json`. The [topics](../integration/ipc.md) omit battery identifiers, backlight paths and the applications holding power profiles.

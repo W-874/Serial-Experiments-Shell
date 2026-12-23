@@ -1,4 +1,4 @@
-# Standalone session. Enables background roles including clipboard history.
+# Daily desktop with clipboard history, notifications, tray and wallpaper.
 # For coexistence with an existing desktop see read-only.toml / standalone.toml.
 [theme]
 font = "JetBrains Mono"
@@ -31,8 +31,6 @@ media = true
 power = true
 lock = true
 power-profiles = true
-night-light = false
-nearby = false
 
 [wallpaper]
 mode = "solid"
@@ -72,7 +70,7 @@ bluetoothAgent = true
 [outputs.eDP-1.osd]
 position = "bottom"
 
-# A disabled Bar leaves the other per-output roles and CLI panels available.
+# Hide only the bar on an external monitor and give it a picture.
 # [outputs.HDMI-A-1]
 # enable = false
 # [outputs.HDMI-A-1.wallpaper]

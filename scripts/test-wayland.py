@@ -295,6 +295,44 @@ def late_keymap(s):
     print("Focus, late keymap and Escape across a same-seat daemon restart OK")
 
 
+def default_session(s):
+    # Start exactly as in the quick start, with no config or developer flags.
+    # The private buses and audio socket deliberately have no listeners.
+    s.env["XDG_CONFIG_DIRS"] = str(s.root / "etc")
+    s.seat()
+    s.daemon = s.spawn(s.binary, "daemon")
+    s.socket("ses-*/v1.sock", s.daemon)
+    absent = ("audio", "battery", "network", "bluetooth")
+    state = s.wait(lambda st: st["firstFrameUs"] and st["outputs"][0]["activeWorkspace"]
+                   and all(st["services"][m]["status"] not in ("loading", "disabled") for m in absent),
+                   "default bar with no desktop services")
+    output = state["outputs"][0]
+    assert output["bar"]["height"] == 26 and state["timers"]["minute"]
+    assert state["compositor"]["adapter"] == "wayland"
+    assert not output["hasTitle"] and output["workspaces"] == len(s.query("get_workspaces"))
+    assert output["popup"] is None and output["osd"] is None
+    data = state["services"]
+    assert data["mode"] == "native"
+    assert data["audio"]["volume"] is None and data["audio"]["micVolume"] is None
+    assert data["battery"]["percent"] is None and data["battery"]["count"] == 0
+    assert not data["network"]["connected"] and data["network"]["count"] == 0
+    assert not data["bluetooth"]["connected"] and data["bluetooth"]["count"] == 0
+    assert data["notifications"]["count"] == 0 and data["tray"]["count"] == 0
+    for name in ("nearby", "notifications", "tray", "clipboard"):
+        assert "disabled" in s.run(s.binary, "open", name, success=False)
+    s.ses("open", "hub")
+    state = panel(s, "clock", 300)
+    assert state["outputs"][0]["panel"]["width"] == 360
+    assert not state["playing"] and not state["services"]["media"]["hasTrack"]
+    s.ses("close")
+    s.config = Path(s.env["XDG_CONFIG_HOME"]) / "ses/config.toml"
+    s.config.parent.mkdir(parents=True)
+    s.config.write_text("[bar]\nheight = 32\n")
+    updated = s.wait(lambda st: st["outputs"][0]["bar"]["height"] == 32, "first user config")
+    assert updated["services"]["mode"] == "native"
+    s.stop()
+
+
 def no_compositor_feed(s):
     s.seat()
     state = s.start("--fixed-time", "--read-only", config="[bar]\nleft=['launcher']")
@@ -766,6 +804,8 @@ if __name__ == "__main__":
             focus(s)
         with Session(args.binary) as s:
             late_keymap(s)
+        with Session(args.binary) as s:
+            default_session(s)
         with Session(args.binary) as s:
             no_compositor_feed(s)
         with Session(args.binary) as s:

@@ -177,7 +177,7 @@ impl Theme {
 
     fn validate(&self) -> Result<(), String> {
         if self.radius != 0 {
-            return Err("theme.radius must be 0 in SES-04".into());
+            return Err("theme.radius must be 0".into());
         }
         for (key, value) in [
             ("font", &self.font),

@@ -12,4 +12,3 @@ right = ["bluetooth", "network", "audio", "brightness", "battery", "control-cent
 notifications = false
 power = false
 lock = false
-night-light = false

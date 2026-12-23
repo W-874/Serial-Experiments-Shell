@@ -509,6 +509,13 @@ impl State {
     pub fn is_mock(&self) -> bool {
         self.source == Source::Mock
     }
+    pub(super) fn mode(&self) -> &'static str {
+        match self.source {
+            Source::Mock => "mock",
+            Source::Native if self.read_only => "readOnly",
+            Source::Native => "native",
+        }
+    }
     pub fn health(&self, provider: Provider) -> Health {
         self.health[provider as usize]
     }
