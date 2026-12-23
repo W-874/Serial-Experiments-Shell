@@ -1,57 +1,121 @@
-# How SES processes a desktop event
+# Architecture and event flow
 
-The workspace has two packages. The root builds the `ses` binary and the library it exercises in integration tests. [ses-components](../../crates/components/src/lib.rs) owns the transport-independent list, session and revision contracts used by the nearby fixture. It has no dependency on the window system, renderer or native service clients.
+[简体中文](architecture.zh-CN.md) · [Development guide](README.md) · [CLI and IPC](../integration/cli.md) · [Measurements](../performance/README.md)
+
+The `ses` daemon is a Wayland client. The compositor places windows, manages workspaces and binds global shortcuts. SES creates layer surfaces, displays state and forwards explicit actions. A clock-only bar and a desktop with several background roles use the same process and event loop. The configuration and current consumers determine which services run.
 
 ```mermaid
-flowchart LR
-  CLI[ses CLI] --> IPC[Local socket]
-  IPC --> Loop[calloop / Wayland]
-  Wayland[Seat and output events] --> Loop
-  Feed[niri or Wayland protocols] --> Desktop
-  Desktop --> UI[Shell and Layout]
-  Loop --> UI
-  UI -->|Demand and commands| Backend
-  Backend --> Native
-  Backend --> Mock
-  Native --> State
-  Mock --> State
-  State --> UI
-  UI --> Frame[Scene and targets]
-  Frame --> Renderer[CPU renderer]
-  Renderer --> SHM[Wayland SHM slots]
-  Renderer --> PNG[Offline preview]
+flowchart TD
+    CLI["ses CLI"] --> Local["v1.sock / v1.events"]
+    Local --> App["App / calloop"]
+    Input["Wayland seat and outputs"] --> App
+    Feed["Feed / compositor state"] --> App
+    Config["Config / reload worker"] --> App
+    App --> UI["Shell / Layout"]
+    UI -->|Demand and Command| Backend["Backend"]
+    Backend --> Native["Native / supervisor"]
+    Backend --> Mock["Mock"]
+    Native -->|Snapshot and feedback| App
+    Mock -->|State| UI
+    UI --> Frame["Frame = Scene + targets"]
+    Frame -->|Targets| InputMap["Hit testing"]
+    InputMap --> App
+    Frame -->|Scene| Render["Renderer"]
+    Render --> SHM["Wayland SHM"]
+    Preview["Offline preview / Mock"] --> UI
+    Render --> PNG["PNG preview"]
 ```
 
-## Process and ownership
+## Startup and shutdown
 
-[main.rs](../../src/main.rs) separates offline commands from daemon and client work. A daemon runs one [calloop event loop](../../src/wayland/mod.rs). Wayland dispatch, IPC, file changes, timeouts and worker pings reach the same thread. The loop checks compositor subscriptions, merges device demand, expires deadlines, publishes observations and paints dirty surfaces. Input, focus, clipboard and IME state remain on this side of the thread boundary. A frame callback releases queued work. The clock, media progress and tooltip delays have separate deadlines.
+1. [main.rs](../../src/main.rs) routes offline commands, IPC clients and the daemon. `ses render` builds a preview using simulated data. It shares the UI and CPU renderer with the daemon and writes a PNG without connecting to a compositor.
+2. [wayland::run](../../src/wayland/mod.rs) selects a configuration path, installs a file watch if possible and loads the configuration. It connects to Wayland and binds the compositor, `zwlr_layer_shell_v1` and `wl_shm`. Fractional scale, viewporter and text input are optional. The daemon binds its IPC endpoints, creates a `Shell` with either `Native` or `Mock`, and prepares the renderer.
+3. [Output handlers](../../src/wayland/handlers.rs) populate a `Screen` per output. Layer surfaces are created as needed. The bar reserves its height. A panel normally takes keyboard focus. A separate transparent input surface handles clicks outside it. Notifications, wallpaper, tooltips and the on-screen display (OSD) have independent lifetimes.
+4. Removing an output drops its surfaces and cancels interactions tied to it. After `ses quit` the loop closes stream clients, drops input method state, attempts a final Wayland flush and returns. Dropping the IPC server removes its sockets and releases the per-display lock.
 
-Each output has a screen and a set of optional layer surfaces. The bar reserves space. A panel takes keyboard focus while an outside input surface receives dismissals on uncovered areas. Its transparent buffer is 1×1 with viewporter. Without viewporter the fallback needs a logical-screen-sized transparent buffer. Notifications, wallpaper, tooltip and OSD have separate lifetimes. An external authentication prompt releases keyboard capture. Removing a screen drops its surfaces and cancels interaction tied to them.
+## The event loop
 
-The [desktop feed](../../src/wayland/desktop.rs) projects output-local workspaces and titles. Auto mode can fall back from an unconfirmed niri connection. Generic workspace snapshots commit at manager Done, toplevel snapshots at per-window Done. They refer to Wayland output objects. Resolving names at read time handles late names and renames without exposing half a transaction. Removal prunes old identities. When focus is ambiguous the adapter avoids guessing. Only the compositor places windows and binds global shortcuts.
+The `App` on the main thread owns Wayland objects, input focus, UI state and rendering. `calloop` dispatches Wayland events, local sockets, the configuration watch and wakeups from workers. After a dispatch, the loop reconciles desktop subscriptions, updates device demand when dirty, processes deadlines, publishes observations and paints if needed. It then synchronizes the input method and waits for the earliest deadline or the next event.
 
-## From a click to a device
+The clock schedules the next minute boundary when visible. Playing media can request second ticks. Tooltip delays, OSD expiry, service deadlines and reconnects contribute their own deadlines. A Wayland frame callback permits a queued update to proceed. The callback does not imply that the previous shared buffer is free for reuse.
 
-[Shell](../../src/ui/interaction.rs) combines the active page, history, selection, focus, scroll and backend state. [Layout](../../src/layout.rs) decides which modules fit and which go to the control center. Views emit logical primitives and targets together. Clicks and keys translate to an action. Recheck the revision and current object identity before writing. Never replay a stale action against an item that happens to occupy the old row.
+[Feed](../../src/wayland/desktop.rs) implements [Compositor](../../src/backend/compositor.rs) for the selected source. Auto mode can fall back from an unconfirmed niri socket to [Wayland protocols](../../src/wayland/desktop/protocols.rs). Workspace state commits at the manager’s `Done` event and toplevel state at each window’s `Done` event. The adapter retains output objects and resolves names when reading a committed snapshot. This handles late names and renames while keeping in-progress transactions out of the UI. Ambiguous focus can yield no focused output.
 
-[Backend](../../src/backend/mod.rs) exposes the same observations, availability, commands and feedback to both modes. Mock supplies deterministic data and simulates actions. It cannot establish real clipboard, tray or activation interoperability. Native receives the union of demands from bars, panels, observers, shortcuts, OSD and explicitly enabled background roles. A clock-only bar needs no device worker.
+## Configuration, themes and reloads
 
-The [supervisor](../../src/backend/native/supervisor.rs) runs adapters on a shared current-thread Tokio runtime. Watch channels carry the latest plan, bounded queues carry commands and snapshots wake the main loop. A provider sees only its relevant settings. The [bus pool](../../src/backend/native/bus.rs) shares connections, checks unique senders and releases connections after the last consumer. A lost service owner invalidates old operations. logind resume signals or a cancel-on-clock-change timerfd trigger revalidation. The fallback compares boot and monotonic time and re-registers after cancellation. Permanent timerfd restrictions without logind prevent reliable resume detection.
+[Config::parse](../../src/config.rs) deserializes TOML with defaults and unknown-field checks, then validates cross-field constraints. `Config::load` limits reads to regular files up to 1 MiB and resolves local assets relative to the file. SES selects a single XDG file. An invalid user file stops startup even when a system file exists. `bar_for` overlays the specified output fields on the global bar. [Display settings](../../src/config/display.rs) resolve OSD and wallpaper overrides separately.
 
-## Configuration, display lists and assets
+The [theme parser](../../src/config/theme.rs) resolves a preset, applies `theme.palette` values and gives legacy flat `theme` keys final precedence. The `ses` preset derives missing surface, border, success and warning colors for compatibility. Contrast checks run before the UI receives a resolved `Theme`. [Static exports](../../src/theme.rs) use the same color roles. Template substitution does not execute commands.
 
-The [parser](../../src/config.rs) rejects unknown settings and resolves output overrides and colors. Nix modules serialize the same TOML and run the native checker where executable. The [reload worker](../../src/wayland/reload.rs) coalesces changes, prepares fonts and cover data off-thread, then publishes a valid candidate. Errors retain the last working state. A palette change preserves the open panel. Explicit reload also refreshes overwritten wallpaper images. Wallpaper decoding has a separate bounded worker so previous pixels can stay visible during replacement.
+[The inotify watcher](../../src/wayland/watch.rs) follows directory changes, editor renames and configuration symlinks. An explicit `ses reload` also works without the watcher. The [reload worker](../../src/wayland/reload.rs) prepares a candidate and changed font or cover data off the event thread. Changes during a read trigger one trailing read before publication. The daemon acknowledges explicit requests after publication or reports failure while retaining the previous configuration. A palette-only update preserves the open panel. An explicit reload also invalidates same-path wallpapers. [Wallpaper decoding](../../src/wayland/wallpaper.rs) runs separately and can keep the previous picture until replacement succeeds.
 
-[Scene](../../src/render/mod.rs) stores ordered primitives. Input and IME measurements share the font database used for rendering. Text shaping and glyph masks are distinct from color choices. Font changes replace the shaper. Private search text bypasses the label cache. A layer tracks its last submission separately from each free buffer's age. Compute compositor damage relative to the former and redraw relative to the latter. Replaying the ordered intersecting primitives preserves overlaps and erases old ink. Fractional scaling happens at the buffer boundary. [Pixel tests](../../tests/render.rs) compare the result with complete draws.
+## IPC boundaries
 
-Each interactive surface keeps the targets associated with its accepted layout. Hover tests reuse that list. Clicks validate current state, and queued layouts only replace targets on acceptance. Wallpaper checks the front scene before rebuilding it. A single bounding rectangle keeps damage accounting simple but may repaint gaps between changes.
+[Server::bind](../../src/ipc.rs) locks a private directory under `XDG_RUNTIME_DIR` scoped to the display. Both protocols use version 1 JSON with a request ID. The CLI checks both on the response.
 
-[Payload caches](../../src/cache.rs) evict the coldest quarter in batches to amortize selection. Shaped lines are limited to 512 entries and 1 MiB, masks to 2,048 and 4 MiB, and per-launcher icons to 48 and 512 KiB. Font mappings, hash tables and referenced images cost extra. Wallpaper decoding has a separate 64-million-pixel budget per generation and retains the last usable picture during replacement.
+| Endpoint | Request path | Lifetime |
+| --- | --- | --- |
+| `v1.sock` | Unix datagrams for `open`, `toggle`, `close`, `reload`, `stats` and `quit`. Requests are capped at 2,048 bytes. | `App::control` handles ordinary commands. Reload replies wait for the worker. The client read timeout is 2 seconds, or 10 for reload. |
+| `v1.events` | Unix streams for `get`, `subscribe` and `key`. Each client sends one newline-delimited request of at most 1,024 bytes. | [Readers](../../src/wayland/observe.rs) checks the peer UID, limits concurrent clients to 32, and drops slow readers. Replies are capped at 4,096 bytes per line. A disconnect releases the reader’s demand. |
 
-## Boundaries worth preserving
+A subscription publishes the initial snapshot and then changes. The [client](../../src/ipc/observe.rs) can retry an established subscription after an I/O failure with bounded backoff. It never automatically replays a hardware key. Keep observations limited to redacted fields. Avoid exposing queries, credentials, clipboard contents or unfiltered service errors through diagnostics.
 
-- [IPC v1](../integration/cli.md) is local to the user and display. Its diagnostics omit queries, credentials and clipboard content. Keep script contracts separate from internal counters.
-- Keep approval prompts tied to one live operation. Never auto-approve a radio operation, trust a device as a side effect of pairing, or treat an established link as proof of application readiness.
-- Minimize sensitive copies. Wipe private data on release where owned. Never overwrite a buffer still held by the compositor. Retiring a private panel detaches its old buffer pool. This cannot erase copies held by another client.
-- [Launcher execution](../../src/launcher/exec.rs) parses desktop entries into arguments. D-Bus activation remains with the application service. Under a user service, direct, terminal and action launches use separate transient app units. A manager error must not cause a second local launch. Outside service management SES reaps direct children in independent process groups. Helpers owned by SES stay subject to service cleanup.
-- [Theme export](../integration/themes.md) reads color values into static templates. It never executes a template or accesses a user's desktop to apply it.
+## Service backends and resource ownership
+
+[Shell](../../src/ui/interaction.rs) owns a [Backend](../../src/backend/mod.rs). Both implementations expose [State, Health and Feedback](../../src/backend/model.rs). A provider may serve several modules. For example, the audio provider serves both `audio` and `microphone`. A missing provider, an unsupported action and a pending command need distinct UI states.
+
+- [Mock](../../src/backend/mock.rs) supplies deterministic state and simulates commands. It exercises layout, navigation and feedback without device writes. A Mock daemon still needs Wayland. Use private native tests to verify service ownership, clipboard transfers and application activation.
+- [Native](../../src/backend/native/mod.rs) folds demand from configured bar items, open panels, IPC readers, hardware keys, OSD and enabled background roles into per-provider plans. `None` detaches a provider. `Some(false)` requests summary data and `Some(true)` requests detail. The last consumer releases its subscription. Without any provider demand the shared service worker is unnecessary.
+- The [supervisor](../../src/backend/native/supervisor.rs) runs adapters on a shared current-thread Tokio runtime. A watch channel holds the latest plan. Each provider’s command queue holds eight requests. Published snapshots wake the event loop. A plan epoch separates successive subscriptions, while a revision identifies the observed state used for a command. The [bus pool](../../src/backend/native/bus.rs) shares connections and watches service owners. Cancelling an adapter discards its pending commands.
+- After resume, [logind or a timerfd fallback](../../src/backend/native/resume.rs) triggers revalidation. The fallback compares boot and monotonic time after a clock discontinuity and re-arms the descriptor. If neither mechanism is available, resume detection is unreliable.
+
+### Trace one power-profile change
+
+The [battery panel](../../src/ui/services.rs) requests profiles only when `modules.power-profiles` is enabled. A standalone profiles panel can also request this provider without a battery. The [adapter](../../src/backend/native/profiles.rs) subscribes before taking the initial snapshot. It checks the revision, current owner, advertised choices and active profile before writing. A successful D-Bus method reply alone cannot confirm the new mode.
+
+```mermaid
+sequenceDiagram
+    participant UI as Shell
+    participant N as Native
+    participant P as Profiles adapter
+    participant D as D-Bus owner
+    UI->>N: Demand for PowerProfiles
+    N->>P: Plan with epoch
+    P->>D: Subscribe and read properties
+    D-->>P: Advertised modes and active mode
+    P-->>N: Ready snapshot with revision
+    N-->>UI: Wake loop and apply snapshot
+    UI->>N: Command::Profile
+    N->>P: Request with revision
+    P->>D: Recheck owner and choices
+    alt Selection still valid and different
+        P->>D: Set ActiveProfile
+        P->>D: Read back active profile
+        P-->>N: Fresh state and feedback
+    else Selection invalidated
+        P-->>N: Invalidate selection without writing
+    end
+    N-->>UI: Refresh visible rows
+```
+
+If a row disappears, its former index cannot identify another valid target. Invalidate the old focus or gesture, refresh the snapshot and let the user choose again. See [the private-bus tests](../../scripts/devices/test_profiles.py) for a withdrawn choice, a denied write and a service that acknowledges a change without applying it.
+
+## Layout, input and rendering
+
+1. [Layout::measure](../../src/layout.rs) works in logical pixels per output. It reserves the center clock, places launcher, workspace and title slots and fits the right side. When space runs out it reduces tray cells, hides percentage values, then removes lower-priority entries. Eligible hidden actions can enter the control center. The layout recalculates when the control-center button itself needs space.
+2. A [Frame](../../src/ui/mod.rs) couples an ordered `Scene` with hit targets and scroll bounds. Scrolling translates graphics, target rectangles and slider tracks together. [Input handling](../../src/wayland/input.rs) reuses accepted targets for hover. Dragging keeps the captured target. Clicks and scrolling recheck current state. A queued surface keeps its old targets until it accepts a new frame, even if the replacement pixels will be identical.
+3. [Text rendering](../../src/render/text.rs) resolves a small set of faces via explicit paths or Fontconfig. `cosmic-text` shapes a line with fallback. Ellipsis fitting respects grapheme boundaries. Swash supplies glyph masks. The renderer and [input method](../../src/wayland/ime.rs) share text metrics. Private labels bypass the shaped-line cache to keep queries and clipboard previews out of string keys.
+4. [Scene::damage](../../src/render/mod.rs) computes a bounding rectangle that can include unchanged pixels. The CPU renderer replays intersecting primitives in order with `tiny-skia`. [Surface buffers](../../src/wayland/surface.rs) scale logical coordinates at the buffer boundary. Report compositor damage relative to the last submission, but repaint a free slot relative to its own, possibly older, contents. [Rendering tests](../../tests/render.rs) compare incremental output to full draws.
+
+## Memory and process boundaries
+
+| Resource | Lifetime or limit |
+| --- | --- |
+| [Text and mask caches](../../src/cache.rs) | Up to 512 shaped lines / 1 MiB and 2,048 masks / 4 MiB. Eviction removes roughly the least recently used quarter under pressure. Oversized values can be drawn without retaining them. |
+| [Launcher icons](../../src/ui/search.rs) | Up to 48 entries / 512 KiB per launcher cache. Payload budgets exclude hash tables, font mappings, shaping internals and images still referenced elsewhere. |
+| Wallpaper and dismissal | A generation has a decoded image budget of 64 × 1,024 × 1,024 pixels. The outside-click buffer is 1 × 1 with viewporter. Without it the buffer covers the logical screen. |
+| Private surfaces | Wipe owned private storage when available. Leaving a private panel detaches its buffer pool. Never modify a buffer that the compositor may still be reading. Other clients may hold separate copies. |
+
+Keep approval prompts tied to a live operation. External authentication releases panel keyboard capture. Pairing must not silently grant trust, and link establishment alone cannot confirm a usable service.
+
+[Launcher execution](../../src/launcher/exec.rs) parses desktop entries into arguments. D-Bus activation stays with the application service. Under a user service, [direct, terminal and action launches](../../src/launcher/service.rs) use separate transient application units. A manager error must not trigger a second local launch. Outside service management SES reaps direct children in independent process groups. Helpers owned by SES remain subject to service cleanup.
