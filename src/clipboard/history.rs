@@ -285,6 +285,15 @@ impl History {
         }
     }
 
+    pub fn configure(&mut self, settings: Settings) {
+        if self.settings.filter_sensitive != settings.filter_sensitive
+            || self.settings.short_number_filter != settings.short_number_filter
+        {
+            self.clear();
+        }
+        self.settings = settings;
+        self.trim();
+    }
     pub fn limit(&self, format: Format) -> usize {
         format.limit(&self.settings)
     }
@@ -348,12 +357,15 @@ impl History {
             bytes: Arc::new(bytes),
             cost,
         });
+        self.trim();
+        true
+    }
+    fn trim(&mut self) {
         while self.entries.len() > self.settings.history_limit
             || self.used > self.settings.max_bytes
         {
             self.used -= self.entries.pop_back().unwrap().cost;
         }
-        true
     }
 
     pub fn remove(&mut self, id: u64) -> bool {

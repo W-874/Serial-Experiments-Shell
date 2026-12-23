@@ -89,20 +89,41 @@ pub(super) struct State {
     control: Option<Control>,
     source: Option<(u64, Source)>,
     history: History,
+    archive: super::Archive,
     changed: bool,
     pub status: Status,
     pub transfers: Transfers,
 }
 
+impl Drop for State {
+    fn drop(&mut self) {
+        *self.archive.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::mem::replace(
+            &mut self.history,
+            History::new(Settings::default()),
+        ));
+    }
+}
 impl State {
-    pub fn new(settings: Settings, conn: &Connection, qh: &QueueHandle<Self>) -> Self {
+    pub fn new(
+        settings: Settings,
+        archive: super::Archive,
+        conn: &Connection,
+        qh: &QueueHandle<Self>,
+    ) -> Self {
+        let mut history = archive
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .unwrap_or_else(|| History::new(settings.clone()));
+        history.configure(settings);
         let registry = conn.display().get_registry(qh, ());
         conn.display().sync(qh, Some(registry));
         Self {
             globals: Globals::default(),
             control: None,
             source: None,
-            history: History::new(settings),
+            history,
+            archive,
             changed: false,
             status: Status::Loading,
             transfers: Transfers::default(),
@@ -136,6 +157,18 @@ impl State {
                 {
                     self.release();
                 }
+            }
+            Command::Configure(settings) => {
+                self.transfers.cancel_read();
+                self.history.configure(settings);
+                if self
+                    .source
+                    .as_ref()
+                    .is_some_and(|(id, _)| self.history.payload(*id).is_none())
+                {
+                    self.release();
+                }
+                self.changed = true;
             }
             Command::Clear => {
                 self.transfers.cancel_read();

@@ -176,7 +176,7 @@ def exercise(s, shots):
     valid = png.read_bytes()
     png.unlink()
     s.ses("reload")
-    check(s, "fill", revised)
+    check(s, "fill", revised,error=True)
 
     # Decode failures after config validation must retain prior pixels.
     def decode_error():
@@ -198,7 +198,7 @@ def exercise(s, shots):
     with png.open("r+b") as stream:
         stream.truncate(32 * 1024**2 + 1)
     s.ses("reload")
-    check(s, "fill", revised)
+    check(s, "fill", revised,error=True)
     png.write_bytes(valid)
     Image.new("RGB", (48, 64), JPEG).save(png.with_name("photo.jpg"), quality=100)
     s.change(scene("fill", "photo.jpg"))

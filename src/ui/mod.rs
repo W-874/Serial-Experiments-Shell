@@ -55,6 +55,8 @@ pub enum Action {
     ClipSelect(u64),
     ClipRemove(u64),
     ClipClear,
+    ClipConfirm,
+    ClipCancel,
     ClipPrivacy,
     Approval(u64, bool),
     Wifi(usize),

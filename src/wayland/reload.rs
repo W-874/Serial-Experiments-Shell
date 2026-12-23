@@ -128,14 +128,22 @@ impl App {
             self.wallpapers.reload();
             self.dirty = true;
         }
-        if self.shell.cfg.theme != cfg.theme {
-            self.shell.cfg.theme = cfg.theme.clone();
-            self.dirty = true;
-        }
         if self.shell.cfg != cfg {
-            self.osd = None;
+            if self.shell.cfg.osd != cfg.osd || !cfg.enabled(Module::Osd) {
+                self.osd = None;
+            }
+            self.next_minute = None;
+            let epoch = self.shell.editor_epoch;
             self.shell.reload(cfg);
-            self.clear_input();
+            if epoch != self.shell.editor_epoch {
+                self.clear_input();
+            } else {
+                self.hover = None;
+                self.drag = None;
+            }
+            for layer in self.screens.iter_mut().flat_map(super::Screen::layers_mut) {
+                layer.stale_targets = true;
+            }
             self.dirty = true;
         }
     }

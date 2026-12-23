@@ -333,6 +333,10 @@ fn mock_and_native_observations_share_pixels_and_actions() {
     cfg.modules.insert(Module::PowerProfiles, true);
     cfg.modules.insert(Module::Notifications, true);
     let mut mock = Mock::default();
+    // Exclude demonstration-only compositor messages on both transports.
+    for m in [Module::Display, Module::Keyboard] {
+        cfg.modules.insert(m, false);
+    }
     // A different transport, with exactly the same observed facts.
     mock.0.media.stepped = false;
     let mut observations = mock.0.clone();

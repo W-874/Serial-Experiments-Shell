@@ -92,11 +92,12 @@ impl Drop for Item {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Command {
     Select(u64),
     Remove(u64),
     Clear,
+    Configure(Settings),
 }
 
 struct Snapshot {
@@ -104,7 +105,11 @@ struct Snapshot {
     items: Vec<Item>,
 }
 
+// Only the current worker owns the buffer contents. Joining it returns
+// history to this slot before another connection may take it.
+type Archive = Arc<std::sync::Mutex<Option<history::History>>>;
 pub struct Client {
+    archive: Archive,
     pub listening: bool,
     pub privacy: bool,
     pub status: Status,
@@ -121,6 +126,7 @@ impl Client {
     pub fn start(settings: &Settings, ping: Ping) -> Result<Self> {
         settings.validate()?;
         let mut client = Self {
+            archive: Arc::default(),
             listening: false,
             privacy: settings.privacy,
             status: Status::Disabled,
@@ -155,7 +161,11 @@ impl Client {
     }
 
     fn listen(&mut self) -> Result<()> {
-        self.worker = Some(Worker::start(self.settings.clone(), self.ping.clone())?);
+        self.worker = Some(Worker::start(
+            self.settings.clone(),
+            self.archive.clone(),
+            self.ping.clone(),
+        )?);
         self.retry_at = None;
         self.status = Status::Loading;
         Ok(())
@@ -223,6 +233,29 @@ impl Client {
         self.send(Command::Clear)
     }
 
+    pub(crate) fn configure(&mut self, settings: &Settings, privacy_changed: bool) {
+        let pause = if privacy_changed {
+            settings.privacy
+        } else {
+            self.privacy
+        };
+        self.settings = settings.clone();
+        if pause != self.privacy && self.toggle_privacy().is_err() {
+            self.stop(Status::Unavailable, Instant::now());
+        }
+        if let Some(worker) = &self.worker {
+            if worker.send(Command::Configure(settings.clone())).is_err() {
+                self.stop(Status::Unavailable, Instant::now());
+            }
+        } else if let Some(h) = self
+            .archive
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_mut()
+        {
+            h.configure(settings.clone());
+        }
+    }
     pub fn toggle_privacy(&mut self) -> Result<()> {
         if self.privacy {
             // An explicit resume must not silently unpause on spawn failure.

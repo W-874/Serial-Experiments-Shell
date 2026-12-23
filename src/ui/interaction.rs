@@ -301,10 +301,33 @@ impl Shell {
     }
 
     pub fn reload(&mut self, cfg: Config) {
-        self.close();
-        if cfg.clipboard != self.cfg.clipboard || !cfg.enabled(Clipboard) {
-            self.reset_clips(cfg.enabled(Clipboard));
+        let permissions = cfg.services.read_only != self.cfg.services.read_only
+            || cfg.services.external_agents != self.cfg.services.external_agents
+            || cfg.services.network_agent != self.cfg.services.network_agent
+            || cfg.services.bluetooth_agent != self.cfg.services.bluetooth_agent;
+        if permissions
+            || self.panel.as_ref().is_some_and(|p| {
+                !cfg.on_output(&p.output, p.root)
+                    || !cfg.on_output(&p.output, p.section())
+                    || (p.root == Launcher
+                        && self.cfg.screen(&p.output).launcher != cfg.screen(&p.output).launcher)
+                    || (p.root == Nearby && self.cfg.extensions != cfg.extensions)
+            })
+        {
+            self.close();
         }
+        if !cfg.enabled(Clipboard) || cfg.services.read_only {
+            self.reset_clips(cfg.enabled(Clipboard));
+        } else if cfg.clipboard != self.cfg.clipboard {
+            self.configure_clips(&cfg.clipboard);
+        }
+        if cfg.theme.font != self.cfg.theme.font
+            || cfg.theme.cjk_font != self.cfg.theme.cjk_font
+            || cfg.theme.icon_font != self.cfg.theme.icon_font
+        {
+            self.metrics.take();
+        }
+
         if cfg.enabled(Nearby) != self.cfg.enabled(Nearby)
             || cfg.extensions.nearby != self.cfg.extensions.nearby
         {
@@ -394,6 +417,7 @@ impl Shell {
         self.reject_approval();
         self.devices.revoke_approval();
         self.programs = None;
+        self.clips.confirm = false;
         self.search = Default::default();
         self.editor_epoch = self.editor_epoch.wrapping_add(1);
         if self.tray_pick.take().is_some() {
@@ -589,6 +613,8 @@ impl Shell {
             Action::ClipSelect(_)
             | Action::ClipRemove(_)
             | Action::ClipClear
+            | Action::ClipConfirm
+            | Action::ClipCancel
             | Action::ClipPrivacy => self.clip_action(action),
             Action::ShowNotice(k) => {
                 if let Some(n) = self

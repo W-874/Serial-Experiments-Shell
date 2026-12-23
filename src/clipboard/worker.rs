@@ -46,7 +46,7 @@ pub(super) struct Worker {
 }
 
 impl Worker {
-    pub fn start(settings: Settings, ping: Ping) -> Result<Self> {
+    pub fn start(settings: Settings, archive: super::Archive, ping: Ping) -> Result<Self> {
         let (wake, reader) = UnixStream::pair().map_err(|_| START_FAILED)?;
         wake.set_nonblocking(true).map_err(|_| START_FAILED)?;
         reader.set_nonblocking(true).map_err(|_| START_FAILED)?;
@@ -62,8 +62,9 @@ impl Worker {
             .spawn(move || {
                 // Discard the entire protocol state on failure. Even an
                 // unwinding worker must invalidate the UI's old previews.
-                let result =
-                    std::panic::catch_unwind(|| serve(settings, reader, receiver, &frontend));
+                let result = std::panic::catch_unwind(|| {
+                    serve(settings, archive, reader, receiver, &frontend)
+                });
                 if !frontend.stopped.load(Ordering::Acquire) {
                     let status = result
                         .ok()
@@ -142,6 +143,7 @@ fn display() -> Option<Connection> {
 
 fn serve(
     settings: Settings,
+    archive: super::Archive,
     mut reader: UnixStream,
     commands: Receiver<Command>,
     shared: &Shared,
@@ -149,7 +151,7 @@ fn serve(
     let conn = display().ok_or(Status::Unavailable)?;
     let mut queue = conn.new_event_queue::<State>();
     let qh = queue.handle();
-    let mut state = State::new(settings, &conn, &qh);
+    let mut state = State::new(settings, archive, &conn, &qh);
     let setup = Instant::now() + Duration::from_secs(4);
     while !shared.stopped.load(Ordering::Acquire) {
         queue

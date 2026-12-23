@@ -166,7 +166,7 @@ def config(s):
     panel(s, "nearby", 218)
     s.key("Escape")
     panel(s, None)
-    s.change("")
+    s.change("version=1")
     print("Reload, rollback, hidden vs disabled, Bar off, Nearby Share keyboard focus OK")
 
 
@@ -385,7 +385,7 @@ def xdg_configuration(s):
     s.wait(lambda st: st["rejected"] > old["rejected"], "reject illegible accent")
     assert "contrast" in s.run(s.binary, "reload", success=False)
     assert "disabled" in s.run(s.binary, "open", "audio", success=False)
-    s.change("")
+    s.change("version=1")
     s.ses("open", "audio")
     panel(s, "audio")
     s.key("Escape")
@@ -644,7 +644,7 @@ def labels_and_reconfiguration(s):
     assert panel(s, "network")["outputs"][0]["panel"]["y"] == 32
     s.key("Escape")
     panel(s, None)
-    s.change("")
+    s.change("version=1")
     until(lambda: s.query("get_workspaces")[0]["rect"]["y"] == 26, message="restored exclusive zone")
     print("Fallback labels, keyboard activation and exclusive-zone reload OK")
 
@@ -738,7 +738,7 @@ A: brightness=42
     s.wait(lambda st: st["outputs"][0]["hasTitle"], "window title restoration")
     s.change("[bar]\nleft=[]")
     s.wait(lambda st: not st["niriListening"], "EventStream teardown")
-    s.change("")
+    s.change("version=1")
     s.wait(lambda st: st["niri"] and st["outputs"][0]["hasTitle"], "niri resubscription")
     print("Actual niri EventStream, workspace action, title and resubscription OK")
 

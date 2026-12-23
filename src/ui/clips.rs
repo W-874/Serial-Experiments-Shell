@@ -13,6 +13,7 @@ use std::time::Instant;
 
 #[derive(Default)]
 pub(super) struct Clips {
+    pub(super) confirm: bool,
     client: Option<Client>,
     paused: bool,
     error: Option<&'static str>,
@@ -45,6 +46,18 @@ impl Shell {
         }
     }
 
+    pub(super) fn configure_clips(&mut self, cfg: &crate::clipboard::Settings) {
+        let changed = cfg.privacy != self.cfg.clipboard.privacy;
+        if changed {
+            self.clips.paused = cfg.privacy;
+        }
+        if let Some(client) = &mut self.clips.client {
+            client.configure(cfg, changed);
+            if !client.listening {
+                self.clips.filtered.clear();
+            }
+        }
+    }
     pub(crate) fn clipboard_deadline(&self) -> Option<Instant> {
         self.clips.client.as_ref().and_then(Client::deadline)
     }
@@ -86,6 +99,7 @@ impl Shell {
     }
     pub(super) fn clip_search(&self) -> bool {
         self.clipboard_panel()
+            && !self.clips.confirm
             && self
                 .clips
                 .client
@@ -93,6 +107,7 @@ impl Shell {
                 .is_some_and(|c| c.listening && !c.privacy)
     }
     pub(crate) fn receive_clips(&mut self) -> bool {
+        let keep = self.clip(self.search.selected).map(|item| item.id);
         if !self.clips.client.as_mut().is_some_and(Client::drain) {
             return false;
         }
@@ -101,11 +116,17 @@ impl Shell {
             self.clips.filtered.clear();
             return false;
         }
-        if !self.clip_search() {
+        if !self.clip_search() && !self.clips.confirm {
             self.search = Default::default();
             self.editor_epoch = self.editor_epoch.wrapping_add(1);
         }
         self.filter_clips();
+        if let Some(id) = keep
+            && let Some(pos) = (0..self.clips.filtered.len())
+                .find(|&pos| self.clip(pos).is_some_and(|item| item.id == id))
+        {
+            self.search.selected = pos;
+        }
         true
     }
     pub(super) fn filter_clips(&mut self) {
@@ -140,7 +161,18 @@ impl Shell {
         let result = match action {
             Action::ClipSelect(id) => client.select(id),
             Action::ClipRemove(id) => client.remove(id),
-            Action::ClipClear => client.clear(),
+            Action::ClipClear if client.listening && !client.items.is_empty() => {
+                self.clips.confirm = true;
+                return;
+            }
+            Action::ClipCancel => {
+                self.clips.confirm = false;
+                return;
+            }
+            Action::ClipConfirm if self.clips.confirm => {
+                self.clips.confirm = false;
+                client.clear()
+            }
             Action::ClipPrivacy => client.toggle_privacy(),
             _ => return,
         };
@@ -150,7 +182,7 @@ impl Shell {
         }
         match action {
             Action::ClipSelect(_) => self.close(),
-            Action::ClipPrivacy | Action::ClipClear => {
+            Action::ClipPrivacy | Action::ClipConfirm => {
                 if action == Action::ClipPrivacy {
                     self.clips.paused = client.privacy;
                 }
@@ -168,6 +200,14 @@ impl Shell {
     pub(super) fn clip_key(&mut self, key: &Key) -> bool {
         if !self.clipboard_panel() {
             return false;
+        }
+        if self.clips.confirm {
+            match key {
+                Key::Enter => self.clip_action(Action::ClipConfirm),
+                Key::Escape => self.clip_action(Action::ClipCancel),
+                _ => {}
+            }
+            return true;
         }
         match key {
             Key::Escape => return false,
@@ -208,6 +248,12 @@ impl View<'_> {
             return 58;
         };
         self.frame.scene.private = client.listening;
+        if shell.clips.confirm {
+            self.message(28, "确定清空全部剪贴板历史？");
+            self.choice(70, Action::ClipCancel, "取消 · Esc", false);
+            self.choice(112, Action::ClipConfirm, "清空全部 · Enter", false);
+            return 140;
+        }
         if client.listening {
             self.search_heading(shell, "搜索剪贴板", w - 92);
         } else {
@@ -254,7 +300,7 @@ impl View<'_> {
         let mut y = 52;
         let note = shell.clips.error.or_else(|| {
             if client.privacy {
-                Some("隐私模式 · 已停止记录并清空历史")
+                Some("隐私模式 · 已暂停记录")
             } else if client.deadline().is_some() {
                 Some("剪贴板已断开 · 将自动重试")
             } else if !client.listening {

@@ -116,7 +116,7 @@ output * bg #232f49 solid_color
         until(lambda: self.query("get_seats")[0]["capabilities"] & 3 == 3,
               message="virtual pointer and keyboard")
 
-    def start(self, *options, config=""):
+    def start(self, *options, config="version=1"):
         self.config.write_text(config)
         self.daemon = self.spawn(self.binary, "daemon", "--config", self.config, *options)
         self.socket("ses-*/v1.sock", self.daemon)

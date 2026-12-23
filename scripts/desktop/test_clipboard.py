@@ -219,11 +219,13 @@ def exercise_privacy(s, shots):
     inactive(s, privacy=True)
     panel = open_panel(s)
     s.click(panel["x"] + panel["width"] - 69, panel["y"] + 24)
-    expect(s, listening=True, privacy=False, count=0)
+    expect(s, listening=True, privacy=False, count=4)
     assert listeners(s) == 1 and paste(s) == private
     copy(s, FIRST)
-    expect(s, count=1)
-    s.key("F3")
+    expect(s, count=4)
+    s.key("F3","F3","Escape")
+    expect(s, count=4)
+    s.key("F3","Return")
     expect(s, count=0)
     # Clearing history must not overwrite a newer externally owned selection.
     assert paste(s) == FIRST
@@ -256,6 +258,11 @@ def exercise_privacy(s, shots):
                    == panel["height"] - 50, "three visible clipboard rows after deletion")
     panel = state["outputs"][0]["panel"]
     s.click(panel["x"] + panel["width"] - 24, panel["y"] + 24)
+    s.wait(lambda st: st["outputs"][0]["panel"]["height"] == 140, "clear confirmation")
+    expect(s,count=3)
+    time.sleep(.12)
+    panel = s.ses("stats")["outputs"][0]["panel"]
+    s.click(panel["x"]+90,panel["y"]+112)
     expect(s, count=0)
     s.ses("close")
 
@@ -314,7 +321,17 @@ def exercise(s, shots):
     expect(s, count=1, listening=True)
     assert listeners(s) == 1
     open_panel(s)
-    s.key("F3")
+    copy(s, b"new entry")
+    expect(s, count=2,selected=1)
+    s.key("Return")
+    until(lambda: paste(s)==b"both outputs share one history", message="stable selection")
+    s.change(CONFIG.replace("historyLimit=4","historyLimit=100"))
+    expect(s,count=2)
+    s.change(CONFIG.replace("historyLimit=4","historyLimit=1"))
+    expect(s,count=1)
+    s.change(CONFIG)
+    open_panel(s)
+    s.key("F3","Return")
     expect(s, count=0)
     s.ses("close")
     exercise_history(s, shots)
@@ -463,13 +480,13 @@ def exercise_recovery(s, display):
             state = expect(s, status="unavailable", listening=False, count=0)
             assert state["timers"]["clipboard"]
         with relay(s, display, activate=False) as (worker, events):
-            state = expect(s, status="ready", listening=True, count=0, images=0)
+            state = expect(s, status="ready", listening=True, count=2, images=1)
             assert not state["timers"]["clipboard"] and listeners(s) == 1
             # Ignore the initial selection and clear any search from the
             # previous connection, including the editor's preedit epoch.
             assert paste(s, "image/png") == picture()
             copy(s, b"new selection")
-            expect(s, count=1, matches=1)
+            expect(s, count=3, matches=3)
             if loss != "seat":
                 worker.shutdown(socket.SHUT_RDWR)
                 expect(s, status="unavailable", listening=False, count=0)
