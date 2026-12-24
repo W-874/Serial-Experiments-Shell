@@ -382,6 +382,15 @@ fn exercise_devices() -> u64 {
     assert_eq!(view.outputs[view.output.unwrap()], "Speaker_a");
     assert_eq!(view.inputs[view.input.unwrap()], "Mic_a");
     assert!(view.mic_on && !view.muted);
+    let dummy = pulse.ctl(&["load-module", "module-null-sink", "sink_name=auto_null"]);
+    pulse.ctl(&["set-default-sink", "auto_null"]);
+    let (_, disconnected) = events.until(|s, _| s.output.is_none());
+    assert_eq!(disconnected.outputs, view.outputs);
+    pulse.ctl(&["set-default-sink", "out_a"]);
+    pulse.ctl(&["unload-module", &dummy]);
+    let (new_rev, _) = events.until(|s, _| s.output == Some(0));
+    assert_ne!(rev, new_rev);
+    let rev = new_rev;
     pulse.ctl(&["set-sink-volume", "out_a", "40%", "20%"]);
     let (same, _) = events.until(|s, _| s.volume == 40);
     assert_eq!(same, rev);
@@ -612,4 +621,37 @@ fn external_gain_can_step_down_but_not_up_after_a_route_change() {
         devices.action(down(), 4, settings),
         Err(Feedback::Stale)
     ));
+}
+
+#[test]
+fn stale_server_defaults_cannot_keep_an_unplugged_device_alive() {
+    let mut devices = Devices {
+        defaults: (Some("speaker".into()), Some("mic".into())),
+        outputs: vec![device("speaker", 1)],
+        inputs: vec![device("mic", 2)],
+        ..Default::default()
+    };
+    assert_eq!(devices.snapshot().mic_volume, 50);
+    assert_eq!(devices.snapshot().volume, 50);
+    assert!(replace(&mut devices.outputs, vec![device("headset", 3)]));
+    assert!(replace(&mut devices.inputs, vec![]));
+    let unplugged = devices.snapshot();
+    assert_eq!((unplugged.output, unplugged.input), (None, None));
+    assert!(unplugged.inputs.is_empty());
+    assert!(!unplugged.mic_on);
+    assert_eq!((unplugged.volume, unplugged.mic_volume), (0, 0));
+    devices.defaults.0 = Some("headset".into());
+    assert_eq!(devices.snapshot().output, Some(0));
+    assert_eq!(devices.snapshot().volume, 50);
+}
+
+#[test]
+fn a_headphone_jack_switch_refreshes_the_existing_sink() {
+    assert!(headphones(Some("headset"), None));
+    assert!(!headphones(Some("internal"), Some("analog-output-speaker")));
+    let mut outputs = vec![device("analog", 1)];
+    let mut plugged = device("analog", 1);
+    plugged.headphones = headphones(Some("internal"), Some("analog-output-headphones"));
+    assert!(replace(&mut outputs, vec![plugged]));
+    assert!(outputs[0].headphones);
 }

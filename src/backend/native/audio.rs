@@ -525,16 +525,23 @@ impl Session<'_> {
                 .query(|ctx| {
                     ctx.introspect().get_sink_info_list(|item| {
                         Callback::list(item, |s| {
+                            // Pulse and PipeWire insert a dummy sink when
+                            // the last usable output goes away. Keep named
+                            // virtual sinks (including user-created routes).
+                            let id = s.name.as_deref()?;
+                            if id == "auto_null" {
+                                return None;
+                            }
                             let mut node = Node::device(
                                 s.index,
-                                s.name.as_deref()?,
+                                id,
                                 s.description.as_deref(),
                                 s.volume,
                                 s.mute,
                             )?;
-                            node.headphones = matches!(
+                            node.headphones = headphones(
                                 s.proplist.get_str("device.form_factor").as_deref(),
-                                Some("headset" | "headphone" | "headphones")
+                                s.active_port.as_ref().and_then(|p| p.name.as_deref()),
                             );
                             Some(node)
                         });
@@ -764,10 +771,21 @@ impl Node {
     }
 }
 
+// The analog sink may survive a headphone plug/unplug. Its current
+// port can identify a headset even when the card itself is built-in.
+fn headphones(form: Option<&str>, port: Option<&str>) -> bool {
+    [form, port].into_iter().flatten().any(|name| {
+        matches!(
+            name.rsplit('-').next(),
+            Some("headset" | "headphone" | "headphones")
+        )
+    })
+}
+
 fn replace(previous: &mut Vec<Node>, mut rows: Vec<Node>) -> bool {
     rows.sort_unstable_by_key(|node| node.index);
-    fn key(node: &Node) -> (u32, &str) {
-        (node.index, &node.id)
+    fn key(node: &Node) -> (u32, &str, bool) {
+        (node.index, &node.id, node.headphones)
     }
     let changed = !previous.iter().map(key).eq(rows.iter().map(key));
     *previous = rows;
@@ -860,6 +878,10 @@ impl Devices {
                 let node = sink()?;
                 Action::Mute(&node.id, !node.muted)
             }
+            Command::Set(Slider::Microphone, level) | Command::Lower(Slider::Microphone, level) => {
+                let node = &self.inputs[self.input().ok_or(Feedback::Stale)?];
+                Action::InputVolume(&node.id, scale(node, level)?)
+            }
             Command::Mic => {
                 let node = &self.inputs[self.input().ok_or(Feedback::Stale)?];
                 Action::Microphone(&node.id, !node.muted)
@@ -881,6 +903,7 @@ enum Action<'a> {
     Stream(u32, ChannelVolumes),
     Mute(&'a str, bool),
     Microphone(&'a str, bool),
+    InputVolume(&'a str, ChannelVolumes),
     Output(&'a str),
     Input(&'a str),
 }
@@ -889,7 +912,7 @@ impl Action<'_> {
     fn refresh(&self) -> Mask {
         match self {
             Self::Volume(..) | Self::Mute(..) => Mask::SINK,
-            Self::Microphone(..) => Mask::SOURCE,
+            Self::Microphone(..) | Self::InputVolume(..) => Mask::SOURCE,
             Self::Stream(..) => Mask::SINK_INPUT,
             Self::Output(..) | Self::Input(..) => Mask::SERVER,
         }
@@ -906,6 +929,9 @@ impl Action<'_> {
                 info.set_sink_input_volume(i, &levels, Some(Box::new(callback)))
             }
             Self::Mute(id, mute) => info.set_sink_mute_by_name(id, mute, Some(Box::new(callback))),
+            Self::InputVolume(id, levels) => {
+                info.set_source_volume_by_name(id, &levels, Some(Box::new(callback)))
+            }
             Self::Microphone(id, mute) => {
                 info.set_source_mute_by_name(id, mute, Some(Box::new(callback)))
             }
