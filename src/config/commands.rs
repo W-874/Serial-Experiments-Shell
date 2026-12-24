@@ -255,7 +255,21 @@ pub fn command(mut args: impl Iterator<Item = String>) -> Result<String, String>
         }
         return Ok(source);
     }
-    let target = screen.as_ref().map_or(&cfg, |s| cfg.screen(s));
+    // A v1 output override is stored separately, not in resolved.screens.
+    // Resolve its migrated form before inspecting individual module flags.
+    let migrated;
+    let target = if let Some(name) = screen.as_deref() {
+        if cfg.resolved.declarative {
+            cfg.screen(name)
+        } else {
+            let text = toml::to_string(&export(&source, &cfg)?)
+                .map_err(|_| "invalid legacy configuration")?;
+            migrated = Config::parse(&text)?;
+            migrated.screen(name)
+        }
+    } else {
+        &cfg
+    };
     if let Some(m) = query {
         let reason = target
             .resolved
@@ -284,12 +298,8 @@ pub fn command(mut args: impl Iterator<Item = String>) -> Result<String, String>
     }
     let mut doc = export(&source, &cfg)?;
     if let Some(name) = screen.as_deref() {
-        let bar = cfg.bar_for(name);
-        let cc = if cfg.resolved.declarative {
-            target.control_center.pinned.clone()
-        } else {
-            legacy_controls(target, &bar)
-        };
+        let bar = &target.bar;
+        let cc = &target.control_center.pinned;
         if let Some(mut patch) = table(&mut doc, "outputs")
             .remove(name)
             .and_then(|v| v.as_table().cloned())
@@ -297,7 +307,7 @@ pub fn command(mut args: impl Iterator<Item = String>) -> Result<String, String>
             patch.remove("enable");
             super::declarative::overlay(&mut doc, patch);
         }
-        doc.insert("layout".into(), V::Table(layout(target, &bar, &cc)));
+        doc.insert("layout".into(), V::Table(layout(target, bar, cc)));
         for &m in Module::ALL {
             doc["modules"][m.id()]["enable"] = V::Boolean(target.local(m));
         }
@@ -322,7 +332,9 @@ pub fn command(mut args: impl Iterator<Item = String>) -> Result<String, String>
                         modules.insert(m.id().into(), V::Table(data));
                     }
                 }
-                patch.insert("modules".into(), V::Table(modules));
+                if !modules.is_empty() {
+                    patch.insert("modules".into(), V::Table(modules));
+                }
             }
         }
         // Resolve omitted module parameters from the checked standard example.

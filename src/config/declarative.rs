@@ -187,6 +187,28 @@ pub(super) fn parse(source: &str) -> Result<Config, String> {
     Ok(cfg)
 }
 
+// On a scoped validation error the same field may also occur globally.
+// Parse spans only on failure, so we never point at the inherited value.
+fn output_location(source: &str, scope: &str, field: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct OutputFields {
+        #[serde(default)]
+        modules: BTreeMap<String, BTreeMap<String, toml::Spanned<V>>>,
+    }
+    #[derive(Deserialize)]
+    struct Document {
+        outputs: BTreeMap<String, OutputFields>,
+    }
+    let name = scope.strip_prefix("outputs.")?;
+    let (module, key) = field.strip_prefix("modules.")?.split_once('.')?;
+    let doc = toml::from_str::<Document>(source).ok()?;
+    let value = doc.outputs.get(name)?.modules.get(module)?.get(key)?;
+    let prefix = source.get(..value.span().start)?;
+    let line = prefix.bytes().filter(|b| *b == b'\n').count() + 1;
+    let col = prefix.rsplit('\n').next()?.chars().count() + 1;
+    Some(format!("line {line}, column {col}: "))
+}
+
 // The typed validator consumes normalized TOML. Its offsets are meaningless
 // to the user. Recover a field name without echoing its value or comments.
 fn diagnostic(source: &str, error: &str) -> String {
@@ -223,7 +245,12 @@ fn diagnostic(source: &str, error: &str) -> String {
     } else {
         format!("{scope}: ")
     };
-    format!("{}{prefix}{message}", location(source, field))
+    let offset = if scope.is_empty() {
+        location(source, field)
+    } else {
+        output_location(source, scope, field).unwrap_or_default()
+    };
+    format!("{offset}{prefix}{message}")
 }
 // Validate the patch before merging. Inherited session settings are valid,
 // but a local declaration must never appear to change a shared service.

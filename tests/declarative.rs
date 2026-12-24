@@ -147,6 +147,9 @@ fn reports_original_fields_and_never_echoes_values() {
 #[test]
 fn released_examples_are_read_only_inputs_and_preserve_ownership() {
     for name in [
+        "fixtures/legacy/example.toml",
+        "fixtures/legacy/compact.toml",
+        "tests/fixtures/defaults-v1.toml",
         "example.toml",
         "examples/full.toml",
         "examples/daily.toml",
@@ -262,7 +265,8 @@ fn reject_session_settings_on_any_output_even_when_off_or_inherited() {
         );
         let message = Config::parse(&source).unwrap_err();
         assert!(
-            message.contains("outputs.DP-1")
+            message.starts_with("line 4,")
+                && message.contains("outputs.DP-1")
                 && message.contains(&key)
                 && message.contains("session-wide")
                 && message.contains("outside outputs"),
@@ -315,4 +319,34 @@ fn version_selection_preserves_legacy_defaults_without_guessing_mixed_syntax() {
     ] {
         assert!(Config::parse(text).is_err(), "{text}");
     }
+}
+
+#[test]
+fn migrate_preserves_legacy_wallpaper_and_osd_targets() {
+    let root = std::env::temp_dir().join(format!("ses-config-migrate-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let path = root.join("old.toml");
+    let old = "modules.wallpaper=true\nmodules.osd=true\nosd.output='A'\noutputs.A.wallpaper.enable=false\noutputs.B.osd.enable=true";
+    std::fs::write(&path, old).unwrap();
+    let run = |args: &[&str]| {
+        command(
+            args.iter()
+                .copied()
+                .chain(["--config", path.to_str().unwrap()])
+                .map(String::from),
+        )
+        .unwrap()
+    };
+    let upgraded = parse(&run(&["migrate"]));
+    assert!(!upgraded.on_output("A", Wallpaper));
+    assert!(upgraded.on_output("B", Wallpaper));
+    assert_eq!(upgraded.wallpaper.mode, ses::config::WallpaperMode::Solid);
+    assert_eq!(upgraded.screen("B").osd.output, "A");
+    let a = parse(&run(&["show", "--output", "A"]));
+    assert!(!a.local(Wallpaper));
+    assert!(!a.local(Display) && !a.local(Keyboard));
+    std::fs::write(&path, "layout.right=[]").unwrap();
+    assert!(run(&["migrate"]).starts_with("version = 2\n"));
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(root).unwrap();
 }
