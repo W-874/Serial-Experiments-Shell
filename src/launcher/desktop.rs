@@ -2,6 +2,7 @@
 //! claims its ID before parsing so Hidden and NoDisplay can mask lower copies.
 use super::{
     Action, Entry,
+    changes::Changes,
     exec::{self, Target},
     search::Terms,
 };
@@ -59,7 +60,11 @@ impl Source {
     }
 }
 
+const INPUT_LIMIT: u64 = 32 * 1024 * 1024;
+const COMMAND_LIMIT: usize = 16 * 1024 * 1024;
+
 struct Scan {
+    changes: Option<Changes>,
     locales: Vec<String>,
     desktops: Vec<String>,
     directories: HashSet<(u64, u64)>,
@@ -70,12 +75,13 @@ struct Scan {
     commands: usize,
 }
 
-pub(super) fn load() -> Vec<Entry> {
+pub(super) fn load() -> (Vec<Entry>, Option<Changes>) {
     let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .into_iter()
         .find_map(|k| env::var(k).ok().filter(|s| !s.is_empty()))
         .unwrap_or_default();
     let mut scan = Scan {
+        changes: Changes::new(),
         locales: locales(&locale),
         desktops: env::var("XDG_CURRENT_DESKTOP")
             .unwrap_or_default()
@@ -88,14 +94,21 @@ pub(super) fn load() -> Vec<Entry> {
         ids: HashSet::new(),
         entries: Vec::new(),
         paths: MAX_PATHS,
-        input: 32 * 1024 * 1024,
-        commands: 16 * 1024 * 1024,
+        input: INPUT_LIMIT,
+        commands: COMMAND_LIMIT,
     };
     for dir in crate::data_dirs() {
         let root = dir.join("applications");
         scan.walk(&root, &root, 0);
     }
-    scan.entries
+    // Don't keep unusually large snapshots alive after the picker closes.
+    if scan.entries.len() > 1024
+        || INPUT_LIMIT - scan.input > 4 * 1024 * 1024
+        || COMMAND_LIMIT - scan.commands > 4 * 1024 * 1024
+    {
+        scan.changes = None;
+    }
+    (scan.entries, scan.changes)
 }
 
 impl Scan {
@@ -103,26 +116,48 @@ impl Scan {
         if depth > 12 || self.directories.len() >= 512 || self.paths == 0 {
             return;
         }
-        let Ok(meta) = fs::metadata(dir) else { return };
+        let meta = fs::metadata(dir);
+        if depth == 0
+            && let Some(changes) = self.changes.as_mut()
+            && changes.track(dir, meta.as_ref().ok()).is_none()
+        {
+            self.changes = None;
+        }
+        let Ok(meta) = meta else { return };
         if !meta.is_dir() || !self.directories.insert((meta.dev(), meta.ino())) {
             return;
+        }
+        if let Some(changes) = &self.changes
+            && changes.watch(dir).is_none()
+        {
+            self.changes = None;
         }
         let Ok(nodes) = fs::read_dir(dir) else { return };
         let mut names: Vec<_> = nodes
             .take(self.paths)
             .flatten()
-            .map(|e| e.file_name())
+            .map(|e| {
+                (
+                    e.file_name(),
+                    e.file_type().is_ok_and(|kind| kind.is_symlink()),
+                )
+            })
             .collect();
         self.paths -= names.len();
         names.sort_unstable();
-        for name in names {
+        for (name, symlink) in names {
             if self.entries.len() == MAX_ENTRIES || self.input == 0 || self.commands == 0 {
                 return;
             }
             let path = dir.join(&name);
-            let Ok(meta) = fs::metadata(&path) else {
-                continue;
-            };
+            let meta = fs::metadata(&path);
+            if symlink
+                && let Some(changes) = self.changes.as_mut()
+                && changes.track(&path, meta.as_ref().ok()).is_none()
+            {
+                self.changes = None;
+            }
+            let Ok(meta) = meta else { continue };
             if meta.is_dir() {
                 self.walk(root, &path, depth + 1);
                 continue;
@@ -335,10 +370,7 @@ fn parse(
             Some(path)
         }
     };
-    let mut target = |group: &Group<'_>, action: Option<&str>| {
-        if bus {
-            return Target::bus(&source.path, action);
-        }
+    let mut direct = |group: &Group<'_>| {
         let args = exec::argv(
             &text(group.get("Exec")?)?,
             &name,
@@ -353,6 +385,14 @@ fn parse(
             cwd: cwd.clone(),
             terminal,
         })
+    };
+    let mut target = |group: &Group<'_>, action: Option<&str>| {
+        let command = direct(group);
+        if bus {
+            Target::bus(&source.path, action, command)
+        } else {
+            command
+        }
     };
     let primary = target(main, None)?;
     let mut actions = Vec::new();

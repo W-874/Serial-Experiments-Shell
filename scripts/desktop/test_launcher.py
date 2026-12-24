@@ -415,7 +415,30 @@ def exercise(apps, service):
     a.key("Escape")
     a.closed()
 
-    # Bus activation has no process fallback, even after a rejection.
+    # Reuse an unchanged index across opens. Installing and removing entries
+    # must still take effect, including when the missing service has a valid Exec.
+    for _ in range(6):
+        s.ses("open", "launcher")
+        s.ses("close")
+    a.open()
+    a.key("Escape")
+    a.closed()
+    extra = a.entry("org.example.Absent", "UnavailableTarget", "fallback",
+                    f"""DBusActivatable=true
+Actions=Write;
+[Desktop Action Write]
+Name=New
+Exec={a.exec} action-fallback
+""")
+    a.open("unavailabletarget", count=TOTAL + 1)
+    a.run(["fallback"])
+    a.open("unavailabletarget", count=TOTAL + 1)
+    a.key("Tab")
+    a.state(actions=1)
+    a.run(["action-fallback"])
+    extra.unlink()
+
+    # A delivered or explicitly denied activation must never be replayed.
     before = set(a.events.glob("*.json"))
     a.open("basket")
     a.activate(service, "default")
@@ -444,6 +467,7 @@ def exercise(apps, service):
     a.history.symlink_to(backup)
     a.open("nested")
     a.run(["nested"])
+    s.run(s.binary, "launcher", "clear-history", success=False)
     assert a.history.is_symlink() and backup.read_bytes() == saved
     a.history.unlink()
     backup.replace(a.history)
@@ -488,6 +512,8 @@ def exercise(apps, service):
     s.run(s.binary, "open", "launcher", success=False)
     assert not (s.ses("stats").get("launcher") or {}).get("count")
     s.stop()
+    s.run(s.binary, "launcher", "clear-history")
+    assert not a.history.exists()
     for directory in (a.user, a.system):
         directory.rename(directory.with_name("away"))
         directory.mkdir()

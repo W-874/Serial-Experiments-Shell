@@ -63,15 +63,24 @@ Exec=writer --ignored
 }
 
 #[test]
-fn dbus_activation_uses_action_id_and_never_falls_through_to_exec() {
+fn dbus_activation_prefers_action_id_and_keeps_only_its_valid_exec() {
     let item = fixture(
         "[Desktop Entry]\nType=Application\nName=Test\nDBusActivatable=true\n\
         Actions=Foo;\n[Desktop Action Foo]\nName=Label\nExec=fallback\n",
     )
     .unwrap();
-    assert!(matches!(item.target, Target::Bus { action: None, .. }));
+    assert!(matches!(
+        item.target,
+        Target::Bus {
+            action: None,
+            fallback: None,
+            ..
+        }
+    ));
     assert!(matches!(&item.actions[0].target,
-        Target::Bus { destination, action: Some(key) } if destination == "org.test.Sample" && key == "Foo"));
+        Target::Bus { destination, action: Some(key), fallback: Some(command) }
+        if destination == "org.test.Sample" && key == "Foo"
+            && matches!(&**command, Target::Direct { args, .. } if args.as_slice() == ["fallback"])));
 }
 
 #[test]
@@ -136,6 +145,7 @@ fn exact_name_then_alias_then_frequency_and_multi_term_search() {
     .collect();
     let index = Index {
         entries,
+        changes: None,
         settings: Settings::default(),
         busy: Arc::default(),
     };

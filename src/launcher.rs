@@ -1,11 +1,14 @@
-//! One index per open launcher. User input only chooses an index in this
+//! A stable snapshot for each open launcher. User input only chooses an index in this
 //! snapshot. Neither a query nor a UI label becomes part of a command.
+mod changes;
 mod desktop;
 mod exec;
 mod history;
 mod reap;
 mod search;
 mod service;
+
+pub use history::clear_history;
 
 use serde::Deserialize;
 use std::{
@@ -52,6 +55,7 @@ impl Settings {
 
 pub struct Index {
     pub entries: Vec<Entry>,
+    changes: Option<changes::Changes>,
     settings: Settings,
     busy: Arc<AtomicBool>,
 }
@@ -89,7 +93,21 @@ impl Index {
     /// Run on the loader thread. Unreadable directories and invalid entries
     /// do not prevent other installed applications from appearing.
     pub fn load(settings: &Settings) -> Self {
-        let mut entries = desktop::load();
+        Self::reopen(None, settings)
+    }
+
+    pub(crate) fn cacheable(&self) -> bool {
+        self.changes.is_some()
+    }
+
+    pub(crate) fn reopen(previous: Option<Self>, settings: &Settings) -> Self {
+        let (mut entries, changes) = match previous {
+            Some(old) if old.changes.as_ref().is_some_and(changes::Changes::current) => {
+                (old.entries, old.changes)
+            }
+            _ => desktop::load(),
+        };
+        // History may have been disabled, updated or cleared while closed.
         let usage = if settings.history {
             history::load()
         } else {
@@ -104,6 +122,7 @@ impl Index {
         });
         Self {
             entries,
+            changes,
             settings: settings.clone(),
             busy: Arc::default(),
         }

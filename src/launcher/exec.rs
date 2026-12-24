@@ -28,6 +28,7 @@ pub(super) enum Target {
     Bus {
         destination: String,
         action: Option<String>,
+        fallback: Option<Box<Target>>,
     },
 }
 
@@ -189,7 +190,7 @@ fn terminal(settings: &Settings) -> Option<Command> {
 }
 
 impl Target {
-    pub(super) fn bus(path: &Path, action: Option<&str>) -> Option<Self> {
+    pub(super) fn bus(path: &Path, action: Option<&str>, command: Option<Self>) -> Option<Self> {
         let destination = path.file_stem()?.to_str()?;
         if destination.starts_with(':') || BusName::new(destination).is_err() {
             return None;
@@ -197,6 +198,7 @@ impl Target {
         Some(Self::Bus {
             destination: destination.to_owned(),
             action: action.map(str::to_owned),
+            fallback: command.map(Box::new),
         })
     }
 
@@ -205,7 +207,15 @@ impl Target {
             Self::Bus {
                 destination,
                 action,
-            } => activate(destination, action.as_deref()).ok_or("应用未响应 D-Bus 启动请求"),
+                fallback,
+            } => match activate(destination, action.as_deref()) {
+                Ok(()) => Ok(()),
+                Err(Activation::Unavailable) => fallback
+                    .as_deref()
+                    .ok_or("无法通过 D-Bus 连接应用，桌面条目缺少可用的 Exec")?
+                    .start(settings, id),
+                Err(Activation::Failed) => Err("D-Bus 启动请求被拒绝或未收到回复"),
+            },
             Self::Direct {
                 args,
                 cwd,
@@ -231,18 +241,47 @@ impl Target {
     }
 }
 
-fn activate(destination: &str, action: Option<&str>) -> Option<()> {
-    let address = env::var("DBUS_SESSION_BUS_ADDRESS").ok().or_else(|| {
-        let runtime = env::var("XDG_RUNTIME_DIR").ok()?;
-        runtime
-            .starts_with('/')
-            .then(|| format!("unix:path={runtime}/bus"))
-    })?;
-    if !address.starts_with("unix:") || address.contains(';') {
-        return None;
+// Retry only a request known not to have reached a usable method. In
+// particular a timeout after sending can mean the application already ran.
+#[derive(Debug, Eq, PartialEq)]
+enum Activation {
+    Unavailable,
+    Failed,
+}
+
+fn activation_error(name: Option<&str>) -> Activation {
+    match name {
+        Some(
+            "org.freedesktop.DBus.Error.ServiceUnknown"
+            | "org.freedesktop.DBus.Error.NameHasNoOwner"
+            | "org.freedesktop.DBus.Error.UnknownMethod"
+            | "org.freedesktop.DBus.Error.UnknownObject"
+            | "org.freedesktop.DBus.Error.UnknownInterface",
+        ) => Activation::Unavailable,
+        _ => Activation::Failed,
     }
-    let mut bus = Channel::open_private(&address).ok()?;
-    bus.register().ok()?;
+}
+
+fn activate(destination: &str, action: Option<&str>) -> Result<(), Activation> {
+    let address = env::var("DBUS_SESSION_BUS_ADDRESS")
+        .ok()
+        .or_else(|| {
+            let runtime = env::var("XDG_RUNTIME_DIR").ok()?;
+            runtime
+                .starts_with('/')
+                .then(|| format!("unix:path={runtime}/bus"))
+        })
+        .ok_or(Activation::Unavailable)?;
+    if !address.starts_with("unix:") || address.contains(';') {
+        return Err(Activation::Failed);
+    }
+    let mut bus = Channel::open_private(&address).map_err(|e| match e.name() {
+        Some("org.freedesktop.DBus.Error.FileNotFound" | "org.freedesktop.DBus.Error.NoServer") => {
+            Activation::Unavailable
+        }
+        _ => Activation::Failed,
+    })?;
+    bus.register().map_err(|_| Activation::Failed)?;
     let object = format!("/{}", destination.replace('.', "/").replace('-', "_"));
     let method = if action.is_some() {
         "ActivateAction"
@@ -250,7 +289,7 @@ fn activate(destination: &str, action: Option<&str>) -> Option<()> {
         "Activate"
     };
     let msg = Message::new_method_call(destination, object, "org.freedesktop.Application", method)
-        .ok()?;
+        .map_err(|_| Activation::Failed)?;
     let platform = PropMap::new();
     let msg = match action {
         Some(key) => msg.append3(key, Vec::<Variant<String>>::new(), platform),
@@ -258,6 +297,38 @@ fn activate(destination: &str, action: Option<&str>) -> Option<()> {
     };
     let reply = bus
         .send_with_reply_and_block(msg, Duration::from_secs(5))
-        .ok()?;
-    (reply.msg_type() == MessageType::MethodReturn).then_some(())
+        .map_err(|e| activation_error(e.name()))?;
+    (reply.msg_type() == MessageType::MethodReturn)
+        .then_some(())
+        .ok_or(Activation::Failed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ambiguous_delivery_and_rejections_never_retry_exec() {
+        for name in [
+            "AccessDenied",
+            "AuthFailed",
+            "NoReply",
+            "Timeout",
+            "Disconnected",
+            "Failed",
+            "Spawn.ChildExited",
+        ] {
+            assert_eq!(
+                activation_error(Some(&format!("org.freedesktop.DBus.Error.{name}"))),
+                Activation::Failed
+            );
+        }
+        assert_eq!(activation_error(None), Activation::Failed);
+        for name in ["ServiceUnknown", "UnknownMethod"] {
+            assert_eq!(
+                activation_error(Some(&format!("org.freedesktop.DBus.Error.{name}"))),
+                Activation::Unavailable
+            );
+        }
+    }
 }

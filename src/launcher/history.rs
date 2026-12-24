@@ -52,19 +52,46 @@ impl History {
     }
 }
 
-fn directory(create: bool) -> Option<File> {
-    let dir = super::base("XDG_STATE_HOME", ".local/state")?.join("ses");
+fn directory(create: bool) -> std::io::Result<File> {
+    use std::io::{Error, ErrorKind};
+    let dir = super::base("XDG_STATE_HOME", ".local/state")
+        .ok_or_else(|| Error::from(ErrorKind::InvalidInput))?
+        .join("ses");
     if create {
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&dir)
-            .ok()?;
+        DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
     }
     let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW;
-    let dir = File::from(fs::open(&dir, flags, Mode::empty()).ok()?);
-    let meta = dir.metadata().ok()?;
-    (meta.uid() == geteuid().as_raw() && meta.mode() & 0o022 == 0).then_some(dir)
+    let dir = File::from(fs::open(&dir, flags, Mode::empty())?);
+    let meta = dir.metadata()?;
+    if meta.uid() != geteuid().as_raw() || meta.mode() & 0o022 != 0 {
+        return Err(Error::from(ErrorKind::PermissionDenied));
+    }
+    Ok(dir)
+}
+
+/// Operate relative to the same private directory and lock used by writers.
+/// A missing file is already clear. Never follow links or walk other state.
+pub fn clear_history() -> Result<(), String> {
+    let dir = match directory(false) {
+        Ok(dir) => dir,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("cannot access SES launcher state: {e}")),
+    };
+    fs::flock(&dir, FlockOperation::NonBlockingLockExclusive)
+        .map_err(|e| format!("cannot lock SES launcher state: {e}"))?;
+    let info = match fs::statat(&dir, FILE, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(info) => info,
+        Err(Errno::NOENT) => return Ok(()),
+        Err(e) => return Err(format!("cannot inspect SES launcher history: {e}")),
+    };
+    if fs::FileType::from_raw_mode(info.st_mode) != fs::FileType::RegularFile
+        || info.st_uid != geteuid().as_raw()
+        || info.st_nlink != 1
+    {
+        return Err("refusing to remove an unsafe launcher history file".into());
+    }
+    fs::unlinkat(&dir, FILE, AtFlags::empty())
+        .map_err(|e| format!("cannot remove SES launcher history: {e}"))
 }
 
 fn read(dir: &File) -> Option<History> {
@@ -104,13 +131,17 @@ fn read(dir: &File) -> Option<History> {
 }
 
 pub(super) fn load() -> History {
-    directory(false).as_ref().and_then(read).unwrap_or_default()
+    directory(false)
+        .ok()
+        .as_ref()
+        .and_then(read)
+        .unwrap_or_default()
 }
 
 pub(super) fn record(id: &str) {
     // A read-only or unsafe state directory never makes a successful launch
     // appear to have failed. A busy writer is allowed to skip a sample.
-    let Some(dir) = directory(true) else { return };
+    let Ok(dir) = directory(true) else { return };
     if fs::flock(&dir, FlockOperation::NonBlockingLockExclusive).is_err() {
         return;
     }
