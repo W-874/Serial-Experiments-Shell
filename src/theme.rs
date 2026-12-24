@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, fmt::Write, path::Path};
 const HELP: &str = "ses theme list | licenses
 ses theme show | check [--preset NAME | --config FILE]
 ses theme export [--preset NAME | --config FILE] [--format json|css | --template FILE]
-Defaults to the built-in ses preset and JSON. All output goes to stdout.
+Defaults to the built-in ses preset and JSON. Data goes to stdout and theme warnings to stderr.
 Use {{accent}} for #RRGGBB and {{onAccent.hex}} for RRGGBB.
 ";
 
@@ -64,9 +64,15 @@ pub fn command(mut args: impl Iterator<Item = String>) -> Result<String, String>
         let source = std::str::from_utf8(&bytes).map_err(|_| "config must be UTF-8")?;
         // A TOML diagnostic can include the offending line and unrelated
         // private settings. Keep build/export logs free of configuration data.
-        Config::parse(source)
-            .map_err(|_| "invalid SES config (run 'ses check-config --config FILE' for details)")?
-            .theme
+        let cfg = Config::parse(source)
+            .map_err(|_| "invalid SES config (run 'ses check-config --config FILE' for details)")?;
+        // Limit diagnostics to sanitized, session-wide theme warnings.
+        for warning in &cfg.resolved.warnings {
+            if warning.starts_with("theme.") {
+                eprintln!("warning: {warning}");
+            }
+        }
+        cfg.theme
     } else {
         Theme::from_preset(preset.as_deref().unwrap_or("ses"))?
     };
@@ -76,7 +82,10 @@ pub fn command(mut args: impl Iterator<Item = String>) -> Result<String, String>
     }
     let colors = theme.colors();
     if action == "show" {
-        let mut output = format!("[theme]\npreset = \"{}\"\n", theme.preset);
+        let mut output = format!(
+            "version = 2\n\n[theme]\npreset = \"{}\"\n\n[theme.palette]\n",
+            theme.preset
+        );
         for (role, value) in colors {
             writeln!(output, "{role} = \"{value}\"").unwrap();
         }

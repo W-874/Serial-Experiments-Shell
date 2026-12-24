@@ -29,7 +29,7 @@ fn all_presets_resolve_and_only_change_colors() {
         assert_eq!(t.media_cover, None);
         assert_eq!(t.radius, 0);
         assert_eq!(t.colors().len(), 13);
-        let mut cfg = Config::parse(&format!("[theme]\npreset = '{id}'")).unwrap();
+        let mut cfg = Config::parse(&format!("version=1\n[theme]\npreset = '{id}'")).unwrap();
         assert_eq!(cfg.theme, t);
         cfg.theme = original.clone();
         assert_eq!(cfg, Config::default());
@@ -54,6 +54,13 @@ fn explicit_flat_values_override_palette_even_when_equal_to_ses_defaults() {
     "##,
     )
     .unwrap();
+    for message in [
+        "theme.accent overrides theme.palette.accent",
+        "theme.onAccent overrides theme.palette.onAccent",
+        "theme.background overrides the catppuccin-mocha preset",
+    ] {
+        assert!(cfg.resolved.warnings.iter().any(|w| w.contains(message)));
+    }
     let t = cfg.theme;
     assert_eq!(t.font, "Example");
     assert_eq!(t.background, Color(0));
@@ -90,7 +97,7 @@ fn old_light_config_inherits_new_roles_without_carrying_black_surfaces() {
 }
 
 #[test]
-fn reject_invalid_patches_and_low_contrast_after_resolution() {
+fn reject_invalid_patches() {
     for (source, detail) in [
         ("preset = 'typo'", "theme.preset"),
         ("preset = ''", "theme.preset"),
@@ -98,6 +105,17 @@ fn reject_invalid_patches_and_low_contrast_after_resolution() {
         ("palette.font = 'x'", "font"),
         ("palette.accent = '#ABC'", "expected #RRGGBB"),
         ("palette.foreground = '#abcdff00'", "expected #RRGGBB"),
+        ("preset = 'tokyo-night-day'\niconFont = ''", "iconFont"),
+        ("preset = 'material-3'\nradius = 4", "theme.radius"),
+    ] {
+        let err = Config::parse(&format!("[theme]\n{source}")).unwrap_err();
+        assert!(err.contains(detail), "Expected {detail}: {err}");
+    }
+}
+
+#[test]
+fn warn_about_low_contrast_without_changing_the_user_palette() {
+    for (source, detail) in [
         ("palette.warning = '#151515'", "warning/background"),
         ("palette.surface = '#ffffff'", "foreground/surface"),
         (
@@ -112,10 +130,48 @@ fn reject_invalid_patches_and_low_contrast_after_resolution() {
             "preset = 'catppuccin-latte'\naccent = '#eeeeee'",
             "accent/onAccent",
         ),
-        ("preset = 'tokyo-night-day'\niconFont = ''", "iconFont"),
-        ("preset = 'material-3'\nradius = 4", "theme.radius"),
     ] {
-        let err = Config::parse(&format!("[theme]\n{source}")).unwrap_err();
-        assert!(err.contains(detail), "Expected {detail}: {err}");
+        for version in [1, 2] {
+            let cfg = Config::parse(&format!("version={version}\n[theme]\n{source}")).unwrap();
+            assert!(
+                cfg.resolved
+                    .warnings
+                    .iter()
+                    .any(|w| w.contains(detail) && w.contains("contrast")),
+                "{source}: {:?}",
+                cfg.resolved.warnings
+            );
+        }
+    }
+    let cfg = Config::parse(
+        "version=2\n[theme.palette]\naccent='#010101'\n[outputs.DP-1.layout]\ncenter=['clock']",
+    )
+    .unwrap();
+    assert_eq!(cfg.theme.accent, Color(0x010101));
+    assert_eq!(
+        cfg.resolved
+            .warnings
+            .iter()
+            .filter(|w| w.contains("accent/onAccent"))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn radius_is_a_square_corner_compatibility_field() {
+    for version in [1, 2] {
+        let source = format!("version={version}\n[theme]\nradius=");
+        assert_eq!(
+            Config::parse(&format!("{source}0")).unwrap().theme,
+            Theme::default()
+        );
+        for value in ["-1", "4", "65536"] {
+            let error = Config::parse(&format!("{source}{value}")).unwrap_err();
+            assert!(
+                error.contains("theme.radius") && error.contains("square corners"),
+                "{error}"
+            );
+        }
     }
 }

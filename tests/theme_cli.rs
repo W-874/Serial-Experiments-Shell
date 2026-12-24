@@ -51,7 +51,10 @@ fn exports_are_repeatable_offline_and_match_the_renderers_roles() {
         assert_eq!(css.lines().count(), theme.colors().len() + 2);
         assert!(css.contains(&format!("--ses-on-accent: {};", theme.on_accent)));
         let toml = run(&["show", "--preset", name]);
-        assert_eq!(Config::parse(&toml).unwrap().theme, theme);
+        let cfg = Config::parse(&toml).unwrap();
+        assert_eq!(cfg.theme, theme);
+        assert!(cfg.resolved.declarative && cfg.resolved.warnings.is_empty());
+        assert!(!toml.contains("radius"));
         assert_eq!(run(&["check", "--preset", name]), format!("OK {name}\n"));
     }
     let licenses = run(&["licenses"]);
@@ -79,8 +82,8 @@ fn explicit_config_reads_no_assets_and_templates_only_interpolate_colors() {
         preset = "tokyo-night"
         font = "/missing/private-font"
         mediaCover = "/missing/private-art"
-        accent = "#AABBCD"
         [theme.palette]
+        accent = "#AABBCD"
         border = "#234567"
         [modules]
         wallpaper = true
@@ -119,8 +122,31 @@ fn explicit_config_reads_no_assets_and_templates_only_interpolate_colors() {
     fs::write(&tpl, vec![b'x'; 65_537]).unwrap();
     fail(&args);
     assert!(!marker.exists());
+    fs::write(
+        &cfg,
+        "version=2\n[theme]\naccent='#000000'\n[theme.palette]\naccent='#FFFFFF'",
+    )
+    .unwrap();
+    for action in ["check", "export"] {
+        let output = command()
+            .args([action, "--config", cfg_str])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let warnings = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            warnings.contains("contrast")
+                && warnings.contains("theme.accent overrides theme.palette.accent")
+        );
+        if action == "export" {
+            let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(json["colors"]["accent"], "#000000");
+        } else {
+            assert_eq!(output.stdout, b"OK ses\n");
+        }
+    }
     for bad in [
-        "[theme]\naccent='#000000'",
+        "[theme]\naccent='#xyzxyz'",
         "[theme]\npreset='typo'",
         "[theem]\npreset='ses'",
     ] {

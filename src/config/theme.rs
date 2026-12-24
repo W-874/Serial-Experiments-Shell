@@ -80,7 +80,7 @@ macro_rules! roles {
             cjk_font: Option<String>,
             icon_font: Option<String>,
             media_cover: Option<PathBuf>,
-            radius: u16,
+            radius: i64,
             $(#[serde(rename = $key)] $field: Option<Color>),+
         }
 
@@ -91,11 +91,14 @@ macro_rules! roles {
             pub cjk_font: String,
             pub icon_font: String,
             pub media_cover: Option<PathBuf>,
+            /// Legacy configuration field. All SES surfaces have square corners.
             pub radius: u16,
             $(pub $field: Color),+
         }
 
         impl Theme {
+            const ROLES: &'static [&'static str] = &[$($key),+];
+
             /// Excludes fonts, paths and geometry from the public color data.
             pub fn colors(&self) -> BTreeMap<&'static str, Color> {
                 BTreeMap::from([$(($key, self.$field)),+])
@@ -110,7 +113,7 @@ macro_rules! roles {
                     cjk_font: self.cjk_font.unwrap_or_else(|| "Noto Sans CJK SC".into()),
                     icon_font: self.icon_font.unwrap_or_else(|| "JetBrainsMono Nerd Font".into()),
                     media_cover: self.media_cover,
-                    radius: self.radius,
+                    radius: 0,
                     $($field: self.$field.or(self.palette.$field).unwrap_or(base.$field)),+
                 };
                 // Preserve the appearance of existing SES configurations,
@@ -152,6 +155,9 @@ impl TryFrom<RawTheme> for Theme {
     type Error = String;
 
     fn try_from(input: RawTheme) -> Result<Self, String> {
+        if input.radius != 0 {
+            return Err("theme.radius is a compatibility setting. SES uses square corners. Remove this field or use 0.".into());
+        }
         let id = input.preset.as_deref().unwrap_or("ses");
         let preset = PRESETS
             .iter()
@@ -176,9 +182,6 @@ impl Theme {
     }
 
     fn validate(&self) -> Result<(), String> {
-        if self.radius != 0 {
-            return Err("theme.radius must be 0".into());
-        }
         for (key, value) in [
             ("font", &self.font),
             ("iconFont", &self.icon_font),
@@ -196,16 +199,44 @@ impl Theme {
             }
         }
 
-        let check = |a: &str, b: &str, fg: Color, bg: Color, min: f32| {
-            if fg.contrast(bg) < min {
-                return Err(format!("theme.{a}/{b} contrast must be at least {min}:1"));
+        Ok(())
+    }
+
+    // Run once for the whole session. Output patches cannot override the theme.
+    pub(super) fn collect_warnings(&self, raw: Option<&toml::Table>, warnings: &mut Vec<String>) {
+        let Some(raw) = raw else { return };
+        let palette = raw.get("palette").and_then(toml::Value::as_table);
+        for &key in Self::ROLES {
+            if !raw.contains_key(key) {
+                continue;
             }
-            Ok(())
+            if palette.is_some_and(|p| p.contains_key(key)) {
+                warnings.push(format!(
+                    "theme.{key} overrides theme.palette.{key}. Keep only one setting."
+                ));
+            } else if self.preset != "ses" {
+                warnings.push(format!(
+                    "theme.{key} overrides the {} preset. Remove this field to follow the preset.",
+                    self.preset
+                ));
+            }
+        }
+        self.contrast_warnings(warnings);
+    }
+
+    fn contrast_warnings(&self, warnings: &mut Vec<String>) {
+        let mut check = |a: &str, b: &str, fg: Color, bg: Color, min: f32| {
+            let ratio = fg.contrast(bg);
+            if ratio < min {
+                warnings.push(format!(
+                    "theme.{a}/{b} contrast is {ratio:.2}:1 (recommended at least {min}:1)"
+                ));
+            }
         };
-        check("accent", "onAccent", self.accent, self.on_accent, 4.5)?;
-        check("foreground", "hover", self.foreground, self.hover, 4.5)?;
+        check("accent", "onAccent", self.accent, self.on_accent, 4.5);
+        check("foreground", "hover", self.foreground, self.hover, 4.5);
         for (key, bg) in [("background", self.background), ("surface", self.surface)] {
-            check("foreground", key, self.foreground, bg, 4.5)?;
+            check("foreground", key, self.foreground, bg, 4.5);
             for (role, fg) in [
                 ("accent", self.accent),
                 ("secondary", self.secondary),
@@ -213,10 +244,9 @@ impl Theme {
                 ("success", self.success),
                 ("warning", self.warning),
             ] {
-                check(role, key, fg, bg, 3.0)?;
+                check(role, key, fg, bg, 3.0);
             }
         }
-        Ok(())
     }
 }
 
@@ -228,6 +258,9 @@ mod tests {
     fn builtins_keep_controls_distinct_in_each_state() {
         for name in Theme::presets() {
             let t = Theme::from_preset(name).unwrap();
+            let mut warnings = vec![];
+            t.contrast_warnings(&mut warnings);
+            assert!(warnings.is_empty(), "{name}: {warnings:?}");
             assert!(t.accent.contrast(t.track) >= 3., "{name} slider");
             for bg in [t.background, t.surface] {
                 assert!(t.disabled.contrast(bg) >= 2., "{name} disabled");
