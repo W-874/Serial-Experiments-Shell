@@ -48,6 +48,7 @@ pub struct Shell {
     pub(crate) wake: Option<smithay_client_toolkit::reexports::calloop::ping::Ping>,
     pub(super) programs: Option<super::search::Programs>,
     pub(super) catalog: super::search::Catalog,
+    pub(super) icon_job: Option<std::sync::mpsc::Receiver<super::search::IconBatch>>,
     pub(super) search: super::search::Search,
     pub(super) clips: super::clips::Clips,
     pub(crate) editor_epoch: u64,
@@ -78,6 +79,7 @@ impl Shell {
             wake: None,
             programs: None,
             catalog: Default::default(),
+            icon_job: None,
             search: Default::default(),
             clips: Default::default(),
             editor_epoch: 0,
@@ -627,6 +629,17 @@ impl Shell {
     }
     pub fn activate(&mut self, output: &str, action: Action, value: Option<u8>, now: Instant) {
         match action {
+            Action::Page(Page::Main(module)) | Action::Entry(module)
+                if !self.cfg.on_output(output, module) =>
+            {
+                return;
+            }
+            Action::Page(Page::Confirm(SessionAction::Lock))
+            | Action::Device(Command::Session(SessionAction::Lock))
+                if !self.cfg.on_output(output, Lock) =>
+            {
+                return;
+            }
             Action::Entry(module) if self.available(module) => match module {
                 Mic if self.state().has_input() && !self.state().read_only() => {
                     self.command(Command::Mic)

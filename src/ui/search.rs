@@ -142,9 +142,8 @@ pub(super) struct Programs {
     error: Option<&'static str>,
     wake: Ping,
     icons: crate::cache::Cache<String, Option<crate::backend::Artwork>>,
-    images: Option<Receiver<IconBatch>>,
 }
-type IconBatch = Vec<(String, Option<crate::backend::Artwork>)>;
+pub(super) type IconBatch = Vec<(String, Option<crate::backend::Artwork>)>;
 
 impl Programs {
     pub(super) fn into_catalog(self) -> Catalog {
@@ -170,7 +169,6 @@ impl Programs {
             error: None,
             wake,
             icons: crate::cache::Cache::new(48, 512 * 1024),
-            images: None,
         };
         if catalog.loading.is_some() {
             programs.pending = catalog.loading;
@@ -264,7 +262,7 @@ impl Shell {
     }
     pub(crate) fn request_icons(&mut self) {
         let Some(p) = &mut self.programs else { return };
-        if p.images.is_some() {
+        if self.icon_job.is_some() {
             return;
         }
         let Some(index) = &p.index else {
@@ -307,24 +305,30 @@ impl Shell {
             })
             .is_ok()
         {
-            p.images = Some(rx);
+            self.icon_job = Some(rx);
         }
     }
     pub(crate) fn receive_background(&mut self) -> bool {
+        // Keep one job across picker lifetimes. Late completions carry
+        // icon names, never entry indices or application activation requests.
+        let icons = match self.icon_job.as_ref().map(Receiver::try_recv) {
+            None | Some(Err(TryRecvError::Empty)) => None,
+            Some(result) => {
+                self.icon_job = None;
+                result.ok()
+            }
+        };
         let Some(programs) = &mut self.programs else {
             self.catalog.receive();
             return false;
         };
         let mut updated = false;
-        if let Some(rx) = &programs.images
-            && let Ok(icons) = rx.try_recv()
-        {
+        if let Some(icons) = icons {
             for (name, image) in icons {
                 let bytes =
                     name.capacity() + image.as_ref().map_or(0, |art| art.pixels().data().len());
                 let _ = programs.icons.insert(name, image, bytes);
             }
-            programs.images = None;
             updated = true;
         }
         let Some(rx) = &programs.pending else {
