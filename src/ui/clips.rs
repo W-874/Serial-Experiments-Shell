@@ -46,6 +46,11 @@ impl Shell {
     pub(super) fn configure_clips(&mut self, cfg: &crate::clipboard::Settings) {
         let changed = cfg.privacy != self.cfg.clipboard.privacy;
         if changed {
+            if self.clipboard_panel() {
+                self.clips.confirm = false;
+                self.search = Default::default();
+                self.editor_epoch = self.editor_epoch.wrapping_add(1);
+            }
             self.clips.paused = cfg.privacy;
         }
         if let Some(client) = &mut self.clips.client {

@@ -465,9 +465,12 @@ impl App {
                     // Only an explicit keyboard invocation or editor needs it.
                     surface.keyboard(if self.shell.external_prompt() || self.keyboard.is_none() {
                         Keyboard::None
-                    } else if self.shell.panel.as_ref().is_some_and(|p| p.keyboard_open)
-                        || self.shell.search_text().is_some()
-                        || self.shell.approval().is_some()
+                    } else if self.shell.panel.as_ref().is_some_and(|p| {
+                        // A click inside Controls already focuses the OnDemand
+                        // layer. Changing its mode to edit a nested clipboard
+                        // makes niri revoke focus on Back and close the parent.
+                        p.keyboard_open || matches!(p.root, Module::Launcher | Module::Clipboard)
+                    }) || self.shell.approval().is_some()
                     {
                         Keyboard::Exclusive
                     } else {

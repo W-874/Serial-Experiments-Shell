@@ -581,14 +581,19 @@ outputs.HEADLESS-1.modules.clipboard.enable = false
     print("Clipboard and OSD follow connected outputs and respect global service policy")
 
 
-def exercise_back(s):
+def exercise_back(s, nested):
     private_env(s)
     s.seat()
+    if nested:
+        s.nest_niri()
     s.start(config='version=2\nlayout.right=["control-center"]\nlayout.control-center=["clipboard"]')
     expect(s, listening=True)
     copy(s, b"abcd")
     expect(s, count=1)
-    s.ses("open", "control-center")
+    if nested:
+        s.click(1350, 13)
+    else:
+        s.ses("open", "control-center")
     def panel():
         return s.ses("stats")["outputs"][0]["panel"]
     home = until(panel, message="control center")
@@ -596,6 +601,7 @@ def exercise_back(s):
         time.sleep(.1)
         s.click(home["x"] + 100, home["y"] + 30)
         until(lambda: (panel() or {}).get("height", 0) > home["height"], message="nested clipboard")
+        s.wait(lambda st: st["keyboardFocus"], "nested clipboard focus")
         s.run("wtype", "-s", "70", "bcd")
         expect(s, matches=1)
         # Place the caret before the query, below the Back header.
@@ -607,7 +613,29 @@ def exercise_back(s):
         else:
             s.key("Escape")
         until(lambda: panel() == home, message="back to control center via " + method)
+        # A compositor can revoke focus a dispatch after drawing the parent.
+        time.sleep(.15)
+        assert panel() == home
         expect(s, count=1)
+    # Explicit privacy changes retire a pending destructive action and
+    # private query. Returning to the picker must never arm Enter to clear.
+    s.change('version=2\nlayout.right=["clipboard"]')
+    s.click(1350, 13)
+    s.wait(lambda st: st["panel"] == "clipboard" and st["keyboardFocus"], "direct picker")
+    s.run("wtype", "-s", "70", "zzz")
+    expect(s, matches=0)
+    s.key("F3")
+    until(lambda: (panel() or {}).get("height") == 140, message="clear confirmation")
+    s.change('version=2\nlayout.right=["clipboard"]\nmodules.clipboard.privacy=true')
+    expect(s, privacy=True)
+    until(lambda: panel() and panel()["height"] != 140, message="confirmation retired")
+    s.change('version=2\nlayout.right=["clipboard"]')
+    expect(s, privacy=False, count=1, matches=1)
+    assert s.ses("stats")["panel"] == "clipboard"
+    s.key("F2")
+    expect(s, privacy=True)
+    s.key("F2")
+    expect(s, privacy=False, matches=1)
     s.stop()
 
 
@@ -618,8 +646,9 @@ def main():
     args = parser.parse_args()
     with Session(args.binary) as s:
         exercise_output_permissions(s)
-    with Session(args.binary) as s:
-        exercise_back(s)
+    for nested in (False, True):
+        with Session(args.binary) as s:
+            exercise_back(s, nested)
     with Session(args.binary) as s:
         exercise(s, args.shots)
     with Session(args.binary) as s:

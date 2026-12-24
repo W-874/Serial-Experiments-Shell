@@ -604,7 +604,17 @@ impl PointerHandler for App {
                 continue;
             }
             if matches!(ev.kind, Enter { .. }) {
-                self.motion(index, role, x, y);
+                // Mapping a tooltip can re-enter the layer under a stationary
+                // pointer. Only actual motion may supersede keyboard navigation.
+                if self
+                    .shell
+                    .panel
+                    .as_ref()
+                    .and_then(|p| p.focused())
+                    .is_none()
+                {
+                    self.motion(index, role, x, y);
+                }
                 continue;
             }
             let Some(frame) = self.view(index, role) else {
