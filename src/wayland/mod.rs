@@ -10,6 +10,7 @@ mod osd;
 mod reload;
 mod selection;
 mod surface;
+pub use surface::Buffers;
 mod wallpaper;
 mod watch;
 

@@ -276,3 +276,8 @@ mod tests {
         }
     }
 }
+
+mod conversation;
+mod desktop;
+pub use conversation::*;
+pub use desktop::{Mode, run};

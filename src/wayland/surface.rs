@@ -79,7 +79,7 @@ struct Slot {
     contents: Option<Scene>,
     private: bool,
 }
-struct Buffers {
+pub struct Buffers {
     pool: SlotPool,
     slots: Vec<Slot>,
     front: Option<usize>,
@@ -106,7 +106,7 @@ impl Drop for Buffers {
     }
 }
 impl Buffers {
-    fn new(shm: &Shm, size: Rect) -> Result<Self, String> {
+    pub fn new(shm: &Shm, size: Rect) -> Result<Self, String> {
         let pixels = i64::from(size.w) * i64::from(size.h);
         if !crate::render::valid_buffer(size) {
             return Err("invalid wl_shm dimensions".into());
@@ -142,7 +142,7 @@ impl Buffers {
         Ok(self.slots.len() - 1)
     }
 
-    fn render(
+    pub fn render(
         &mut self,
         renderer: &mut Renderer,
         surface: &WlSurface,

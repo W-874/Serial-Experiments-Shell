@@ -908,9 +908,13 @@ name = "ses-auth-ui"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "rustix",
  "ses",
+ "smithay-client-toolkit",
  "tiny-skia",
  "unicode-segmentation",
+ "wayland-client",
+ "wayland-protocols",
  "zeroize",
 ]
 
@@ -920,6 +924,16 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "ses-lock"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "pkg-config",
+ "rustix",
+ "ses-auth-ui",
 ]
 
 [[package]]

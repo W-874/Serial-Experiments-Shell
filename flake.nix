@@ -23,7 +23,7 @@
           base = with pkgs; [ rustc cargo rustfmt clippy pkg-config ];
           shell = packages: pkgs.mkShell {
             packages = base ++ packages;
-            buildInputs = [ pkgs.libxkbcommon pkgs.dbus pkgs.libpulseaudio ];
+            buildInputs = [ pkgs.libxkbcommon pkgs.dbus pkgs.libpulseaudio pkgs.pam ];
           };
         in {
           default = shell [ ];
@@ -79,11 +79,11 @@
             };
             cargoLock.lockFile = ./Cargo.lock;
             nativeBuildInputs = [ pkgs.pkg-config ];
-            buildInputs = [ pkgs.libxkbcommon pkgs.dbus pkgs.libpulseaudio ];
+            buildInputs = [ pkgs.libxkbcommon pkgs.dbus pkgs.libpulseaudio pkgs.pam ];
             # Font-dependent tests run explicitly on the developer's system.
             # Neither the pure build nor the installed package selects fonts.
             cargoTestFlags = [
-              "--workspace" "--lib" "--test" "interaction" "--test" "modules" "--test" "public_components" "--test" "resources" "--test" "services" "--test" "declarative"
+              "-p" "ses" "-p" "ses-components" "--lib" "--test" "interaction" "--test" "modules" "--test" "public_components" "--test" "resources" "--test" "services" "--test" "declarative"
               "--test" "config_reference" "--test" "themes" "--test" "theme_cli"
             ];
           };
