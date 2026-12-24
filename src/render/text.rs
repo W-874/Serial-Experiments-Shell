@@ -532,6 +532,7 @@ mod tests {
             Icon::BellOff,
             Icon::Delete,
             Icon::Terminal,
+            Icon::Tray,
             Icon::Share,
             Icon::Close,
             Icon::Info,

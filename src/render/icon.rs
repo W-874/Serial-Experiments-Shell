@@ -42,6 +42,7 @@ pub enum Icon {
     Delete,
     Terminal,
     Clipboard,
+    Tray,
     Share,
     Close,
     Info,
@@ -92,6 +93,7 @@ impl Icon {
             Self::Bell => ('\u{f009c}', "!"),          // md-bell_outline
             Self::BellOff => ('\u{f0a91}', "X"),       // md-bell_off_outline
             Self::Delete => ('\u{ea81}', "X"),         // cod-trash
+            Self::Tray => ('\u{f00a}', "[]"),          // fa-th
             Self::Clipboard => ('\u{f0ea}', "CP"),     // fa-clipboard
             Self::Terminal => ('\u{f489}', ">_"),      // oct-terminal
             Self::Share => ('\u{f1514}', "S"),         // md-share_variant_outline
