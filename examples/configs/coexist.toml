@@ -1,13 +1,13 @@
-[bar]
-left = ["workspaces", "window-title"]
-right = ["audio", "network", "battery", "control-center"]
+version = 2
 
+# Leave the tray, notifications and session controls to your other shell.
 [modules]
-launcher = false
-notifications = false
-tray = false
-clipboard = false
-wallpaper = false
-osd = false
-power = false
-lock = false
+calendar.enable = true
+media.enable = true
+
+[layout]
+left = ["workspaces", "window-title"]
+center = ["clock"]
+right = ["audio", "network", "battery", "control-center"]
+control-center = ["bluetooth", "brightness", "microphone"]
+hidden = ["calendar", "media"]

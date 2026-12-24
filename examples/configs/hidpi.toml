@@ -1,10 +1,19 @@
+version = 2
+
 # Set the output scale in your compositor. These sizes are logical pixels.
-[bar]
+[modules]
+calendar.enable = true
+media.enable = true
+
+[layout]
 height = 30
 left = ["workspaces", "window-title"]
+center = ["clock"]
 right = ["audio", "network", "battery", "control-center"]
 iconOnly = ["network", "battery"]
+control-center = ["bluetooth", "brightness", "microphone", "power", "lock"]
+hidden = ["calendar", "media"]
 
-[outputs."eDP-1"]
+[outputs.eDP-1.layout]
 height = 32
 iconOnly = ["audio", "network", "battery"]

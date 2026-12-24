@@ -1,7 +1,17 @@
+version = 2
+
 # In-process fixture only. Does not start a discovery or transfer service.
 [extensions.nearby]
 enable = true
 snapshot = "../fixtures/nearby.json"
 
-[bar]
+[modules]
+calendar.enable = true
+media.enable = true
+
+[layout]
+left = ["launcher", "workspaces", "window-title"]
+center = ["clock"]
 right = ["nearby", "bluetooth", "network", "audio", "brightness", "battery", "control-center", "power"]
+control-center = ["microphone", "lock"]
+hidden = ["calendar", "media"]

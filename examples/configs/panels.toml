@@ -1,10 +1,15 @@
-# Run "ses open audio" in another terminal.
-[bar]
-enable = false
+version = 2
 
+# Run "ses open audio" in another terminal.
 [services]
 readOnly = true
 
+[layout]
+enable = false
+control-center = ["audio", "microphone", "network", "bluetooth", "battery", "brightness"]
+hidden = ["clock", "calendar", "media"]
+
 [modules]
-power = false
-launcher = false
+clock.enable = true
+calendar.enable = true
+media.enable = true

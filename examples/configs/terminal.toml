@@ -1,10 +1,20 @@
-# Requires foot in PATH for entries with Terminal=true.
-[launcher]
-terminal = ["foot", "--"]
-history = false
+version = 2
 
 [modules]
-launcher = true
+calendar.enable = true
+media.enable = true
+
+[layout]
+left = ["launcher", "workspaces", "window-title"]
+center = ["clock"]
+right = ["bluetooth", "network", "audio", "brightness", "battery", "control-center", "power"]
+control-center = ["microphone", "lock"]
+hidden = ["calendar", "media"]
+
+# Requires foot in PATH for entries with Terminal=true.
+[modules.launcher]
+terminal = ["foot", "--"]
+history = false
 
 [services]
 externalAgents = true

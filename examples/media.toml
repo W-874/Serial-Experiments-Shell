@@ -1,14 +1,11 @@
-# A standalone player. "ses toggle hub" opens it without a Bar or calendar.
-[bar]
-enable = false
+version = 2
 
+# Open the player with "ses toggle hub". The clock panel hosts the player.
 [modules]
-calendar = false
-notifications = false
-media = true
-network = false
-bluetooth = false
-audio = false
-microphone = false
-battery = false
-brightness = false
+clock.enable = true
+calendar.enable = false
+media.enable = true
+
+[layout]
+enable = false
+hidden = ["clock", "media"]

@@ -1,38 +1,39 @@
-# Use in a dedicated session. Includes background services.
-[bar]
+version = 2
+
+# Use in a dedicated session. SES provides notifications and the tray.
+[layout]
+left = ["launcher", "workspaces", "window-title"]
+center = ["clock"]
 right = ["tray", "bluetooth", "network", "audio", "brightness", "battery", "control-center", "power"]
+control-center = ["clipboard", "microphone", "lock", "power-profiles"]
+hidden = ["calendar", "media", "notifications"]
 
 [modules]
-notifications = true
-tray = true
-osd = true
-wallpaper = true
-power-profiles = true
-clipboard = true
+calendar.enable = true
+media.enable = true
+osd.enable = true
+launcher.history = false
+bluetooth.agent = true
 
-[clipboard]
+[modules.clipboard]
 # Start paused. Press F2 in the clipboard panel to begin collecting.
+enable = true
 privacy = true
 historyLimit = 25
 maxBytes = 8388608
 
-[launcher]
-history = false
-
-[controlCenter]
-pinned = ["clipboard", "microphone", "lock"]
-exclude = ["keyboard", "display"]
-
-[tray]
+[modules.tray]
+enable = true
 maxItems = 6
 
-[wallpaper]
+[modules.wallpaper]
+mode = "fill"
 color = "#172033"
 
-[notifications]
+[modules.notifications]
+enable = true
 timeoutMs = 4000
 historyLimit = 30
 
 [services]
 externalAgents = true
-bluetoothAgent = true

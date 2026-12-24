@@ -1,13 +1,29 @@
-# Other outputs inherit the built-in full Bar. Choose real output names here.
-[outputs.eDP-1]
-right = ["network", "audio", "battery", "control-center", "power"]
+version = 2
 
-[outputs.DP-1]
+[modules]
+calendar.enable = true
+media.enable = true
+
+[layout]
+left = ["launcher", "workspaces", "window-title"]
+center = ["clock"]
+right = ["bluetooth", "network", "audio", "brightness", "battery", "control-center", "power"]
+control-center = ["microphone", "lock"]
+hidden = ["calendar", "media"]
+
+# Replace these connector names with your own. Other outputs inherit the layout above.
+[outputs.eDP-1.layout]
+right = ["network", "audio", "battery", "control-center", "power"]
+control-center = ["bluetooth", "brightness", "microphone", "lock"]
+
+[outputs.DP-1.layout]
 height = 30
 left = ["workspaces", "window-title"]
 right = ["audio", "control-center", "power"]
-# Keep the volume button and its tooltip on this output, without the label.
+control-center = ["bluetooth", "network", "brightness", "battery", "microphone", "lock"]
+# Keep the volume button and its tooltip here, without the label.
 iconOnly = ["audio"]
 
-[outputs.HDMI-A-1]
+# Only hide the bar. Panels are still available through the CLI.
+[outputs.HDMI-A-1.layout]
 enable = false

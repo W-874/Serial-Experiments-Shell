@@ -1,3 +1,16 @@
+version = 2
+
+[modules]
+calendar.enable = true
+media.enable = true
+
+[layout]
+left = ["launcher", "workspaces", "window-title"]
+center = ["clock"]
+right = ["bluetooth", "network", "audio", "brightness", "battery", "control-center", "power"]
+control-center = ["microphone", "lock"]
+hidden = ["calendar", "media"]
+
 [theme]
 preset = "ses"
 

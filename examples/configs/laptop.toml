@@ -1,16 +1,18 @@
-[bar]
+version = 2
+
+[layout]
 left = ["launcher", "workspaces"]
+center = ["clock"]
 right = ["network", "audio", "brightness", "battery", "control-center"]
 iconOnly = ["network", "brightness"]
+control-center = ["bluetooth", "microphone", "power-profiles", "power", "lock"]
+hidden = ["calendar", "media"]
 
 [modules]
-power-profiles = true
-osd = true
-
-[controlCenter]
-pinned = ["bluetooth", "microphone", "power"]
-exclude = ["display", "keyboard"]
+calendar.enable = true
+media.enable = true
+osd.enable = true
+audio.volumeLimit = 85
 
 [services]
-volumeLimit = 85
 externalAgents = true

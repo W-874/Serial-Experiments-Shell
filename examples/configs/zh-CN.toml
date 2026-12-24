@@ -1,15 +1,19 @@
-# Start Fcitx5 with its Wayland frontend and select Rime in your session.
+version = 2
+
+# 在 Wayland 会话中启动 Fcitx5 并选择中文输入法。
 [theme]
 font = "JetBrains Mono"
 cjkFont = "Noto Sans CJK SC"
 iconFont = "JetBrainsMono Nerd Font"
 
 [modules]
-launcher = true
+launcher.history = false
+calendar.enable = true
+media.enable = true
 
-[launcher]
-history = false
-
-[bar]
+[layout]
 left = ["launcher", "workspaces", "window-title"]
+center = ["clock"]
 right = ["network", "audio", "control-center"]
+control-center = ["bluetooth", "brightness", "battery", "microphone", "power", "lock"]
+hidden = ["calendar", "media"]

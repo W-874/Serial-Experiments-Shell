@@ -1,14 +1,13 @@
-[bar]
+version = 2
+
+[layout]
+left = ["launcher", "workspaces", "window-title"]
+center = ["clock"]
 right = ["network", "microphone", "audio", "control-center", "power"]
+control-center = ["bluetooth", "lock"]
+hidden = ["calendar", "media"]
 
 [modules]
-battery = false
-brightness = false
-power-profiles = false
-
-[controlCenter]
-pinned = ["bluetooth", "lock"]
-autoCollect = false
-
-[services]
-volumeLimit = 95
+audio.volumeLimit = 95
+calendar.enable = true
+media.enable = true
