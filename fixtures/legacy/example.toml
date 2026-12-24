@@ -1,0 +1,27 @@
+# Use this example if your icons come from Symbols Nerd Font.
+# For the current icon font, start with examples/compact.toml.
+[bar]
+height = 26
+center = ["clock"]
+left = ["launcher", "workspaces", "window-title"]
+right = [
+  "network", "audio", "battery",
+  "control-center", "power",
+]
+
+# Keep Bluetooth and brightness available through the control center.
+[modules]
+bluetooth = true
+brightness = true
+notifications = true
+
+[controlCenter]
+autoCollect = true
+exclude = ["clipboard"]
+
+[theme]
+font = "JetBrains Mono"
+iconFont = "Symbols Nerd Font"
+radius = 0
+background = "#000000"
+accent = "#7dcfff"

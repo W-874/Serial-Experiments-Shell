@@ -1,0 +1,22 @@
+[theme]
+background = "#000000"
+accent = "#7dcfff"
+font = "JetBrains Mono"
+cjkFont = "Noto Sans CJK SC"
+iconFont = "JetBrainsMono Nerd Font"
+radius = 0
+
+[bar]
+height = 26
+left = ["launcher", "workspaces", "window-title"]
+center = ["clock"]
+right = ["network", "audio", "battery", "control-center", "power"]
+
+[controlCenter]
+autoCollect = true
+exclude = ["clipboard"]
+
+[modules]
+bluetooth = true
+brightness = true
+notifications = true
