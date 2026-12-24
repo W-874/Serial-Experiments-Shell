@@ -1,4 +1,6 @@
 //! Export the checked defaults and migrate without touching the source file.
+mod presets;
+
 use super::*;
 use std::{fs, io::Write, os::unix::fs::OpenOptionsExt};
 use toml::{Table, Value as V};
@@ -163,33 +165,58 @@ fn output(t: &Table) -> Result<String, String> {
     Ok(text)
 }
 pub fn defaults() -> Result<String, String> {
-    let mut doc = export(
-        include_str!("../../examples/configs/defaults.toml"),
-        &Config::default(),
-    )?;
-    doc["modules"]["wallpaper"]["mode"] = V::from("fill");
-    output(&doc)
+    Ok(presets::DEFAULT.to_owned())
 }
+
+const HELP: &str = "Usage:
+  ses config presets
+  ses config defaults [--preset NAME] [--format toml|nix|json] [--settings-only]
+  ses config init [--config FILE]
+  ses config show [--config FILE] [--output NAME] [--module ID]
+  ses config migrate [--config FILE]
+
+Defaults prints a preset to stdout. Nix output is a Home Manager module.
+Use --format nix --settings-only for a programs.ses.settings attribute set.
+Init creates a file without overwriting. Migrate writes version 2 TOML to stdout.
+";
+
 pub fn command(mut args: impl Iterator<Item = String>) -> Result<String, String> {
-    let op = args
-        .next()
-        .ok_or("expected init, defaults, show or migrate")?;
+    let op = args.next().ok_or(HELP)?;
+    match op.as_str() {
+        "--help" | "-h" | "help" if args.next().is_none() => return Ok(HELP.into()),
+        "presets" if args.next().is_none() => return Ok(presets::list()),
+        "defaults" => return presets::export(args),
+        "init" | "show" | "migrate" => {}
+        _ => return Err(HELP.into()),
+    }
     let mut path = None;
     let mut screen = None;
     let mut query = None;
     while let Some(flag) = args.next() {
-        let value = args.next().ok_or("missing argument")?;
+        let value = args
+            .next()
+            .filter(|v| !v.is_empty() && !v.starts_with("--"))
+            .ok_or("missing argument. See ses config --help")?;
         match flag.as_str() {
-            "--config" => path = Some(PathBuf::from(value)),
-            "--output" if op == "show" => screen = Some(value),
-            "--module" if op == "show" => {
-                query = Some(Module::parse(&value).ok_or("unknown module")?)
+            "--config" if path.is_none() => path = Some(PathBuf::from(value)),
+            "--config" => {
+                return Err(
+                    "duplicate --config. Specify a single file. See ses config --help".into(),
+                );
             }
-            _ => return Err("unexpected argument".into()),
+            "--output" if op == "show" && screen.is_none() => screen = Some(value),
+            "--module" if op == "show" && query.is_none() => {
+                query = Some(Module::parse(&value).ok_or_else(|| {
+                    let names = Module::ALL
+                        .iter()
+                        .map(|m| m.id())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!("unknown module. Use --module with one of {names}")
+                })?)
+            }
+            _ => return Err("unexpected or repeated option. See ses config --help".into()),
         }
-    }
-    if op == "defaults" {
-        return defaults();
     }
     if op == "init" {
         let path = path
@@ -207,9 +234,6 @@ pub fn command(mut args: impl Iterator<Item = String>) -> Result<String, String>
             .map_err(|e| format!("{}: {e}", path.display()))?;
         file.write_all(data.as_bytes()).map_err(|e| e.to_string())?;
         return Ok(format!("Created {}\n", path.display()));
-    }
-    if !matches!(&*op, "show" | "migrate") {
-        return Err("expected init, defaults, show or migrate".into());
     }
     let optional = path.is_none() && op == "show";
     let path = path.or_else(Config::default_path).ok_or("no config path")?;

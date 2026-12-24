@@ -9,8 +9,21 @@ use std::collections::BTreeSet;
 #[test]
 fn expanded_defaults_match_omitted_settings() {
     let source = include_str!("../examples/configs/defaults.toml");
-    let defaults = Config::default();
-    assert_eq!(Config::parse(source).unwrap(), defaults);
+    let defaults = Config::parse(source).unwrap();
+    assert_eq!(
+        Config::parse(include_str!("fixtures/defaults-v1.toml")).unwrap(),
+        Config::default()
+    );
+    assert_eq!(
+        Config::load(
+            std::path::Path::new("tests/fixtures/no-such-config.toml"),
+            true
+        )
+        .unwrap(),
+        defaults
+    );
+    assert_eq!(ses::config::defaults().unwrap(), source);
+    assert_eq!(include_str!("../examples/declarative/default.toml"), source);
     assert!(!Config::parse("").unwrap().bar.enable);
     assert!(defaults.theme.media_cover.is_none());
     assert!(defaults.wallpaper.image.is_none());
@@ -144,12 +157,91 @@ fn all_cookbook_recipes_load() {
 #[test]
 fn clock_recipe_only_keeps_the_clock_and_its_calendar() {
     let config = Config::parse(include_str!("../examples/configs/clock.toml")).unwrap();
+    assert!(config.clock_calendar());
     for &module in Module::ALL {
         assert_eq!(
             config.enabled(module),
-            matches!(module, Module::Clock | Module::Calendar),
+            module == Module::Clock,
             "{}",
             module.id()
         );
     }
+}
+
+fn cli<const N: usize>(args: [&str; N]) -> Result<String, String> {
+    ses::config::command(args.map(str::to_owned).into_iter())
+}
+
+#[test]
+fn offline_presets_export_the_same_settings() {
+    let names = cli(["presets"]).unwrap();
+    assert_eq!(
+        names.lines().collect::<Vec<_>>(),
+        [
+            "default",
+            "minimal",
+            "clock",
+            "standalone",
+            "daily",
+            "lowMemory",
+            "multiMonitor"
+        ]
+    );
+    for name in names.lines() {
+        let text = cli(["defaults", "--preset", name]).unwrap();
+        assert_eq!(
+            text,
+            cli(["defaults", "--format", "toml", "--preset", name]).unwrap()
+        );
+        let cfg = Config::parse(&text).unwrap();
+        assert!(cfg.resolved.declarative);
+        let doc = toml::from_str::<toml::Table>(&text).unwrap();
+        assert_eq!(doc["version"].as_integer(), Some(2));
+        let json = cli(["defaults", "--preset", name, "--format", "json"]).unwrap();
+        let settings = serde_json::from_str::<toml::Table>(&json).unwrap();
+        assert_eq!(doc, settings, "{name}");
+        assert_eq!(
+            Config::parse(&toml::to_string(&settings).unwrap()).unwrap(),
+            cfg
+        );
+        let nix = cli(["defaults", "--preset", name, "--format", "nix"]).unwrap();
+        let attrs = cli([
+            "defaults",
+            "--preset",
+            name,
+            "--format",
+            "nix",
+            "--settings-only",
+        ])
+        .unwrap();
+        assert!(nix.starts_with("{ ... }:\n") && nix.contains("programs.ses = {"));
+        assert!(attrs.starts_with("{\n") && !attrs.contains("programs.ses"));
+        let tokens = |s: &str| s.split_whitespace().collect::<String>();
+        assert!(tokens(&nix).contains(&format!("settings={};", tokens(&attrs))));
+    }
+    assert_eq!(
+        cli(["defaults"]).unwrap(),
+        cli(["defaults", "--preset", "default"]).unwrap()
+    );
+}
+
+#[test]
+fn exports_reject_ambiguous_flags() {
+    assert!(cli(["--help"]).unwrap().contains("--settings-only"));
+    assert!(
+        cli(["show", "--module", "nonexistent"])
+            .unwrap_err()
+            .contains("clipboard")
+    );
+    assert!(cli(["show", "--config", "--config"]).is_err());
+    assert!(cli(["defaults", "--preset", "other"]).is_err());
+    assert!(cli(["defaults", "--format", "yaml"]).is_err());
+    assert!(cli(["defaults", "--format", "toml", "--settings-only"]).is_err());
+    assert!(cli(["defaults", "--format", "nix", "--format", "json"]).is_err());
+    assert!(cli(["defaults", "--preset", "minimal", "--preset", "daily"]).is_err());
+    assert!(
+        cli(["show", "--config", "a", "--config", "b"])
+            .unwrap_err()
+            .contains("duplicate")
+    );
 }
