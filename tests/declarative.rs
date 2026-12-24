@@ -41,7 +41,8 @@ fn explicit_intent_wins_and_sensitive_features_are_announced() {
     let cfg = parse(
         "layout.right=['tray','notifications','bluetooth','network']\nlayout.control-center=['clipboard','power-profiles']\nmodules.bluetooth.enable=false",
     );
-    assert_eq!(cfg.bar.right, [Tray, Notifications, Network, Controls]);
+    assert_eq!(cfg.bar.right, [Tray, Notifications, Network]);
+    assert!(cfg.local(Controls));
     assert_eq!(cfg.control_center.pinned, [Clipboard, PowerProfiles]);
     assert!(!cfg.services.network_agent && !cfg.services.bluetooth_agent);
     for text in [
@@ -194,4 +195,124 @@ fn show_preserves_output_only_modules() {
     assert!(!cfg.on_output("HDMI-A-1", Tray));
     assert!(!cfg.on_output("DP-2", Clock));
     assert_eq!(cfg.bar_for("DP-1").right, [Tray, Audio, Network]);
+}
+
+#[test]
+fn explicit_regions_never_repopulate_from_enabled_modules() {
+    let base = "version=2\nmodules.launcher.enable=true\nmodules.clock.enable=true\nmodules.audio.enable=true\nmodules.clipboard.enable=true\n";
+    let auto = parse(base);
+    assert_eq!(auto.bar.left, [Launcher]);
+    assert_eq!(auto.bar.center, [Clock]);
+    assert_eq!(auto.bar.right, [Audio, Controls]);
+    assert_eq!(auto.control_center.pinned, [Clipboard]);
+    assert!(auto.control_center.auto_collect);
+
+    let blank = parse(&format!(
+        "{base}layout.left=[]\nlayout.center=[]\nlayout.right=[]"
+    ));
+    assert!(!blank.bar.enable);
+    assert!(blank.bar.entries().next().is_none());
+    assert!(blank.local(Audio) && blank.local(Controls));
+    assert_eq!(blank.control_center.pinned, [Clipboard]);
+
+    let exact = parse(&format!(
+        "{base}layout.right=['network']\nlayout.control-center=[]"
+    ));
+    assert_eq!(exact.bar.right, [Network]);
+    assert!(exact.control_center.pinned.is_empty());
+    assert!(!exact.control_center.auto_collect);
+    assert!(exact.local(Audio) && exact.local(Clipboard));
+}
+
+#[test]
+fn an_output_can_move_an_inherited_item_without_repeating_every_region() {
+    let cfg = parse(
+        "layout.right=['network','audio']\noutputs.A.layout.left=['audio']\noutputs.B.layout.right=[]",
+    );
+    assert_eq!(cfg.bar_for("A").left, [Audio]);
+    assert_eq!(cfg.bar_for("A").right, [Network]);
+    assert!(cfg.bar_for("B").right.is_empty());
+    assert_eq!(cfg.bar_for("C").right, [Network, Audio]);
+    assert!(
+        Config::parse("outputs.A.layout.left=['audio']\noutputs.A.layout.center=['audio']")
+            .is_err()
+    );
+}
+
+#[test]
+fn reject_session_settings_on_any_output_even_when_off_or_inherited() {
+    for (module, field, value) in [
+        ("clipboard", "privacy", "true"),
+        ("clipboard", "historyLimit", "20"),
+        ("clipboard", "maxBytes", "65536"),
+        ("clipboard", "filterSensitive", "false"),
+        ("clipboard", "shortNumberFilter", "'off'"),
+        ("notifications", "historyLimit", "60"),
+        ("notifications", "timeoutMs", "1000"),
+        ("notifications", "quiet", "true"),
+        ("launcher", "history", "false"),
+        ("network", "agent", "true"),
+        ("bluetooth", "agent", "true"),
+        ("audio", "volumeLimit", "42"),
+        ("osd", "timeoutMs", "1200"),
+    ] {
+        let key = format!("modules.{module}.{field}");
+        let source = format!(
+            "version=2\n{key}={value}\noutputs.DP-1.enable=false\noutputs.DP-1.{key}={value}"
+        );
+        let message = Config::parse(&source).unwrap_err();
+        assert!(
+            message.contains("outputs.DP-1")
+                && message.contains(&key)
+                && message.contains("session-wide")
+                && message.contains("outside outputs"),
+            "{message}"
+        );
+    }
+    for module in ["notifications", "tray", "clipboard"] {
+        let input =
+            format!("modules.{module}.enable=false\noutputs.A.modules.{module}.enable=true");
+        assert!(Config::parse(&input).unwrap_err().contains("session-wide"));
+    }
+    let cfg = parse(
+        "modules.clipboard.privacy=true\noutputs.A.layout.right=['clipboard']\noutputs.A.modules.notifications.popups=false\noutputs.A.modules.notifications.maxVisible=1\noutputs.A.modules.launcher.terminal=['foot']\noutputs.A.modules.tray.maxItems=3",
+    );
+    let a = cfg.screen("A");
+    assert!(a.clipboard.privacy && a.local(Clipboard));
+    assert!(!a.notifications.popups);
+    assert_eq!(a.notifications.max_visible, 1);
+    assert_eq!(a.launcher.terminal, ["foot"]);
+    assert_eq!(a.tray.max_items, 3);
+}
+
+#[test]
+fn version_selection_preserves_legacy_defaults_without_guessing_mixed_syntax() {
+    let implicit = parse("theme.preset='ses'");
+    assert!(implicit.local(Audio) && !implicit.resolved.declarative);
+    assert!(
+        implicit
+            .resolved
+            .warnings
+            .iter()
+            .any(|w| w.contains("version = 1"))
+    );
+    let legacy = parse("version=1");
+    assert!(legacy.local(Audio) && !legacy.resolved.declarative);
+    for text in [
+        "",
+        "version=2",
+        "version=2\ntheme.preset='ses'",
+        "theme.preset='ses'\nlayout.center=['clock']",
+    ] {
+        let cfg = parse(text);
+        assert!(cfg.resolved.declarative && !cfg.local(Audio));
+    }
+    for text in [
+        "version=3",
+        "version=1\nlayout.right=[]",
+        "version=2\nbar.height=28",
+        "modules.audio=true\nlayout.left=['audio']",
+    ] {
+        assert!(Config::parse(text).is_err(), "{text}");
+    }
 }

@@ -390,7 +390,9 @@ impl Config {
             // A dangling user link is a configuration error. Falling back to
             // defaults could unexpectedly replace the declared service policy.
             Err(e) if optional && e.kind() == std::io::ErrorKind::NotFound && missing(path) => {
-                return Ok(Self::default());
+                // Keep the daemon, config init and the exported preset on the
+                // same resolver. An existing empty file follows the v2 path.
+                Self::parse(&defaults()?)?
             }
             Err(e) => return Err(format!("{}: {e}", path.display())),
         };
@@ -460,6 +462,15 @@ impl Config {
                 .screens
                 .values()
                 .any(|s| !s.resolved.off && s.local(m))
+    }
+    /// Shared services may be requested globally or by a connected output.
+    /// Unlike enabled(), declarations for absent monitors grant no permission.
+    pub(crate) fn session_enabled<'a>(
+        &self,
+        m: Module,
+        mut connected: impl Iterator<Item = &'a str>,
+    ) -> bool {
+        self.local(m) || connected.any(|name| self.on_output(name, m))
     }
     pub fn local(&self, m: Module) -> bool {
         if self.resolved.off {
@@ -618,6 +629,27 @@ mod tests {
         assert!(!Config::parse("").unwrap().bar.enable);
     }
     #[test]
+    fn shared_services_require_global_permission_or_a_connected_output() {
+        let cfg = Config::parse("version=2\noutputs.A.layout.right=['tray','notifications','clipboard','audio']\noutputs.B.enable=false\noutputs.B.layout.left=['tray']").unwrap();
+        for module in [Tray, Notifications, Clipboard, Audio] {
+            assert!(cfg.enabled(module));
+            assert!(!cfg.session_enabled(module, ["B", "C"].into_iter()));
+            assert!(cfg.session_enabled(module, ["B", "A"].into_iter()));
+        }
+        let cfg = Config::parse(
+            "modules.clipboard.enable=true\noutputs.A.modules.clipboard.enable=false",
+        )
+        .unwrap();
+        assert!(!cfg.on_output("A", Clipboard));
+        assert!(cfg.session_enabled(Clipboard, ["A"].into_iter()));
+    }
+    #[test]
+    fn custom_low_contrast_is_only_a_warning() {
+        let cfg = Config::parse("[theme]\naccent='#010101'").unwrap();
+        assert!(cfg.resolved.warnings.iter().any(|w| w.contains("accent")));
+        assert_eq!(cfg.theme.accent, Color(0x010101));
+    }
+    #[test]
     fn invalid_settings_have_diagnostics() {
         for (input, key) in [
             (
@@ -629,7 +661,6 @@ mod tests {
             ("[bar]\niconOnly=['audio','audio']", "iconOnly"),
             ("[bar]\niconOnly=['bluetooth']", "iconOnly"),
             ("[outputs.DP-1]\niconOnly=['tray']", "DP-1.iconOnly"),
-            ("[theme]\naccent='#010101'", "accent"),
             ("[theme]\naccent='#zzzzzz'", "accent"),
             ("[theme]\niconFont=''", "iconFont"),
             ("[outputs.DP-1]\nheight=0", "DP-1"),

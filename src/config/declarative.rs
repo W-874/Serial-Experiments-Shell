@@ -133,6 +133,7 @@ fn parse_typed(source: &str) -> Result<Config, String> {
 pub(super) fn parse(source: &str) -> Result<Config, String> {
     let mut raw = toml::from_str::<Table>(source).map_err(|e| parse_error(source, e))?;
     let version = raw.remove("version");
+    let theme = raw.get("theme").and_then(V::as_table).cloned();
     let old = match version {
         Some(V::Integer(1)) => true,
         Some(V::Integer(2)) => false,
@@ -140,6 +141,9 @@ pub(super) fn parse(source: &str) -> Result<Config, String> {
         _ => return Err("version must be 1 or 2".into()),
     };
     if old {
+        if !raw.is_empty() && !legacy(&raw) {
+            return Err("version = 1 cannot use layout or nested modules. Migrate the legacy fields with ses config migrate before using version = 2".into());
+        }
         for name in ["notification", "wallpapper"] {
             if raw.contains_key(name) || raw.get("modules").is_some_and(|t| t.get(name).is_some()) {
                 return Err(diagnostic(
@@ -156,14 +160,29 @@ pub(super) fn parse(source: &str) -> Result<Config, String> {
         } else {
             parse_typed(&toml::to_string(&raw).map_err(|_| "invalid configuration")?)?
         };
+        if version.is_none()
+            && raw.keys().all(|key| {
+                matches!(
+                    key.as_str(),
+                    "theme" | "services" | "compositor" | "extensions"
+                )
+            })
+        {
+            cfg.resolved.warnings.push("No version specified. Keeping version 1 desktop defaults. Set version = 1 to keep them or version = 2 to enable only declared modules.".into());
+        }
         if implicit_pins {
             let c = &mut cfg.control_center;
             c.pinned.retain(|m| !c.exclude.contains(m));
         }
         cfg.validate()?;
+        cfg.theme
+            .collect_warnings(theme.as_ref(), &mut cfg.resolved.warnings);
         return Ok(cfg);
     }
-    resolve(raw).map_err(|e| diagnostic(source, &e))
+    let mut cfg = resolve(raw).map_err(|e| diagnostic(source, &e))?;
+    cfg.theme
+        .collect_warnings(theme.as_ref(), &mut cfg.resolved.warnings);
+    Ok(cfg)
 }
 
 // The typed validator consumes normalized TOML. Its offsets are meaningless
@@ -204,6 +223,59 @@ fn diagnostic(source: &str, error: &str) -> String {
     };
     format!("{}{prefix}{message}", location(source, field))
 }
+// Validate the patch before merging. Inherited session settings are valid,
+// but a local declaration must never appear to change a shared service.
+fn validate_output(patch: &Table, global: &Table) -> Result<(), String> {
+    if patch.contains_key("services") {
+        return Err("services is session-wide. Move services outside outputs".into());
+    }
+    let Some(modules) = patch.get("modules").and_then(V::as_table) else {
+        return Ok(());
+    };
+    for (name, value) in modules {
+        let kind = module(name)?;
+        let Some(settings) = value.as_table() else {
+            return Err(format!("modules.{name} expects a table with enable"));
+        };
+        if matches!(kind, Clipboard | Tray | Notifications)
+            && settings.get("enable").and_then(V::as_bool) == Some(true)
+            && global
+                .get("modules")
+                .and_then(|m| m.get(name))
+                .and_then(|m| m.get("enable"))
+                .and_then(V::as_bool)
+                == Some(false)
+        {
+            return Err(format!(
+                "modules.{name}.enable conflicts with the session-wide disable. Remove modules.{name}.enable = false outside outputs to allow per-output opt-in"
+            ));
+        }
+        for key in settings.keys() {
+            if matches!(
+                (kind, key.as_str()),
+                (
+                    Clipboard,
+                    "historyLimit"
+                        | "maxBytes"
+                        | "privacy"
+                        | "filterSensitive"
+                        | "shortNumberFilter"
+                ) | (Notifications, "historyLimit" | "quiet" | "timeoutMs")
+                    | (Audio, "volumeLimit")
+                    | (Network | Bluetooth, "agent")
+                    | (Launcher, "history")
+                    | (Osd, "timeoutMs")
+            ) {
+                let path = format!("modules.{name}.{key}");
+                return Err(format!(
+                    "{path} is a session-wide setting. Move it to {path} outside outputs"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn resolve(mut raw: Table) -> Result<Config, String> {
     let outputs = section(&mut raw, "outputs")?;
     let mut cfg = scope(raw.clone())?;
@@ -214,6 +286,7 @@ fn resolve(mut raw: Table) -> Result<Config, String> {
         let V::Table(mut patch) = v else {
             return Err("outputs expects named tables".into());
         };
+        validate_output(&patch, &raw).map_err(|e| format!("outputs.{name}: {e}"))?;
         let off = boolean(&mut patch, "enable")? == Some(false);
         if patch
             .keys()
@@ -248,6 +321,21 @@ fn resolve(mut raw: Table) -> Result<Config, String> {
         }
         let mut suppressed = vec![];
         if let Some(layout) = patch.get("layout").and_then(V::as_table) {
+            // Moving an entry on one monitor supersedes its inherited slot.
+            // Duplicate entries within the patch itself are still errors.
+            let moved: BTreeSet<_> = REGIONS[..3]
+                .iter()
+                .filter_map(|key| layout.get(*key).and_then(V::as_array))
+                .flatten()
+                .filter_map(V::as_str)
+                .collect();
+            if let Some(inherited) = base.get_mut("layout").and_then(V::as_table_mut) {
+                for key in &REGIONS[..3] {
+                    if let Some(items) = inherited.get_mut(*key).and_then(V::as_array_mut) {
+                        items.retain(|v| v.as_str().is_none_or(|id| !moved.contains(id)));
+                    }
+                }
+            }
             for region in REGIONS {
                 if layout.contains_key(region)
                     && let Some(items) = raw
@@ -318,7 +406,8 @@ fn scope_inner(mut raw: Table, suppressed: &[String]) -> Result<Config, String> 
         ..Default::default()
     };
     let hidden = ids(&mut layout, "hidden")?;
-    let explicit_controls = layout.contains_key("control-center");
+    // An explicit list is complete, including an explicitly empty list.
+    let explicit_region = REGIONS.map(|key| layout.contains_key(key));
     let mut places = [vec![], vec![], vec![], vec![]];
     let mut seen = BTreeSet::new();
     for (i, key) in REGIONS.iter().enumerate() {
@@ -402,7 +491,7 @@ fn scope_inner(mut raw: Table, suppressed: &[String]) -> Result<Config, String> 
             }
         } else if pos.is_none() && m.placeable() && !suppressed.iter().any(|s| s == id) {
             let region = m.default_region();
-            if region != 3 || !explicit_controls {
+            if !explicit_region[region] {
                 places[region].push(m);
             }
         }
@@ -479,7 +568,10 @@ fn scope_inner(mut raw: Table, suppressed: &[String]) -> Result<Config, String> 
         flags.insert(Controls, true);
         res.reasons
             .insert(Controls, "enabled by layout.control-center".into());
-        if !hidden.contains(&Controls) {
+        if !hidden.contains(&Controls)
+            && !explicit_region[2]
+            && !suppressed.iter().any(|id| id == Controls.id())
+        {
             places[2].push(Controls);
         }
     }
@@ -495,7 +587,7 @@ fn scope_inner(mut raw: Table, suppressed: &[String]) -> Result<Config, String> 
         icon_only: icons,
     };
     cfg.control_center = ControlCenter {
-        auto_collect: false,
+        auto_collect: !explicit_region[3],
         pinned,
         exclude: vec![],
         order: vec![],

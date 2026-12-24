@@ -1,7 +1,8 @@
 //! Bounded, nonblocking stream clients. The socket tracks client lifetime,
 //! so a disconnected reader or key binding immediately loses demand.
 use super::{
-    App, Demand, Generic, Interest, LoopHandle, Mode, Module, PostAction, RegistrationToken, Shell,
+    App, Demand, Generic, Interest, LoopHandle, Mode, Module, PostAction, RegistrationToken,
+    Screen, Shell,
 };
 use crate::{
     backend::{Feedback, Provider, Shortcut, Status},
@@ -47,8 +48,11 @@ fn reject(stream: &UnixStream, id: u64, reason: &str) -> bool {
     send(stream, id, json!({"ok":false,"error":reason}));
     false
 }
-fn restriction(shell: &Shell, kind: Module) -> Option<&'static str> {
-    if !shell.cfg.enabled(kind) {
+fn restriction(shell: &Shell, screens: &[Screen], kind: Module) -> Option<&'static str> {
+    if !shell
+        .cfg
+        .session_enabled(kind, screens.iter().map(|s| s.name.as_str()))
+    {
         return Some("disabled");
     }
     if kind.info().background {
@@ -182,6 +186,7 @@ impl Client {
     fn update(
         &mut self,
         shell: &mut Shell,
+        screens: &[Screen],
         now: Instant,
         busy: &mut [bool; Provider::ALL.len()],
     ) -> bool {
@@ -193,7 +198,7 @@ impl Client {
             return true;
         };
         let id = query.request_id;
-        if let Some(reason) = restriction(shell, *kind) {
+        if let Some(reason) = restriction(shell, screens, *kind) {
             return reject(&self.stream, id, reason);
         }
         if query.op == Operation::Key {
@@ -293,10 +298,10 @@ impl Readers {
         Ok(())
     }
 
-    pub(super) fn demand(&self, shell: &Shell, demand: &mut Demand) {
+    pub(super) fn demand(&self, shell: &Shell, screens: &[Screen], demand: &mut Demand) {
         for client in self.clients.values() {
             if let Some((query, kind)) = &client.query
-                && restriction(shell, *kind).is_none()
+                && restriction(shell, screens, *kind).is_none()
                 && !(query.op == Operation::Key
                     && (shell.state().read_only() || shell.cfg.services.read_only))
             {
@@ -307,6 +312,7 @@ impl Readers {
     pub(super) fn publish(
         &mut self,
         shell: &mut Shell,
+        screens: &[Screen],
         handle: LoopHandle<'_, App>,
         now: Instant,
     ) -> bool {
@@ -316,7 +322,9 @@ impl Readers {
         let mut busy = [false; Provider::ALL.len()];
         for submitted in [true, false] {
             self.clients.retain(|_, client| {
-                if client.ticket.is_some() != submitted || client.update(shell, now, &mut busy) {
+                if client.ticket.is_some() != submitted
+                    || client.update(shell, screens, now, &mut busy)
+                {
                     return true;
                 }
                 handle.remove(client.token);

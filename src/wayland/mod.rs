@@ -241,14 +241,6 @@ impl App {
             notifications: self.shell.cfg.notifications,
             ..Default::default()
         };
-        if let Some(screen) = self.screens.get(self.active_screen()) {
-            let output = self
-                .shell
-                .panel
-                .as_ref()
-                .map_or(screen.name.as_str(), |p| &p.output);
-            demand.services.volume_limit = self.shell.cfg.screen(output).services.volume_limit;
-        }
         if let Some(screen) = self.screens.get(self.notification_screen()) {
             demand.notifications = self.shell.cfg.screen(&screen.name).notifications;
         }
@@ -295,34 +287,29 @@ impl App {
                 }
             }
         }
+        let wanted = |module| {
+            self.shell
+                .cfg
+                .session_enabled(module, self.screens.iter().map(|s| s.name.as_str()))
+        };
         // Exclusive names are opt-in, even when the bar is disabled.
         for &module in Module::ALL {
-            if module.info().background
-                && (self.shell.cfg.local(module)
-                    || self
-                        .screens
-                        .iter()
-                        .any(|s| self.shell.cfg.on_output(&s.name, module)))
-            {
+            if module.info().background && wanted(module) {
                 demand.request(module, false);
             }
         }
         if self.wants_osd() {
             for kind in osd::SOURCES {
-                if self.shell.cfg.enabled(kind) {
+                if wanted(kind) {
                     demand.request(kind, false);
                 }
             }
         } else {
             self.osd = None;
         }
-        self.readers.demand(&self.shell, &mut demand);
+        self.readers.demand(&self.shell, &self.screens, &mut demand);
+        let clipboard = wanted(Module::Clipboard);
         self.shell.demand(demand);
-        let clipboard = self.shell.cfg.local(Module::Clipboard)
-            || self
-                .screens
-                .iter()
-                .any(|s| self.shell.cfg.on_output(&s.name, Module::Clipboard));
         self.shell.sync_clipboard(self.named_display, clipboard);
     }
 
@@ -1042,7 +1029,7 @@ pub fn run(options: Options) -> Result<()> {
         app.timers(now);
         if app
             .readers
-            .publish(&mut app.shell, event_loop.handle(), now)
+            .publish(&mut app.shell, &app.screens, event_loop.handle(), now)
         {
             app.sync_devices();
         }

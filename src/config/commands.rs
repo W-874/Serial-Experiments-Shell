@@ -12,6 +12,15 @@ fn table(t: &mut Table, key: &str) -> Table {
     }
 }
 fn layout(c: &Config, bar: &Bar, cc: &[Module]) -> Table {
+    let visible = |items: &[Module]| {
+        list(
+            &items
+                .iter()
+                .copied()
+                .filter(|m| m.placeable() && c.local(*m))
+                .collect::<Vec<_>>(),
+        )
+    };
     let hidden = Module::ALL
         .iter()
         .copied()
@@ -19,19 +28,23 @@ fn layout(c: &Config, bar: &Bar, cc: &[Module]) -> Table {
             m.placeable() && c.local(*m) && !cc.contains(m) && !bar.entries().any(|n| n == *m)
         })
         .collect::<Vec<_>>();
-    [
+    let mut layout: Table = [
         ("enable", V::from(bar.enable)),
         ("height", V::from(i64::from(bar.height))),
-        ("left", list(&bar.left)),
-        ("center", list(&bar.center)),
-        ("right", list(&bar.right)),
+        ("left", visible(&bar.left)),
+        ("center", visible(&bar.center)),
+        ("right", visible(&bar.right)),
         ("iconOnly", list(&bar.icon_only)),
         ("control-center", list(cc)),
         ("hidden", list(&hidden)),
     ]
     .into_iter()
     .map(|(k, v)| (k.to_owned(), v))
-    .collect()
+    .collect();
+    if c.resolved.declarative && c.control_center.auto_collect {
+        layout.remove("control-center");
+    }
+    layout
 }
 fn legacy_controls(cfg: &Config, bar: &Bar) -> Vec<Module> {
     let c = &cfg.control_center;
@@ -59,6 +72,14 @@ fn export(source: &str, cfg: &Config) -> Result<Table, String> {
         } else {
             table(&mut modules, m.id())
         };
+        if old && m == Wallpaper {
+            // v1 defaults to solid even with an image path. Preserve that
+            // choice instead of opting into managed wallpapers on upgrade.
+            data.insert(
+                "mode".into(),
+                V::from(format!("{:?}", cfg.wallpaper.mode).to_ascii_lowercase()),
+            );
+        }
         if m == Clock {
             data.insert("format".into(), V::from(cfg.clock_format()));
         }
@@ -104,10 +125,25 @@ fn export(source: &str, cfg: &Config) -> Result<Table, String> {
             if let Some(o) = v.as_table_mut() {
                 for k in ["wallpaper", "osd"] {
                     if let Some(mut value) = o.remove(k) {
-                        if !cfg.local(Module::parse(k).unwrap())
-                            && let Some(settings) = value.as_table_mut()
-                        {
-                            settings.insert("enable".into(), V::Boolean(false));
+                        if let Some(settings) = value.as_table_mut() {
+                            if !cfg.local(Module::parse(k).unwrap()) {
+                                settings.insert("enable".into(), V::Boolean(false));
+                            }
+                            if k == "wallpaper" {
+                                // In v1 an output's color did not override an
+                                // inherited image, and the mode was inherited too.
+                                let mode = cfg.outputs[name]
+                                    .wallpaper
+                                    .as_ref()
+                                    .and_then(|w| w.mode)
+                                    .unwrap_or(cfg.wallpaper.mode);
+                                settings.insert(
+                                    "mode".into(),
+                                    V::from(format!("{mode:?}").to_ascii_lowercase()),
+                                );
+                            } else if settings.get("enable").and_then(V::as_bool) == Some(true) {
+                                settings.insert("output".into(), V::from(cfg.osd.output.as_str()));
+                            }
                         }
                         modules.insert(k.into(), value);
                     }
@@ -187,6 +223,12 @@ pub fn command(mut args: impl Iterator<Item = String>) -> Result<String, String>
     };
     let cfg = Config::parse(&source).map_err(|e| format!("{}: {e}", path.display()))?;
     if op == "migrate" && cfg.resolved.declarative {
+        if !toml::from_str::<Table>(&source)
+            .map_err(|_| "invalid document")?
+            .contains_key("version")
+        {
+            return Ok(format!("version = 2\n{source}"));
+        }
         return Ok(source);
     }
     let target = screen.as_ref().map_or(&cfg, |s| cfg.screen(s));
@@ -217,15 +259,15 @@ pub fn command(mut args: impl Iterator<Item = String>) -> Result<String, String>
         ));
     }
     let mut doc = export(&source, &cfg)?;
-    if let Some(name) = screen {
-        let bar = cfg.bar_for(&name);
+    if let Some(name) = screen.as_deref() {
+        let bar = cfg.bar_for(name);
         let cc = if cfg.resolved.declarative {
             target.control_center.pinned.clone()
         } else {
             legacy_controls(target, &bar)
         };
         if let Some(mut patch) = table(&mut doc, "outputs")
-            .remove(&name)
+            .remove(name)
             .and_then(|v| v.as_table().cloned())
         {
             patch.remove("enable");
@@ -266,6 +308,28 @@ pub fn command(mut args: impl Iterator<Item = String>) -> Result<String, String>
         base.remove("theme");
         super::declarative::overlay(&mut base, doc);
         doc = base;
+        if target.resolved.declarative && target.control_center.auto_collect {
+            doc["layout"]
+                .as_table_mut()
+                .unwrap()
+                .remove("control-center");
+        }
+        if screen.is_none() {
+            // An output-only opt-in must not acquire a global veto from the
+            // expanded defaults. Neither its enable flag nor default settings
+            // belong to the global scope (the latter would imply enable).
+            for module in [Clipboard, Tray, Notifications] {
+                if !cfg.local(module)
+                    && cfg
+                        .resolved
+                        .screens
+                        .values()
+                        .any(|s| s.modules.get(&module) == Some(&true))
+                {
+                    doc["modules"].as_table_mut().unwrap().remove(module.id());
+                }
+            }
+        }
         doc["modules"]["osd"]["output"] = V::from(target.osd.output.as_str());
         let mode = format!("{:?}", target.wallpaper.mode).to_ascii_lowercase();
         doc["modules"]["wallpaper"]["mode"] = V::from(mode);
