@@ -7,7 +7,7 @@ use super::{
     bus::{DBUS, DBUS_PATH, PROPS},
     revision,
 };
-use crate::backend::{Command, Feedback, MediaSnapshot, Status, label};
+use crate::backend::{Command, Feedback, MediaEmpty, MediaSnapshot, Status, label};
 use dbus::Message;
 use protocol::{Changes, Identity, Mode, Playback, Update};
 use std::{
@@ -280,6 +280,7 @@ impl Player {
 struct Registry {
     players: BTreeMap<String, Player>,
     pinned: Option<String>,
+    last_player_exited: bool,
     target: Option<u64>,
     revision: u64,
     feedback: Feedback,
@@ -343,6 +344,7 @@ impl Registry {
             task.abort();
         }
         self.players.remove(owner);
+        self.last_player_exited = self.players.is_empty();
         if self.pinned.as_deref() == Some(owner) {
             self.pinned = None;
         }
@@ -426,6 +428,16 @@ impl Registry {
     }
 
     fn snapshot(&mut self, read_only: bool) -> (Status, MediaSnapshot, Feedback) {
+        // A confirmed stop without a track releases the selection. A
+        // metadata reread is transient and should not forget the choice.
+        if self
+            .pinned
+            .as_ref()
+            .and_then(|id| self.players.get(id))
+            .is_some_and(|p| p.error.is_some() || p.state.as_ref().is_some_and(|s| !s.has_track()))
+        {
+            self.pinned = None;
+        }
         let count = self.candidates().count();
         // A track revision is unique across owners and acquisitions. Roster
         // changes alone must not cancel a drag or reload the selected cover.
@@ -441,7 +453,8 @@ impl Registry {
             let revoked = self.pending.as_ref().is_some_and(|pending| {
                 read_only || (!pending.started && state.action(pending.command, read_only).is_err())
             });
-            let data = state.snapshot(&p.identity, count, read_only);
+            let mut data = state.snapshot(&p.identity, count, read_only);
+            data.pinned = self.pinned.is_some();
             if revoked {
                 self.pending = None;
                 self.feedback = Feedback::Denied;
@@ -467,7 +480,21 @@ impl Registry {
         } else {
             (Status::Unavailable, Feedback::Idle)
         };
-        (status, MediaSnapshot::default(), feedback)
+        let empty = (status == Status::Unavailable).then_some(if !self.players.is_empty() {
+            MediaEmpty::Idle
+        } else if self.last_player_exited {
+            MediaEmpty::Exited
+        } else {
+            MediaEmpty::NoPlayer
+        });
+        (
+            status,
+            MediaSnapshot {
+                empty,
+                ..Default::default()
+            },
+            feedback,
+        )
     }
 
     fn command(&mut self, bus: &Bus, req: Request, read_only: bool) {
@@ -477,9 +504,13 @@ impl Registry {
             }
             return;
         }
-        if req.command == Command::CyclePlayer {
-            self.cycle();
-            return;
+        match req.command {
+            Command::CyclePlayer => return self.cycle(),
+            Command::AutoPlayer => {
+                self.pinned = None;
+                return;
+            }
+            _ => {}
         }
         if req.command == Command::Cancel(crate::config::Module::Media) {
             if self.pending.take().is_some() {
@@ -723,6 +754,44 @@ mod tests {
         assert_eq!(registry.snapshot(true).1.player, "music");
         registry.remove("org.mpris.MediaPlayer2.music", ":1.2");
         assert_eq!(registry.snapshot(true).1.player, "web");
+        assert!(registry.pinned.is_none());
+    }
+
+    #[test]
+    fn discovery_reports_absence_idle_and_exit_separately() {
+        let mut registry = Registry::default();
+        assert_eq!(registry.snapshot(false).1.empty, Some(MediaEmpty::NoPlayer));
+        registry
+            .players
+            .insert(":1.1".into(), player("web", "Stopped"));
+        assert_eq!(registry.snapshot(false).1.empty, Some(MediaEmpty::Idle));
+        registry.remove("org.mpris.MediaPlayer2.web", ":1.1");
+        assert_eq!(registry.snapshot(false).1.empty, Some(MediaEmpty::Exited));
+        // No observation yet, or disconnected from the session bus.
+        assert_eq!(MediaSnapshot::default().empty, None);
+    }
+
+    #[test]
+    fn confirmed_track_loss_releases_a_pin_while_pausing_preserves_it() {
+        let mut registry = Registry::default();
+        registry
+            .players
+            .insert(":1.2".into(), player("music", "Playing"));
+        registry
+            .players
+            .insert(":1.3".into(), player("web", "Paused"));
+        registry.cycle();
+        let pinned = registry.snapshot(false).1;
+        assert!(pinned.pinned);
+        assert_eq!(pinned.player, "web");
+        registry
+            .players
+            .get_mut(":1.3")
+            .unwrap()
+            .change(status("Stopped"));
+        let fallback = registry.snapshot(false).1;
+        assert!(!fallback.pinned);
+        assert_eq!(fallback.player, "music");
         assert!(registry.pinned.is_none());
     }
 

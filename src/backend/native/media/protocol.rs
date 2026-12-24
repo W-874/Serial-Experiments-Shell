@@ -423,6 +423,8 @@ impl Playback {
             }),
             player: player.to_owned(),
             players: count,
+            pinned: false,
+            empty: None,
             album: self.meta.album.clone(),
             art: self.meta.art.clone(),
             can_toggle: enabled && if playing { self.pause } else { self.play },
