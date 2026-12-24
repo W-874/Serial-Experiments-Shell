@@ -73,6 +73,7 @@ Hyprland 使用 [0.55 的 Lua 绑定](https://wiki.hypr.land/0.55.0/configuring/
 默认设置适用于 niri 和 Sway。需要切换数据来源时才在 `config.toml` 中指定 `adapter`。运行 `ses reload` 就会更新订阅。
 
 ```toml
+version = 2
 [compositor]
 adapter = "auto"
 ```

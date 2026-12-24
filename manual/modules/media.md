@@ -8,7 +8,7 @@ Click the clock to see the current track, artwork and playback controls. Use `se
 
 ## Choose a player
 
-With several players running, click the title area to cycle through them. Hover to see details. SES prefers the player you choose for as long as it keeps track of that player. Closing the panel when there are no other listeners can reset the choice.
+Click the title to cycle through available players. After a manual choice, click **恢复自动选择** to let SES follow playback again. If the chosen player exits, SES goes back to automatic selection.
 
 By default, playing takes priority over paused, then stopped. Recent activity breaks ties. A stopped player needs a track ID or title to appear. If there is no track, the hub can omit the player entirely. Open the media panel for a more specific message.
 
@@ -22,9 +22,10 @@ A stream can play without a known duration or position. A missing time appears a
 
 ## A standalone player
 
-Keep your existing bar, put `ses toggle media` on a shortcut and run SES with this configuration. `ses toggle hub` will also show only media. In a bar layout, use `clock` in `layout.center` to reach media. `media` itself is not a bar entry. Turning off `modules.media` disables the panel and its IPC controls.
+Keep your existing bar, put `ses toggle media` on a shortcut and run SES with this file. For a dedicated bar button instead, use `layout.right = ["media"]` with the bar enabled. `modules.media.enable = false` disables the panel and its IPC controls.
 
 ```toml
+version = 2
 layout.enable = false
 modules.media.enable = true
 modules.calendar.enable = false
@@ -46,6 +47,6 @@ ses get media --json
 ses subscribe media --json
 ```
 
-Look for `count`, `hasTrack`, `playing` and `canSeek`. These replies omit titles, paths and images. If no player appears, enable MPRIS in your player and check that it uses the same session bus as SES.
+Look for `count`, `hasTrack`, `playing` and `canSeek`. `pinned` indicates a manual choice. These replies omit titles, paths and images. If no player appears, enable MPRIS in your player and check that it uses the same session bus as SES.
 
 SES tracks up to 32 `org.mpris.MediaPlayer2.*` names, grouping aliases on a single connection. It uses `org.mpris.MediaPlayer2.Player` at `/org/mpris/MediaPlayer2` and follows ownership, property and seek signals. During playback, visible progress advances locally once a second without polling the player that often.

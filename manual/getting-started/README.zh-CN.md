@@ -4,7 +4,7 @@
 
 如果终端已经能找到 `ses` 命令，直接看[快速开始](tutorial.zh-CN.md)。SES 需要支持 layer-shell 的 Wayland 合成器，例如 niri 或 Sway。用登录桌面的普通用户启动即可。纯 X11 会话无法显示顶栏。
 
-[v0.1.0](https://github.com/W-874/Serial-Experiments-Shell/releases/tag/v0.1.0) 提供源码下载。可以选择 [Nix](#nix) 或 [Cargo](#cargo) 安装。下文的终端命令适用于 sh、Bash、zsh 和 fish。
+下面的 [Nix](#nix) 和 [Cargo](#cargo) 命令安装支持第二版配置和 Nix 预设的开发分支。要安装正式版，请看 [v0.1.0 安装指南](https://github.com/W-874/Serial-Experiments-Shell/blob/v0.1.0/manual/getting-started/README.zh-CN.md)。
 
 面板文字以简体中文为主。首次启动前，建议先装好[中文字体](#字体)。运行 `fc-match 'Noto Sans CJK SC'` 可以查看系统实际选用的字体。
 
@@ -13,17 +13,17 @@
 开启 `nix-command` 和 `flakes` 后，[nix run](https://nix.dev/manual/nix/latest/command-ref/new-cli/nix3-run) 会获取源码，按需构建并启动 SES。
 
 ```sh
-nix run github:W-874/Serial-Experiments-Shell/v0.1.0 -- daemon
+nix run github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability -- daemon
 ```
 
 如果还想在这个终端里反复用 `ses` 命令，可以改用临时 Shell。
 
 ```sh
-nix shell github:W-874/Serial-Experiments-Shell/v0.1.0
+nix shell github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability
 ses daemon
 ```
 
-另开终端运行 `nix run github:W-874/Serial-Experiments-Shell/v0.1.0 -- quit` 即可退出 SES。长期使用建议通过 [NixOS 或 Home Manager 模块](../integration/nix.zh-CN.md)安装。flake 提供 `x86_64-linux` 和 `aarch64-linux` 两个平台的软件包，[字体](#字体)需要另行安装。
+另开终端运行 `nix run github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability -- quit` 即可退出 SES。长期使用建议通过 [NixOS 或 Home Manager 模块](../integration/nix.zh-CN.md)安装。flake 提供 `x86_64-linux` 和 `aarch64-linux` 两个平台的软件包，[字体](#字体)需要另行安装。
 
 如果已经下载了源码，也可以在仓库根目录[构建本地包](https://nix.dev/manual/nix/latest/command-ref/new-cli/nix3-build)，通过 `result` 链接运行。
 
@@ -37,7 +37,7 @@ nix build
 需要 Git、1.92 或更高版本的 [Rust 和 Cargo](https://rust-lang.org/tools/install/)、C 编译器和链接器、`pkg-config`，以及 libxkbcommon、D-Bus、libpulse 的开发文件。装好[构建依赖](#构建依赖)后运行
 
 ```sh
-cargo install --locked --git https://github.com/W-874/Serial-Experiments-Shell --tag v0.1.0 ses
+cargo install --locked --git https://github.com/W-874/Serial-Experiments-Shell --branch feat/m6-3-desktop-usability ses
 ses daemon
 ```
 
@@ -76,10 +76,10 @@ sudo apt install build-essential pkg-config libxkbcommon-dev libdbus-1-dev libpu
 
 ### 从本地源码构建
 
-从发布页下载并解压源码，或用以下命令克隆指定版本。已解压源码的用户直接进入含 `Cargo.lock` 的目录即可。
+用 Git 克隆当前分支。已经下载对应源码的话，直接进入含 `Cargo.lock` 的目录。
 
 ```sh
-git clone --branch v0.1.0 --depth 1 https://github.com/W-874/Serial-Experiments-Shell.git
+git clone --branch feat/m6-3-desktop-usability --depth 1 https://github.com/W-874/Serial-Experiments-Shell.git
 cd Serial-Experiments-Shell
 ```
 
@@ -90,7 +90,7 @@ cargo build --release --locked
 ./target/release/ses daemon
 ```
 
-要安装这份源码，在仓库根目录运行 `cargo install --locked --path .`。想体验发布后的改动，见[构建 main 分支](../development/README.zh-CN.md)。
+要安装这份源码，在仓库根目录运行 `cargo install --locked --path .`。
 
 ## 字体
 
@@ -112,7 +112,14 @@ SES 通过 Fontconfig 的 `fc-match` 查找字体。软件包不含字体，默�
 
 ## 更新与卸载
 
-备份配置时，把它引用的图片也一起保留。阅读[更新日志](../../CHANGELOG.zh-CN.md)后，用原来的安装方式换到目标版本。如果在另一个目录构建了新版，可以先用 `./target/release/ses check-config --config ~/.config/ses/config.toml` 检查已有的配置。升级后重启 SES，让后台进程和命令行使用同一版本。需要回退时，重新安装原标签或切回上一代 Nix 配置。
+升级前先备份旧配置。新版仍能读取第一版配置。手写 TOML 的用户可以用新版命令生成一份第二版配置，和原文件对照。请在没有 `ses-v2.toml` 的目录里运行以下命令。
+
+```sh
+ses config migrate --config ~/.config/ses/config.toml > ses-v2.toml
+ses check-config --config ses-v2.toml
+```
+
+核对布局、图片路径和后台服务后再替换原文件。文件由 [Home Manager](../integration/nix.zh-CN.md) 管理时，请在 Nix 配置中修改。升级后重启 SES，让命令行和后台使用同一版本。回退时恢复原来的程序和配置，或切回上一代 Nix 配置。
 
 卸载时，先[取消自启动](autostart.zh-CN.md)并退出 SES。通过 Cargo 安装的用户，在相同的安装环境中运行 `cargo uninstall ses`。使用 NixOS 或 Home Manager 时，删除模块配置后重新应用。只在源码目录运行过的话，移除临时 PATH 设置和构建链接即可。
 

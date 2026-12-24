@@ -18,10 +18,10 @@ ses daemon
 
 Click the clock to open the calendar or the speaker to choose an audio device. Press Esc to close the panel. Leave the terminal open while SES is running. To stop it, run `ses quit` in another terminal in the same session.
 
-If you use Nix with flakes, you can start the [v0.1.0 release](https://github.com/W-874/Serial-Experiments-Shell/releases/tag/v0.1.0) directly.
+With Nix flakes you can try the development version used in this guide.
 
 ```sh
-nix run github:W-874/Serial-Experiments-Shell/v0.1.0 -- daemon
+nix run github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability -- daemon
 ```
 
 For a permanent installation, see [NixOS and Home Manager](manual/integration/nix.md) or [building with Cargo](manual/getting-started/README.md). SES is written in Rust and draws its own interface on the CPU. It uses system fonts. Most panel labels are in Simplified Chinese, so install a CJK font alongside your text and icon fonts.
@@ -31,13 +31,14 @@ For a permanent installation, see [NixOS and Home Manager](manual/integration/ni
 This branch uses the new [declarative configuration](manual/configuration/README.md). The v0.1.0 release uses the previous syntax. Save this as `~/.config/ses/config.toml` for a compact desktop.
 
 ```toml
+version = 2
 [layout]
 left = ["workspaces"]
 center = ["clock"]
 right = ["audio", "battery"]
 ```
 
-To change pictures, enable `modules.wallpaper.enable` once and run `ses wallpaper set ~/Pictures/lake.jpg`. See [daily TOML](examples/declarative/daily.toml) and [Home Manager](examples/declarative/daily.nix).
+For a full desktop, start with [daily.toml](examples/daily.toml) or the [Home Manager module](examples/nix/daily-shell/ses.nix) using `inputs.ses.presets.daily`. This preset handles notifications and tray icons, records clipboard history in memory and remembers app launches. Change the background with `ses wallpaper set ~/Pictures/lake.jpg`.
 
 ![A compact bar on a computer without a battery](assets/screenshots/live-minimal.png)
 
@@ -48,7 +49,7 @@ To change pictures, enable `modules.wallpaper.enable` once and run `ses wallpape
 - Turn on [notifications](manual/modules/notifications.md), the [system tray](manual/modules/tray.md), [clipboard history](manual/modules/clipboard.md), [wallpaper and on-screen indicators](manual/modules/display.md) or [power profiles](manual/modules/power.md) when you want SES to handle them. All six start off.
 - Look up a [TOML field](manual/configuration/fields.md), find a [configuration example](manual/configuration/cookbook.md), run a [command](manual/integration/cli.md) or [write a script](manual/integration/ipc.md).
 
-The [manual](manual/README.md) and Wiki follow `main`. For the original release, see the [v0.1.0 manual](https://github.com/W-874/Serial-Experiments-Shell/tree/v0.1.0/manual). See [troubleshooting](manual/getting-started/troubleshooting.md) for missing buttons, fonts and session services.
+The [manual](manual/README.md) matches this branch. The public Wiki may describe an earlier version. For the original release, see the [v0.1.0 manual](https://github.com/W-874/Serial-Experiments-Shell/tree/v0.1.0/manual). See [troubleshooting](manual/getting-started/troubleshooting.md) for missing buttons, fonts and session services.
 
 ## Project
 

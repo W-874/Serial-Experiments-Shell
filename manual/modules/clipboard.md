@@ -5,6 +5,7 @@
 Clipboard history is off by default. Enable it to keep recently copied text and images in memory. Recording continues with the panel closed and with the bar hidden. If you already use another clipboard manager, you can leave this module off.
 
 ```toml
+version = 2
 modules.clipboard.enable = true
 ```
 
@@ -12,7 +13,7 @@ Copy something new after enabling the module. SES skips whatever was on the clip
 
 ![Search, pause and clear buttons above a selected note](../../assets/screenshots/clipboard.png)
 
-Add `"clipboard"` to `layout.right` for a button, use the control center, or bind `ses toggle clipboard` in the compositor. All screens share the same history.
+Add `"clipboard"` to `layout.right` or `layout.control-center`, or bind `ses toggle clipboard` in the compositor. All screens share one history. Keep privacy, filters and size limits under `modules.clipboard` outside `outputs`. Hiding a button on one screen leaves recording active. To stop recording everywhere, set `modules.clipboard.enable = false` globally.
 
 ## Find or remove an item
 
@@ -20,7 +21,7 @@ Add `"clipboard"` to `layout.right` for a button, use the control center, or bin
 - Scroll or press Up, Down, Tab or Shift+Tab. With an empty query, Home and End jump to the ends of the list. Page Up and Page Down move seven places.
 - Click an item or press Enter to restore it. If you're using an input method, commit the search first.
 - Click × or press Shift+Delete to remove one item. New arrivals keep the selection on the same item.
-- Esc or `ses close` dismisses the panel without pausing.
+- From the control center, click the back arrow above the search field or press Esc to return to the controls. If you opened the clipboard directly, Esc closes it. `ses close` dismisses the whole panel from either location.
 
 ## Pause before copying a secret
 
@@ -29,6 +30,7 @@ Press F2 to pause and hide existing entries. Resume with F2. SES skips the curre
 `modules.clipboard.privacy` defaults to `false`. To start paused after each restart and keep at most 20 entries in 4 MiB, use this configuration.
 
 ```toml
+version = 2
 layout.right = ["clipboard", "audio", "control-center"]
 modules.clipboard.enable = true
 modules.clipboard.privacy = true

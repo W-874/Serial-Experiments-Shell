@@ -10,9 +10,14 @@ ROOT = Path(__file__).resolve().parents[1]
 VALID_SUBCOMMANDS = {
     "daemon", "open", "toggle", "close", "reload", "stats", "quit",
     "get", "subscribe", "key", "render", "check-config", "theme",
-    "config", "wallpaper", "help", "-h", "--help", "-V", "--version",
+    "config", "wallpaper", "launcher", "help", "-h", "--help", "-V", "--version",
 }
-VALID_THEME_SUBCOMMANDS = {"list", "licenses", "show", "check", "export", "-h", "--help"}
+VALID_ACTIONS = {
+    "config": {"init", "defaults", "presets", "show", "migrate", "help", "-h", "--help"},
+    "launcher": {"clear-history", "-h", "--help"},
+    "theme": {"list", "licenses", "show", "check", "export", "-h", "--help"},
+    "wallpaper": {"set", "get", "reset", "reload", "help", "-h", "--help"},
+}
 SHARED_ONLY = {"manual/development/dependencies.md"}
 BILINGUAL_ROOT = {"README.md", "CHANGELOG.md", "CONTRIBUTING.md"}
 FORBIDDEN = [
@@ -118,8 +123,8 @@ def main():
                 subcmd, second = m.group(1), m.group(2)
                 if subcmd not in VALID_SUBCOMMANDS:
                     errors.append(f"{name}: unknown ses subcommand {subcmd!r} in {raw_line.strip()!r}")
-                elif subcmd == "theme" and second and second not in VALID_THEME_SUBCOMMANDS:
-                    errors.append(f"{name}: unknown ses theme subcommand {second!r} in {raw_line.strip()!r}")
+                elif subcmd in VALID_ACTIONS and second not in VALID_ACTIONS[subcmd]:
+                    errors.append(f"{name}: unknown ses {subcmd} subcommand {second!r} in {raw_line.strip()!r}")
                 cli_checks += 1
 
     for path in sorted(pages):

@@ -5,6 +5,7 @@
 把 `tray` 加进 `layout.right` 就能接收程序提供的图标。需要时 SES 会申请托盘注册服务名。显式设置 `modules.tray.enable = false` 后，即使布局里还写着托盘也不会启用。
 
 ```toml
+version = 2
 [layout]
 right = ["tray"]
 ```
@@ -16,6 +17,7 @@ right = ["tray"]
 这份布局最多显示四个应用图标。在 `DP-1` 上，托盘会收进控制中心。把显示器名称换成 `ses stats` 里的实际名称。
 
 ```toml
+version = 2
 modules.tray.maxItems = 4
 layout.right = ["tray", "audio"]
 outputs.DP-1.layout.right = ["audio", "control-center"]
@@ -38,7 +40,7 @@ outputs.DP-1.layout.control-center = ["tray"]
 
 ## 用快捷键打开托盘
 
-绑定 `ses toggle tray` 或运行 `ses open tray`。可以加 `--output DP-1` 指定显示器。SES 优先打开折叠的应用列表。如果所有应用都可见，就打开第一个有 DBusMenu 的应用菜单。都没有时，会请求第一个应用显示自己的上下文菜单，因此可能看不到 SES 面板。没有任何项目时，命令返回 `unavailable`。
+绑定 `ses toggle tray` 或运行 `ses open tray`。加 `--output DP-1` 可以指定屏幕。有多个应用时，列表会列出顶栏上可见和已折叠的所有应用，点选一个即可。只有一个应用时，可以直接打开它的菜单。空托盘返回 `unavailable`。
 
 在 sh、Bash、zsh 或 fish 中运行 `ses get tray --json` 或 `ses subscribe tray --json`。`count` 包含已折叠的项目，不含被动项目。可以与 `ses stats` 中的 `outputs[].trayVisible` 对照。`attention` 和 `icons` 分别统计请求关注和有图片的项目。`menu`、`entries` 和 `canBack` 描述当前菜单。IPC 省略标题和标签，也不能直接执行任意菜单操作。
 

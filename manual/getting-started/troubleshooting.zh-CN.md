@@ -56,11 +56,11 @@
 
 ### 修改配置没有生效
 
-用 `ses check-config` 查看当前文件。自动查找会切到优先级最高的配置。显式指定的 `--config` 会一直使用指定路径。用 `ses config show` 查看推导结果。
+用 `ses check-config` 和 `ses config show --module audio` 查当前配置和模块启用原因。启动时指定过文件，就给这两条命令加上相同的 `--config FILE`。检查 `layout.hidden`、该屏幕的布局和显式的 `enable = false`。写了 `layout.right = []` 后右侧会一直留空。Home Manager 管理的文件需要修改并应用 Nix 配置。
 
 ### 保存后还是原来的设置
 
-用 `ses reload` 查看拒绝原因。先检查拼写、颜色对比度和重复表名。壁纸会自动刷新。想手动重读图片可用 `ses wallpaper reload`。
+用 `ses reload` 查看错误。检查拼写、重复表名和配置位置。例如所有屏幕共用一份剪贴板历史，`modules.clipboard.privacy` 应写在 `outputs` 外。颜色对比度偏低只会给出警告，仍会使用你选的颜色。
 
 ### 导出的配色不对
 
@@ -82,7 +82,7 @@
 
 ### 找不到应用或无法启动
 
-检查应用的桌面条目、`TryExec`、桌面可见性、`XDG_DATA_DIRS` 和 `PATH`。只读模式只能搜索。终端条目需要可用的 `launcher.terminal`。由用户服务启动时还要检查 `systemd-run` 和用户服务管理器。见[应用启动器](../modules/launcher.zh-CN.md)。
+检查应用的桌面条目、`TryExec`、桌面可见性、`XDG_DATA_DIRS` 和 `PATH`。只读模式只能搜索。终端条目需要可用的 `modules.launcher.terminal`。由用户服务启动时还要检查 `systemd-run` 和用户服务管理器。见[应用启动器](../modules/launcher.zh-CN.md)。
 
 ## 设备
 
@@ -120,7 +120,7 @@ SES 需要 NetworkManager 和已开启的无线网卡。有线联网时 Wi-Fi �
 
 ### 托盘图标变成字母、小点或重复出现
 
-`modules.tray.enable = true` 启动托盘，顶栏列表里的 `"tray"` 决定位置。字母或小点表示应用已注册，但图标缺失或未被接受。对照 `ses get tray` 里的 `count` 和 `icons`。当前版本无法加载只提供 512 × 512 位图的图标，也不接受指向应用缓存目录的 PNG 路径。两个托盘宿主可能重复显示。见[托盘限制](../modules/tray.zh-CN.md)。
+查看 `ses get tray`。如果 `count` 大于 `icons`，说明有应用已注册却没能加载图标。SES 支持 512 × 512 位图和应用自身 `tray-icon` 缓存目录中的 PNG。可以对照[托盘限制](../modules/tray.zh-CN.md)，检查应用是否提供主题图标。两个托盘宿主可能重复显示同一应用。
 
 ### 收不到通知，或通知重复出现
 
@@ -138,7 +138,7 @@ SES 需要 NetworkManager 和已开启的无线网卡。有线联网时 Wi-Fi �
 
 ### 壁纸没出现或只有黑色背景
 
-运行 `ses config show --module wallpaper`。开启 `modules.wallpaper.enable` 后试试 `ses wallpaper set ~/Pictures/lake.jpg`。配置里的固定图片或纯色可能覆盖这次选择。请检查[优先级](../modules/display.zh-CN.md)，再运行 `ses check-config`。
+运行 `ses wallpaper get --json`，先看 `running`，再对照 `saved` 和各屏幕实际使用的来源。配置中指定的图片或纯色可能优先。如何让保存的图片生效，见[壁纸设置](../modules/display.zh-CN.md)。
 
 ### 面板跑到了另一块屏幕，或画面模糊
 

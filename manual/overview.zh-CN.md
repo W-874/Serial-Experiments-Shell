@@ -26,9 +26,9 @@ SES 运行在支持 layer-shell 的 Wayland 合成器上。目前测试最多的
 
 用 `ses daemon --read-only` 启动。顶栏显示实时读数，可以浏览面板、搜索应用，但不能修改设备、启动应用、切换工作区或执行会话操作。[只用面板的示例](getting-started/tutorial.zh-CN.md#保留-waybar)还会隐藏顶栏。
 
-### 台式机上的太阳图标为什么是灰色的？
+### 台式机上为什么看不到亮度按钮？
 
-太阳图标变灰表示读不到亮度，常见原因是系统没有暴露内核背光设备。SES 暂不支持 DDC/CI。可以从布局中删去 `brightness`，或设置 `modules.brightness.enable = false`。
+Linux 没有提供受支持的背光设备时，SES 会隐藏亮度按钮。所有屏幕上的亮度控件都调节同一块背光，通常是笔记本内屏。外接显示器需要单独的 DDC/CI 工具。详见[背光与权限](modules/power.zh-CN.md)。
 
 ### 可以启动两个实例吗？
 
@@ -36,7 +36,7 @@ SES 运行在支持 layer-shell 的 Wayland 合成器上。目前测试最多的
 
 ### 资源占用怎么样？
 
-SES 用 CPU 绘制界面，平时等待事件。时钟每分钟更新一次，正在播放的媒体面板可能每秒更新一次。大尺寸壁纸和额外的屏幕会增加内存开销。内存有限时，可以先用[低内存配置](../examples/configs/low-memory.toml)。
+SES 用 CPU 绘制界面，平时等待事件。默认时钟每分钟更新一次，正在播放的媒体面板可能每秒更新一次。大尺寸壁纸和额外的屏幕会增加内存开销。内存有限时，可以先用[低内存配置](../examples/configs/low-memory.toml)。
 
 ### SES 会保存或上传哪些信息？
 

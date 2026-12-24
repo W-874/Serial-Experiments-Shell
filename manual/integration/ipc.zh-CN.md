@@ -34,10 +34,10 @@ else:
 | `battery` | `percent`, `ac`, `charging`, `health`, `seconds`, `count` |
 | `brightness` | `percent`, `current`, `maximum`, `actual`, `writable` |
 | `power-profiles` | `active`, `count`, `degraded` |
-| `network` | `powered`, `available`, `connected`, `online`, `wired`, `vpn`, `count`, `saved`, `autoConnect`, `addresses`, `gateways`, `dns`, `editable`, `removable`, `unavailableRows`, `canDisconnect` |
+| `network` | `primary`, `connectivity`, `powered`, `available`, `connected`, `online`, `wired`, `vpn`, `count`, `saved`, `autoConnect`, `addresses`, `gateways`, `dns`, `editable`, `removable`, `unavailableRows`, `canDisconnect` |
 | `bluetooth` | `powered`, `connected`, `count`, `paired` |
-| `media` | `count`, `playing`, `hasTrack`, `hasArt`, `canSeek` |
-| `notifications` | `count`, `active`, `popup`, `quiet` |
+| `media` | `count`, `pinned`, `playing`, `hasTrack`, `hasArt`, `canSeek` |
+| `notifications` | `unread`, `count`, `active`, `popup`, `quiet` |
 | `tray` | `count`, `attention`, `icons`, `menu`, `entries`, `canBack` |
 | `session` | `active`, `suspend`, `hibernate`, `reboot`, `shutdown` |
 
@@ -64,7 +64,7 @@ SES 以 `0700` 权限创建目录并独占加锁。目录为符号链接、属�
 
 先绑定回复地址，再向 `v1.sock` 发送 Unix 数据报，每个请求一条。没有回复地址的发送方会被忽略。`open` 和 `toggle` 接受 `panel` 和可选的 `output`。`close`、`reload`、`stats` 和 `quit` 省略这两个字段，或将其设为 `null`。下面每行是一条数据报。命令行客户端会在本地拦截无效面板名。
 
-`wallpaperinfo` 查询壁纸策略，可带 `output`。`wallpaper` 还会请求刷新。数据报不携带图片内容或原图路径。使用 `ses wallpaper set` 会先校验、保存图片，再通知刷新。
+`wallpaperinfo` 查询壁纸策略，可带 `output`。`wallpaper` 还会请求刷新。回复中的 `outputs` 可能含有屏幕名和图片路径。分享诊断信息时请隐藏私人路径。要对照已保存和正在显示的图片，可用 `ses wallpaper get --json`。
 
 ```text
 {"v":1,"requestId":7,"op":"open","panel":"hub","output":null}

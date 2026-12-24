@@ -2,10 +2,11 @@
 
 [English](notifications.md) · [手册首页](../README.zh-CN.md) · [模块索引](README.zh-CN.md) · [信息中心](panels.zh-CN.md) · [与其他桌面组件共用](../getting-started/migration.zh-CN.md)
 
-要让 SES 接收通知，打开通知模块即可。隐藏顶栏时也能接收。如果想继续用原有的通知程序，就保持默认的关闭状态。
+要从顶栏的铃铛直接打开通知历史，可以这样写。隐藏顶栏后仍能接收通知。想继续用原来的通知程序，就保持这个模块关闭。
 
 ```toml
-modules.notifications.enable = true
+version = 2
+layout.right = ["notifications"]
 ```
 
 同一条会话总线上只能有一个程序接收桌面通知，即使用了多台显示器也一样。已有通知程序时，SES 会等待它退出，等服务名空出来后再接管。原来的历史记录不会导入。只读模式下通知服务关闭。
@@ -14,7 +15,7 @@ modules.notifications.enable = true
 
 ## 通知历史
 
-点击时钟或运行 `ses open notifications` 查看最近的消息。快捷键可以绑定 `ses toggle notifications`。通知没有可直接放进 `layout.right` 的独立按钮。
+点击铃铛或运行 `ses open notifications`。铃铛旁的小方块表示有未读消息，带斜线的铃铛表示勿扰。打开通知中心或在时钟面板查看通知，就会标为已读并收起当前弹窗。想放进控制中心，用 `layout.control-center = ["notifications"]`。快捷键可以绑定 `ses toggle notifications`。
 
 新消息排在前面。点击正文会执行应用提供的默认操作，例如打开下载的文件。没有默认操作时，点击可在原处展开正文。点击 × 只移除这条通知。垃圾桶会清空全部历史。
 
@@ -22,13 +23,14 @@ modules.notifications.enable = true
 
 默认最多同时显示 3 条弹窗，可把 `maxVisible` 设为 1 到 6。多出的通知按顺序排队，鼠标悬停时暂停计时。弹窗不会抢走键盘焦点。历史里可用 Tab 选中按钮，Enter 执行，Delete 删除选中项，Page Up 和 Page Down 翻页。
 
-普通通知到期后会保留文字，按钮消失。临时通知（`transient`）到期、应用撤回消息或手动移除时都不会留下记录。`historyLimit` 默认为 50 条，有效和已过期的记录合计可设为 1–200 条。超出时先删最旧的过期记录，再删最旧的有效记录。调低上限会立即生效。记录只保存在内存里，停用服务、失去服务名或退出 SES 后会清空。
+普通通知到期后会保留文字，按钮消失。临时通知（`transient`）到期、应用撤回消息或手动移除时都不会留下记录。`historyLimit` 限制已过期的记录，默认 50 条，可设为 1–200 条。调低它会保留仍然有效的通知。所有通知合计最多 200 条，优先淘汰最早过期的记录。停用服务、失去总线名称或退出 SES 后会清空内存中的列表。
 
 ## 勿扰模式与弹窗时长
 
 做演示时，可以让 SES 启动后就进入勿扰模式，少保留一些历史。点击月亮按钮（**勿扰**），或选中后按 Enter，可以恢复弹窗。
 
 ```toml
+version = 2
 modules.notifications.enable = true
 modules.notifications.historyLimit = 15
 modules.notifications.timeoutMs = 3500
@@ -51,7 +53,7 @@ modules.notifications.popups = true
 
 ## 没看到弹窗
 
-SES 只显示最新一条弹窗，位置在当前活动屏幕右上角、顶栏下方。弹窗放不下或会发生重叠时可能跳过。信息中心、通知、会话、锁屏、剪贴板、网络、蓝牙面板以及确认框也可能挡住弹窗。可以关闭面板，到历史里找这条消息。
+多条弹窗会在活动屏幕右上角的顶栏下方依次排列。弹窗放不下或会发生重叠时可能跳过。信息中心、通知、会话、锁屏、剪贴板、网络、蓝牙面板以及确认框也可能挡住弹窗。可以关闭面板，到历史里找这条消息。
 
 装有 libnotify 时，可以给自己发一条提醒。以下命令适用于 sh、Bash、zsh 和 fish。
 
@@ -60,7 +62,7 @@ notify-send -t 2000 'Reminder' 'Take a break'
 ses open notifications
 ```
 
-如果历史也是空的，`busctl --user status org.freedesktop.Notifications` 可以查到哪个程序占用了服务名。SES 需要连接[本机会话总线](../integration/environment.zh-CN.md)，并有权在 `/org/freedesktop/Notifications` 接收调用。`ses get notifications --json` 和 `ses subscribe notifications --json` 会返回 `count`（含已过期消息）、`active`、`quiet` 和 `popup`。待显示的弹窗也可能因空间不足而跳过。[IPC 订阅主题](../integration/ipc.zh-CN.md)不包含消息内容和操作键，也不提供执行操作、清空记录或切换勿扰模式的命令。
+如果历史也是空的，`busctl --user status org.freedesktop.Notifications` 可以查到哪个程序占用了服务名。SES 需要连接[本机会话总线](../integration/environment.zh-CN.md)，并有权在 `/org/freedesktop/Notifications` 接收调用。`ses get notifications --json` 和 `ses subscribe notifications --json` 会返回 `count`（含已过期消息）、`active`、`unread`、`quiet` 和 `popup`。待显示的弹窗也可能因空间不足而跳过。[IPC 订阅主题](../integration/ipc.zh-CN.md)不包含消息内容和操作键，也不提供执行操作、清空记录或切换勿扰模式的命令。
 
 ## 应用支持
 

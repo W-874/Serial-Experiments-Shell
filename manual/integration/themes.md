@@ -2,9 +2,10 @@
 
 [简体中文](themes.zh-CN.md) · [Manual](../README.md) · [All ten presets](palettes.md) · [Configuration](../configuration/README.md) · [Screenshots](../gallery.md)
 
-Start with a preset you like and change individual colors as needed. All monitors share the same fonts and palette. To switch from the default black bar to Catppuccin Latte, add this to `config.toml` or edit your existing `[theme]` table.
+All monitors share the same fonts and palette. To switch an existing layout to Catppuccin Latte, copy the `preset` line into your `[theme]` table. A version 2 file with only a theme has no bar. Run `ses config init` for a complete starting layout.
 
 ```toml
+version = 2
 [theme]
 preset = "catppuccin-latte"
 ```
@@ -16,11 +17,11 @@ For a darker bar try `"tokyo-night"` or `"catppuccin-mocha"`. Save to apply. If 
 ## Fonts and icons
 
 ```toml
+version = 2
 [theme]
 font = "JetBrains Mono"
 cjkFont = "Noto Sans CJK SC"
 iconFont = "JetBrainsMono Nerd Font"
-radius = 0
 ```
 
 Use installed family names or absolute font file paths. SES needs at least one working text face. For Chinese, install a CJK font with the characters you need. SES also tries Source Han Sans SC. If an icon glyph is missing, the bar can show a short label.
@@ -31,11 +32,12 @@ Application and tray artwork comes from [icon themes](../../src/icons/theme.rs),
 
 ## Size and spacing
 
-A taller bar leaves more room around the same text. Use your compositor's display scale to enlarge everything together. SES uses square corners (`radius = 0`) and opaque colors. It has no independent text size, DPI, padding, border width, blur or opacity settings.
+A taller bar leaves more room around the same text. Use your compositor’s display scale to enlarge everything together. SES keeps square corners. Old files with `theme.radius = 0` still work. Other values are unsupported.
 
 For a narrow screen, keep the buttons and hide their percentages. Here the external monitor restores those values. Replace `DP-1` with a name from `ses stats`.
 
 ```toml
+version = 2
 layout.height = 30
 layout.iconOnly = ["audio", "network", "brightness", "battery"]
 outputs.DP-1.layout.height = 26
@@ -57,15 +59,15 @@ Sizes below use logical pixels. At 1.25× a 32-pixel bar occupies 40 physical pi
 
 ## Color overrides
 
-The preset supplies the initial colors. `[theme.palette]` overrides individual roles. Values directly under `[theme]` take priority over both. The final accent here is `#7dcfff`. In your own file it's simpler to keep each color in one place, as in [palette.toml](../../examples/configs/palette.toml).
+Start with a preset and put custom colors under `[theme.palette]`. Legacy colors directly under `[theme]` take precedence. SES warns when you define a role twice or override a different preset with a legacy key. Remove old overrides before switching schemes. See [palette.toml](../../examples/configs/palette.toml).
 
 ```toml
+version = 2
 [theme]
 preset = "catppuccin-mocha"
-accent = "#7dcfff"
 
 [theme.palette]
-accent = "#89b4fa"
+accent = "#7dcfff"
 surface = "#181825"
 ```
 
@@ -91,7 +93,7 @@ Use six hexadecimal digits after `#`. [SES checks](../../src/config/theme.rs) th
 | `onAccent` | `accent` | 4.5∶1 |
 | `secondary`, `accent`, `danger`, `success`, `warning` | `background`, `surface` | 3∶1 |
 
-`ses check-config` identifies a failing pair. Also look at disabled controls, empty tracks and hover states, which the checks only partly cover.
+`ses check-config` warns about low contrast and keeps your chosen colors. Invalid color values still fail validation. Check disabled controls, empty tracks and hover states by eye too.
 
 ## Export a palette
 
@@ -144,6 +146,8 @@ After importing the [Home Manager module](nix.md), pass the flake input via `ext
 {
   programs.ses = {
     enable = true;
+    settings.version = 2;
+    settings.layout.center = ["clock"];
     settings.theme.preset = "tokyo-night-moon";
   };
   xdg.configFile."foot/ses.ini".source = ses.lib.exportTheme {

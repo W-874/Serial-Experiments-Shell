@@ -14,35 +14,36 @@ With [SES installed](README.md), run
 ses daemon
 ```
 
-Or try the release with Nix flakes directly, without installing it first.
+With Nix flakes, try the same development build without installing it.
 
 ```sh
-nix run github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuration -- daemon
+nix run github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability -- daemon
 ```
 
 Leave the terminal open. SES runs in the foreground and uses its built-in layout if you have no configuration file. Click the time to open the calendar. Press Esc to close it. The speaker opens the audio panel.
 
 ![The clock opens a calendar below the bar on Sway](../../assets/screenshots/live-calendar.png)
 
-The bar reflects your session. A desktop PC might have no battery indicator. A dimmed sun means the backlight reading is unavailable. Most panel labels are in Simplified Chinese.
+On a desktop PC without a system battery or backlight, both controls disappear. A USB Ethernet adapter can show a wired connection even with Wi-Fi off. Most panel labels are in Simplified Chinese.
 
 ## Make the bar taller
 
-Create `~/.config/ses/config.toml` in your editor. Create the directory if needed.
+Start with the directory that holds `~/.config/ses/config.toml`. Create it if needed.
 
 ```sh
 mkdir -p ~/.config/ses
 ```
 
-For a tall clock bar, save the following. If you already have `[layout]`, edit its `height` line.
+To keep the default buttons, run `ses config init` before creating the file and edit `height` under `[layout]`. For a bar with just a clock, save this as `~/.config/ses/config.toml` instead.
 
 ```toml
+version = 2
 [layout]
 height = 32
 center = ["clock"]
 ```
 
-Saving switches to a 32-pixel bar. In Home Manager change `programs.ses.settings.layout.height`.
+Saving this file gives you a clock and a 32-pixel bar. For Home Manager, adjust `programs.ses.settings.layout.height` and apply your configuration.
 
 ## Stop or start at login
 
@@ -55,7 +56,7 @@ ses quit
 If you used `nix run` above, use the same prefix for other commands.
 
 ```sh
-nix run github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuration -- quit
+nix run github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability -- quit
 ```
 
 To keep SES, set up [autostart](autostart.md). You can also [rearrange the bar](../modules/bar.md), [try another color scheme](../integration/palettes.md) or [bind a shortcut](../integration/compositors.md).
@@ -64,11 +65,12 @@ To keep SES, set up [autostart](autostart.md). You can also [rearrange the bar](
 
 You can use SES panels alongside Waybar, DMS or Noctalia. If SES is already running, quit it before starting another instance on this display. Leave your existing bar running.
 
-If you haven’t [installed SES](README.md), you can use Nix with flakes. In both terminals, replace `ses` at the start of each command with `nix run github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuration --`.
+If you haven’t [installed SES](README.md), you can use Nix with flakes. In both terminals, replace `ses` at the start of each command with `nix run github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability --`.
 
 Save this as `~/.config/ses/panels.toml`, creating the directory if needed. The separate file leaves your normal layout alone.
 
 ```toml
+version = 2
 modules.audio.enable = true
 layout.enable = false
 ```
@@ -85,4 +87,4 @@ The desktop looks the same until you open a panel. In another terminal, try
 ses open audio
 ```
 
-Press Esc to close the panel. Read-only mode lets you browse devices and search for apps. To change the volume or launch an app, quit SES and start it again without `--read-only`. For a permanent setup, see [using SES alongside another shell](migration.md).
+Press Esc to close the panel. To change the volume, run `ses quit` and start SES again without `--read-only`. See [using SES alongside another shell](migration.md) for a permanent setup.

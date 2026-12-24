@@ -28,7 +28,7 @@ flowchart TD
 
 ## What wakes the main thread
 
-[main.rs](../../src/main.rs) routes commands to the client, daemon or offline tools. The daemon loads a configuration, watches it where possible, connects to Wayland and binds the [required interfaces](../integration/compositors.md), IPC endpoints and renderer. Each [output](../../src/wayland/handlers.rs) has a `Screen`. A bar reserves height. A panel normally takes focus and a separate transparent layer catches outside clicks. Wallpaper, tooltips, notifications and OSD have their own lifetimes.
+[main.rs](../../src/main.rs) routes commands to the client, daemon or offline tools. The daemon loads a configuration, watches it where possible, connects to Wayland and binds the [required interfaces](../integration/compositors.md), IPC endpoints and renderer. Each [output](../../src/wayland/handlers.rs) has a `Screen`. A bar reserves height. Pointer-opened panels use on-demand focus. Shortcut invocations and editors can request keyboard focus directly. No extra surface intercepts desktop clicks. Wallpaper, tooltips, notifications and OSD have their own lifetimes.
 
 `calloop` dispatches Wayland input, sockets, file changes and worker signals. After dispatch, SES reconciles desktop subscriptions, updates changed service demand, processes deadlines, publishes observations and paints dirty surfaces. It synchronizes the input method before waiting. The visible clock schedules a minute boundary, playing media can request seconds, and tooltips, OSD, service timeouts and reconnects add deadlines. A frame callback permits an update. A buffer release permits reuse.
 
@@ -73,7 +73,7 @@ If a mode disappears, never reinterpret the old row number as a new choice. Refr
 
 ## From state to pixels
 
-[Layout](../../src/layout.rs) reserves the clock, places launcher, workspaces and title, then fits right-hand items in logical pixels. Under pressure it folds tray items, hides percentages and drops lower-priority controls. Collecting a hidden item may itself require space for a control center button.
+[Layout](../../src/layout.rs) measures each declared bar group in logical pixels. Version 2 reserves space for the clock only if present. Each slot determines both the drawing rectangle and the hit target. Text, percentages and tray cells can shrink before lower-priority controls leave the bar.
 
 Each [Frame](../../src/ui/mod.rs) holds a scene, targets and scroll bounds. Scrolling moves graphics, targets and slider tracks together. [Input](../../src/wayland/input.rs) uses the accepted targets for hover, captures a drag target and rechecks clicks and scrolls. While a frame is queued, old targets stay valid until the replacement is accepted, even if pixels match.
 
@@ -98,13 +98,13 @@ Each [Frame](../../src/ui/mod.rs) holds a scene, targets and scroll bounds. Scro
 | --- | --- |
 | [Text and mask caches](../../src/cache.rs) | Up to 512 shaped lines / 1 MiB and 2,048 masks / 4 MiB. Eviction removes roughly the least recently used quarter under pressure. Oversized values can be drawn without retaining them. |
 | [Launcher icons](../../src/ui/search.rs) | Up to 48 entries / 512 KiB per launcher cache. Payload budgets exclude hash tables, font mappings, shaping internals and images still referenced elsewhere. |
-| Wallpaper and dismissal | A generation has a decoded image budget of 64 × 1,024 × 1,024 pixels. The outside-click buffer is 1 × 1 with viewporter. Without it the buffer covers the logical screen. |
+| [Wallpaper](../../src/wayland/wallpaper.rs) | A generation has a decoded image budget of 64 × 1,024 × 1,024 pixels. |
 | Private surfaces | Wipe owned private storage when available. Leaving a private panel detaches its buffer pool. Never modify a buffer that the compositor may still be reading. Other clients may hold separate copies. |
 
 After resume, [logind or a timerfd fallback](../../src/backend/native/resume.rs) triggers revalidation. The fallback compares boot and monotonic time after a clock discontinuity and re-arms the descriptor. If neither mechanism is available, resume detection is unreliable.
 
 Keep approval prompts tied to a live operation. External authentication releases panel keyboard capture. Pairing must not silently grant trust, and link establishment alone cannot confirm a usable service.
 
-[Launcher execution](../../src/launcher/exec.rs) parses desktop entries into arguments. D-Bus activation stays with the application service. Under a user service, [direct, terminal and action launches](../../src/launcher/service.rs) use separate transient application units. A manager error must not trigger a second local launch. Outside service management SES reaps direct children in independent process groups. Helpers owned by SES remain subject to service cleanup.
+[Launcher execution](../../src/launcher/exec.rs) parses desktop entries into arguments. A missing D-Bus service or method can fall back to a valid desktop entry command. A refusal or timeout never triggers a second launch. Under a user service, [direct, terminal and action launches](../../src/launcher/service.rs) use separate transient application units. A manager error must not trigger a second local launch. Outside service management SES reaps direct children in independent process groups. Helpers owned by SES remain subject to service cleanup.
 
 Unplugging a display drops its surfaces and cancels interactions on it. On `quit` the loop closes streams, drops input method state and attempts a final flush. Dropping the server removes the sockets and releases the lock.

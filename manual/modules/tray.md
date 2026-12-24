@@ -5,6 +5,7 @@
 Add `tray` to `layout.right` to receive icons from applications. SES requests the watcher name when necessary. Setting `modules.tray.enable = false` keeps the tray off even if it remains in your layout.
 
 ```toml
+version = 2
 [layout]
 right = ["tray"]
 ```
@@ -16,6 +17,7 @@ There's no empty space reserved for the tray. The first icon appears when an app
 This layout shows up to four icons. On `DP-1`, the tray moves into the control center instead. Replace the name with one from `ses stats`.
 
 ```toml
+version = 2
 modules.tray.maxItems = 4
 layout.right = ["tray", "audio"]
 outputs.DP-1.layout.right = ["audio", "control-center"]
@@ -38,7 +40,7 @@ Hover for the title. An underline means the application requests attention. SES 
 
 ## Open the tray from a shortcut
 
-Bind `ses toggle tray` or run `ses open tray`. Add `--output DP-1` for one display. SES first opens the folded items. If all are visible it chooses the first application with a DBusMenu. If none has one, it requests the first application's context menu, so there may be no SES panel. With no items the command returns `unavailable`.
+Bind `ses toggle tray` or run `ses open tray`. Add `--output DP-1` to choose a monitor. With several applications, you get a list that includes visible and folded icons. Select the application you want. With just one, SES can open its menu directly. An empty tray returns `unavailable`.
 
 Use `ses get tray --json` or `ses subscribe tray --json` in sh, Bash, zsh or fish. `count` includes folded items and excludes passive ones. Compare it with `outputs[].trayVisible` in `ses stats`. `attention` and `icons` count items requesting attention and items with images. `menu`, `entries` and `canBack` describe the open menu. IPC omits titles and labels and can't invoke arbitrary menu actions.
 

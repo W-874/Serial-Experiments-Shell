@@ -4,7 +4,7 @@
 
 If `ses` is already on your PATH, go to the [quick start](tutorial.md). SES runs inside a Wayland session that supports layer-shell, such as niri or Sway. Use your regular account. An X11 session alone cannot display the bar.
 
-The [v0.1.0 release](https://github.com/W-874/Serial-Experiments-Shell/releases/tag/v0.1.0) ships as source. Pick [Nix](#nix) or [Cargo](#cargo). The shell commands here work in sh, Bash, zsh and fish.
+The [Nix](#nix) and [Cargo](#cargo) commands below build the development branch with version 2 configuration and Nix presets. For the tagged release, use the [v0.1.0 installation guide](https://github.com/W-874/Serial-Experiments-Shell/blob/v0.1.0/manual/getting-started/README.md).
 
 Most panel labels are in Simplified Chinese. Install a [CJK font](#fonts) before starting SES. Run `fc-match 'Noto Sans CJK SC'` to see which font your system will use.
 
@@ -13,17 +13,17 @@ Most panel labels are in Simplified Chinese. Install a [CJK font](#fonts) before
 With `nix-command` and `flakes` enabled, [nix run](https://nix.dev/manual/nix/latest/command-ref/new-cli/nix3-run) fetches the source, builds the package if necessary and starts SES.
 
 ```sh
-nix run github:W-874/Serial-Experiments-Shell/v0.1.0 -- daemon
+nix run github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability -- daemon
 ```
 
 To use `ses` repeatedly in a terminal, start a temporary shell instead.
 
 ```sh
-nix shell github:W-874/Serial-Experiments-Shell/v0.1.0
+nix shell github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability
 ses daemon
 ```
 
-Another terminal can send `nix run github:W-874/Serial-Experiments-Shell/v0.1.0 -- quit`. For a permanent installation, add the [NixOS or Home Manager module](../integration/nix.md). The flake provides `x86_64-linux` and `aarch64-linux` packages. It leaves [fonts](#fonts) to your system.
+Another terminal can send `nix run github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability -- quit`. For a permanent installation, add the [NixOS or Home Manager module](../integration/nix.md). The flake provides `x86_64-linux` and `aarch64-linux` packages. It leaves [fonts](#fonts) to your system.
 
 Already working in a checkout? [Build the local package](https://nix.dev/manual/nix/latest/command-ref/new-cli/nix3-build) and run it through the `result` link.
 
@@ -37,7 +37,7 @@ nix build
 You need Git, [Rust and Cargo](https://rust-lang.org/tools/install/) 1.92 or later, a C compiler and linker, `pkg-config` and the development files for libxkbcommon, D-Bus and libpulse. Install [the packages for your distribution](#build-dependencies) first.
 
 ```sh
-cargo install --locked --git https://github.com/W-874/Serial-Experiments-Shell --tag v0.1.0 ses
+cargo install --locked --git https://github.com/W-874/Serial-Experiments-Shell --branch feat/m6-3-desktop-usability ses
 ses daemon
 ```
 
@@ -76,10 +76,10 @@ Elsewhere, look for `xkbcommon.pc`, `dbus-1.pc` and `libpulse.pc`. If Cargo cann
 
 ### Build from a checkout or archive
 
-Use the source archive from the release page, or clone the tag. If you unpacked the archive, go straight to the directory containing `Cargo.lock`.
+Clone this branch with Git. If you already have the matching source, change to the directory containing `Cargo.lock`.
 
 ```sh
-git clone --branch v0.1.0 --depth 1 https://github.com/W-874/Serial-Experiments-Shell.git
+git clone --branch feat/m6-3-desktop-usability --depth 1 https://github.com/W-874/Serial-Experiments-Shell.git
 cd Serial-Experiments-Shell
 ```
 
@@ -90,7 +90,7 @@ cargo build --release --locked
 ./target/release/ses daemon
 ```
 
-To install this checkout, run `cargo install --locked --path .` from its root. For changes since the release, see [building main](../development/README.md).
+Install the local checkout with `cargo install --locked --path .` from the repository root.
 
 ## Fonts
 
@@ -112,7 +112,14 @@ A clock needs only a working Wayland display and fonts. Add the services you use
 
 ## Update or remove SES
 
-Keep your TOML file and any images it refers to together. Read the [changelog](../../CHANGELOG.md) and use the same installation method with the desired tag. A second checkout lets you run `./target/release/ses check-config --config ~/.config/ses/config.toml` against an existing file before switching. Restart SES so the running process and CLI use the same build. To roll back, reinstall the previous tag or select your previous Nix generation.
+Back up the old file before upgrading. Version 1 configurations still work. If you use a personal TOML file, the new executable can write a version 2 copy for review. Run these commands in a directory where `ses-v2.toml` does not exist.
+
+```sh
+ses config migrate --config ~/.config/ses/config.toml > ses-v2.toml
+ses check-config --config ses-v2.toml
+```
+
+Check the layout, image paths and services before replacing the original. If [Home Manager](../integration/nix.md) owns the file, edit your Nix settings instead. Restart SES after an upgrade to keep the client and daemon in sync. To roll back, reinstall the previous version and restore its configuration, or switch to the previous Nix generation.
 
 To remove SES, [disable autostart](autostart.md) and stop the running instance. For Cargo, run `cargo uninstall ses` with the same install root. For NixOS or Home Manager, remove the module settings and apply the new generation. Temporary builds need only their PATH entries and links removed.
 

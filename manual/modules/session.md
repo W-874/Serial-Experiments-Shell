@@ -34,6 +34,7 @@ After sending the request SES waits up to three seconds for logind's `LockedHint
 If your keyboard shortcut already invokes the locker, keep only the session menu on a shortcut such as `ses toggle power`. This example also hides the bar.
 
 ```toml
+version = 2
 layout.enable = false
 modules.power.enable = true
 modules.lock.enable = false
@@ -42,6 +43,7 @@ modules.lock.enable = false
 To keep just the lock shortcut in the control center, disable the session menu and pin the padlock. `ses open lock` still works. Disabling `power` disables the `session` topic, and there is no separate `lock` topic or key command that bypasses confirmation.
 
 ```toml
+version = 2
 layout.right = ["control-center"]
 modules.power.enable = false
 modules.lock.enable = true

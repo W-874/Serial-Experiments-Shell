@@ -8,9 +8,10 @@
 
 ## 调整布局
 
-顶栏组件可以放在 `left`、`center` 和 `right` 任一区域。中间可以放多个组件，每个组件在同一条栏上出现一次。点击区域和面板位置会跟着移动。宽度不足时优先压缩窗口和媒体标题，多余的托盘图标收进托盘菜单。`iconOnly` 隐藏百分比，`layout.enable = false` 释放顶栏占用的空间。
+用 `left`、`center`、`right` 安排顶栏，列表顺序就是显示顺序，同一个组件在顶栏上只能出现一次。省略某个区域时，SES 可以把已启用的组件放到它默认的位置。写了 `[]`，该区域就会留空。想隐藏按钮又保留快捷键，可将已启用的模块放进 `layout.hidden`。单写在隐藏列表里不会启动服务。
 
 ```toml
+version = 2
 [modules.clock]
 format = "%H:%M"
 
@@ -22,19 +23,34 @@ right = ["tray", "network", "power"]
 iconOnly = ["network"]
 ```
 
+屏幕较窄时，SES 会缩短文字、隐藏部分百分比，把多余的托盘图标收进菜单。想一直隐藏网络百分比，把 `"network"` 加到 `layout.iconOnly` 里即可。`layout.enable = false` 会释放顶栏占用的空间。
+
 ## 鼠标操作
 
 - 再点一次同一屏幕上的面板按钮，或点击顶栏空白处，可以关闭面板。
-- 在音量或亮度上滚动滚轮，每次调节两个百分点。中键点击音量可以切换静音。麦克风按钮用左键切换静音。
+- 在音量或亮度上滚动，每格调节两个百分点。触控板的小幅滑动会在当前控件上累积。中键点音量或左键点麦克风可以切换静音。
 - 右键点击 Wi-Fi 或蓝牙，设备允许时会弹出开关确认框。
 
 ## 时钟
 
-默认显示本地时间。设 `modules.clock.format = "%H:%M:%S"` 可以显示秒。只写下面两行就有时钟，点击会打开本地日历。若不需要日历，显式设置 `modules.calendar.enable = false`。播放器和通知要分别启用。
+下面的配置显示本地时间，默认使用 24 小时制，点击时钟打开日历。用 `modules.calendar.enable = false` 可以关掉日历。媒体和通知需要分别启用。
 
 ```toml
+version = 2
 [layout]
 center = ["clock"]
+```
+
+用 `modules.clock.format` 调整显示方式。写 `"%I:%M %p"` 是 12 小时制，`"%H:%M:%S"` 显示秒，`"%F %a %H:%M"` 还会显示日期和星期。只显示时分时每分钟更新一次。包含秒的格式（例如 `%T`）每秒更新。星期名称按 `LC_ALL`、`LC_TIME`、`LANG` 的顺序选择中文或英文。要让月历从周日开始，设 `modules.calendar.weekStart = "sunday"`。
+
+想在正中显示日期和时间，点开日历后每周从周日开始，可以这样写。
+
+```toml
+version = 2
+layout.center = ["clock"]
+layout.hidden = ["calendar"]
+modules.clock.format = "%F %a %I:%M %p"
+modules.calendar.weekStart = "sunday"
 ```
 
 ## 工作区
@@ -47,10 +63,12 @@ center = ["clock"]
 
 每台显示器上的标题来自合成器报告的活动窗口。标题为空时，SES 可以显示应用 ID。两者都没有就留空。悬停可以查看标题，点击标题不会切换窗口。
 
-演示时，可以只在投影仪上隐藏标题和工作区名称。把 `HDMI-A-1` 换成 `ses stats` 中的显示器名称。想在所有屏幕隐藏标题，在 `[modules]` 下设 `window-title = false`。
+演示时，可以只在投影仪上隐藏标题和工作区名称。把 `HDMI-A-1` 换成 `ses stats` 中的显示器名称。想在所有屏幕隐藏标题，设 `modules.window-title.enable = false`。
 
 ```toml
+version = 2
 layout.left = ["workspaces", "window-title"]
+outputs.HDMI-A-1.layout.hidden = ["workspaces", "window-title"]
 outputs.HDMI-A-1.layout.left = ["launcher"]
 ```
 

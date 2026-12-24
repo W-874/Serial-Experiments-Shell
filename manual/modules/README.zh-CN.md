@@ -10,7 +10,7 @@
 
 ## 默认开启
 
-实际能看到哪些内容，取决于合成器、设备和各屏幕上的可用空间。点击时间打开信息中心。顶栏上放不下的按钮，一般能在控制中心找到。
+下表列出[默认布局](../../examples/configs/defaults.toml)中的位置。能看到哪些按钮还取决于硬件和屏幕宽度。自己排版时，用 `layout.left`、`layout.center`、`layout.right` 或 `layout.control-center` 安排入口。
 
 | 功能 | 模块名 | 入口 | 面板 | 订阅主题 |
 | --- | --- | --- | --- | --- |
@@ -29,8 +29,12 @@
 | [控制中心](panels.zh-CN.md) | `control-center` | 右侧 | `control-center` | — |
 | [会话菜单](session.zh-CN.md) | `power` | 右侧 | `power` 或 `session` | `session` |
 | [锁屏](session.zh-CN.md) | `lock` | 会话菜单与控制中心 | `lock` | — |
-| [显示器设置提示](panels.zh-CN.md) | `display` | 控制中心 | — | — |
-| [键盘布局提示](panels.zh-CN.md) | `keyboard` | 控制中心 | — | — |
+
+### 设备不同时会显示什么
+
+插 USB 有线网卡的台式机和笔记本可以共用一份配置。检测不到对应硬件时，SES 会隐藏电量、亮度或蓝牙按钮。只关掉蓝牙电源，按钮仍然保留，方便重新开启。没有麦克风时会隐藏麦克风静音按钮。只要系统提供相应服务，没有电池也能选择电源模式。
+
+以蓝牙为例，`ses config show --module bluetooth` 查看配置，`ses get bluetooth --json` 查询实时状态。`unsupported` 表示没有受支持的设备，`unavailable` 可能是服务暂时中断。`ses stats` 里 `feedback` 为 `noOwner` 表示服务未启动或未安装。没有操作权限时仍有可能看到读数。详见[故障排查](../getting-started/troubleshooting.zh-CN.md)。
 
 ## 按需开启
 
@@ -38,10 +42,10 @@
 
 | 功能 | 模块名 | 入口 | 面板 | 订阅主题 |
 | --- | --- | --- | --- | --- |
-| [通知与历史记录](notifications.zh-CN.md) | `notifications` | 信息中心与弹窗 | `notifications` | `notifications` |
+| [通知与历史记录](notifications.zh-CN.md) | `notifications` | 顶栏、控制中心、信息中心与弹窗 | `notifications` | `notifications` |
 | [系统托盘](tray.zh-CN.md) | `tray` | 右侧或控制中心 | `tray` | `tray` |
 | [剪贴板历史](clipboard.zh-CN.md) | `clipboard` | 右侧或控制中心 | `clipboard` | — |
-| [电源模式](power.zh-CN.md) | `power-profiles` | 电池面板 | `power-profiles` | `power-profiles` |
+| [电源模式](power.zh-CN.md) | `power-profiles` | 顶栏、控制中心或电池面板 | `power-profiles` | `power-profiles` |
 | [壁纸](display.zh-CN.md) | `wallpaper` | 桌面背景 | — | — |
 | [屏幕提示](display.zh-CN.md) | `osd` | 音量或亮度改变时 | — | — |
 

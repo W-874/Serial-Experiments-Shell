@@ -12,10 +12,10 @@ SES 是一个模块化的 Wayland 桌面 Shell。顶栏显示工作区、当前�
 
 [安装 SES](getting-started/README.zh-CN.md) 后，在 niri、Sway 等支持 layer-shell 的 Wayland 桌面里打开终端，运行 `ses daemon`。点击顶栏时钟打开日历，按 Esc 关闭。
 
-使用启用了 flakes 的 Nix，可以直接从 GitHub 运行。
+启用 Nix flakes 后，可以直接运行这个开发分支。
 
 ```sh
-nix run github:W-874/Serial-Experiments-Shell/v0.1.0 -- daemon
+nix run github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability -- daemon
 ```
 
 [快速开始](getting-started/tutorial.zh-CN.md)介绍如何修改第一项配置和退出 SES。桌面上已有顶栏的用户可以直接看[保留 Waybar、DMS 或 Noctalia](getting-started/migration.zh-CN.md)。
@@ -31,4 +31,4 @@ nix run github:W-874/Serial-Experiments-Shell/v0.1.0 -- daemon
 
 [故障排查](getting-started/troubleshooting.zh-CN.md) · [隐私](security.zh-CN.md) · [中英文术语表](glossary.zh-CN.md) · [开发指南](development/README.zh-CN.md) · [更新日志](../CHANGELOG.zh-CN.md) · [许可与署名](development/provenance.zh-CN.md)
 
-本手册随 `main` 更新。首个发布版的文档见 [v0.1.0 手册](https://github.com/W-874/Serial-Experiments-Shell/blob/v0.1.0/manual/README.zh-CN.md)。
+本手册对应当前源码。首个发布版的文档见 [v0.1.0 手册](https://github.com/W-874/Serial-Experiments-Shell/blob/v0.1.0/manual/README.zh-CN.md)。

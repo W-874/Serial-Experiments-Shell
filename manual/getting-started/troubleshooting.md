@@ -56,11 +56,11 @@ Check `layout.left` and the module switches. On niri the user service needs the 
 
 ### An edit has no effect
 
-Check `ses check-config`. Automatic discovery switches to the highest priority file. An explicit `--config` keeps using that path. Inspect the effective settings with `ses config show`.
+Run `ses check-config` and `ses config show --module audio` with the daemon’s `--config FILE` if you provided one. Check `layout.hidden`, the layout for that monitor and any explicit `enable = false`. An empty list like `layout.right = []` keeps that area empty. If Home Manager manages the file, change and apply the Nix settings.
 
 ### The old settings remain after saving
 
-Run `ses reload` to see a rejection. Check spelling, contrast and duplicate tables. Wallpaper refreshes automatically. To request a fresh read use `ses wallpaper reload`.
+Run `ses reload` for the error. Check spelling, duplicate tables and misplaced session settings. For example, put `modules.clipboard.privacy` outside `outputs` because every monitor shares one history. Low contrast produces a warning and keeps your colors.
 
 ### Theme export uses the wrong colors
 
@@ -82,7 +82,7 @@ For built-in symbols, check `theme.iconFont` with `fc-match`. Application icons 
 
 ### An application is missing or fails to start
 
-Check the application's desktop entry, `TryExec`, desktop visibility, `XDG_DATA_DIRS` and `PATH`. Read-only sessions allow search only. Terminal entries need a working `launcher.terminal`. From a user service, check `systemd-run` and the user manager. See [launcher](../modules/launcher.md).
+Check the application's desktop entry, `TryExec`, desktop visibility, `XDG_DATA_DIRS` and `PATH`. Read-only sessions allow search only. Terminal entries need a working `modules.launcher.terminal`. From a user service, check `systemd-run` and the user manager. See [launcher](../modules/launcher.md).
 
 ## Devices
 
@@ -120,7 +120,7 @@ Check `ls /sys/class/backlight`. With no Linux backlight device, the brightness 
 
 ### Tray icons are letters, dots or duplicates
 
-`modules.tray.enable = true` starts the tray. `"tray"` in the bar places it. A letter or dot means an item registered but its artwork was rejected or missing. Compare `count` with `icons` in `ses get tray`. A 512 × 512 bitmap alone or an absolute PNG in an application cache won't load in this version. Two hosts can show duplicates. See [tray limits](../modules/tray.md).
+Check `ses get tray`. If `count` exceeds `icons`, an application registered without usable artwork. SES can load 512 × 512 bitmaps and PNG files in the app’s own `tray-icon` cache directory. Check [tray limits](../modules/tray.md) and whether the app offers a theme icon. Two hosts can display the same application twice.
 
 ### Notifications never appear or appear twice
 
@@ -138,7 +138,7 @@ Enable `modules.clipboard`, check privacy mode and copy fresh, non-sensitive tex
 
 ### The wallpaper is missing or solid black
 
-Run `ses config show --module wallpaper`. Enable `modules.wallpaper.enable` and try `ses wallpaper set ~/Pictures/lake.jpg`. A declared image or solid background may override this choice. Check the [order of precedence](../modules/display.md) and run `ses check-config`.
+Run `ses wallpaper get --json`. Check `running` and compare `saved` with the source on each screen. A configured image or solid background can take priority. See [wallpaper settings](../modules/display.md) to use the saved image.
 
 ### A panel opens on the wrong screen or looks blurry
 

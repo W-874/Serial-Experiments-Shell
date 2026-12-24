@@ -2,7 +2,7 @@
 
 [简体中文](launcher.zh-CN.md) · [Manual](../README.md) · [Modules](README.md) · [Keyboard shortcuts](../integration/compositors.md) · [Environment](../integration/environment.md)
 
-Click the leftmost button on the default bar, type part of an application's name and press Enter. If you use another bar, bind `ses toggle launcher` in your compositor. No indexing service is needed. Removing `launcher` from `layout.left` keeps the shortcut. Turning off `modules.launcher` disables both. In read-only mode you can search but can't start applications.
+Click the launcher, type part of an application’s name and press Enter. To keep only a shortcut, enable `modules.launcher.enable`, add `"launcher"` to `layout.hidden` and bind `ses toggle launcher` in the compositor. Read-only mode allows search only.
 
 ## Search and launch
 
@@ -48,17 +48,18 @@ SES follows the `Actions` list in order, accepting up to 24 distinct valid actio
 Use an installed terminal for entries with `Terminal=true`. This example also turns off usage history. See [terminal.toml](../../examples/configs/terminal.toml) for a longer example.
 
 ```toml
+version = 2
 modules.launcher.terminal = ["foot", "--"]
 modules.launcher.history = false
 ```
 
 `terminal` is a list of arguments before the command, including any execute flag the terminal needs. The default `[]` tries `xdg-terminal-exec`, `foot`, `alacritty`, `kitty`, `wezterm`, `gnome-terminal`, `konsole` and `xterm` in order. You can supply up to 32 arguments, each at most 4096 bytes without control characters. The first is a program name or absolute path without `=`.
 
-With history enabled, successful launches and actions count toward the application's desktop ID. For an empty search or tied matches, SES ranks by frequency, then recency, name and ID. It stores up to 512 IDs, counts and relative order in `$XDG_STATE_HOME/ses/launcher.json`, normally `~/.local/state/ses/launcher.json`. Queries, arguments and timestamps are omitted. Disabling history stops reads and writes but leaves any existing file intact. A busy or unsafe file is skipped. Keep the file private and its directory user-owned without group or other write access.
+With history enabled, successful launches and actions count toward the application's desktop ID. For an empty search or tied matches, SES ranks by frequency, then recency, name and ID. It stores up to 512 IDs, counts and relative order in `$XDG_STATE_HOME/ses/launcher.json`, normally `~/.local/state/ses/launcher.json`. Queries, arguments and timestamps are omitted. Disabling history stops reads and writes. Run `ses launcher clear-history` to remove SES’s own rankings, even when the daemon is stopped. Reopen the launcher to see the change. A busy or unsafe file is skipped. Keep the file private and its directory user-owned without group or other write access.
 
 ## Why an application is missing
 
-Reopen the launcher after installation. Each opening builds a fresh index in the background. If a previous scan is still busy, let it finish first. Icons load in batches around the current row. Missing icons have a generic fallback. Closing the launcher frees its index and icons.
+Reopen the launcher after installing or removing an application. SES can reuse its last index while the application directories are unchanged. If you installed a missing `TryExec` program on its own, reopen the launcher after a minute to refresh the check. If the index is too large to cache or changes cannot be monitored, it scans again on the next opening. Icons load in batches around the current row. Missing icons have a generic fallback.
 
 SES looks in `applications/` under `$XDG_DATA_HOME` (usually `~/.local/share`), then absolute directories in `$XDG_DATA_DIRS` (default `/usr/local/share:/usr/share`). The first file claiming a desktop ID wins, including hidden or invalid files. A user copy can therefore hide a system entry. For nested files, slashes in the relative path become hyphens.
 
@@ -69,7 +70,7 @@ Entries must be readable regular UTF-8 files owned by you or root and not world-
 Desktop entries and terminal prefixes run with your permissions. SES checks file metadata again before starting anything. Reopen the launcher after editing an entry.
 
 - For `Exec`, SES checks execute permission and searches absolute directories in its `PATH` or uses an absolute path. It expands `%c`, `%k`, `%i` and `%%`. It passes no file or URL to `%f`, `%F`, `%u` or `%U`. There is no implicit shell and no search text in the arguments.
-- With `DBusActivatable=true`, the filename stem must be a valid bus name. SES calls `org.freedesktop.Application.Activate` or `ActivateAction` with the action ID. It accepts one local `unix:` session bus address or tries `$XDG_RUNTIME_DIR/bus` when unset. Errors and five-second timeouts don't trigger an `Exec` retry.
+- With `DBusActivatable=true`, the filename stem must be a valid bus name. SES calls `org.freedesktop.Application.Activate` or `ActivateAction` with the action ID. It accepts one local `unix:` session bus address or tries `$XDG_RUNTIME_DIR/bus` when unset. A missing local bus, service or method can fall back to the entry’s valid `Exec` command. A refusal or timeout won’t launch a second copy.
 - Under a [systemd user service](../integration/nix.md), direct launches use `systemd-run --user` in a separate application unit. Setting `SES_SYSTEMD_RUN` to an absolute path also selects this route. SES won't repeat a failed launch outside systemd. Otherwise it can spawn applications directly.
 
 While the panel is open, `ses stats` reports `loading`, `launching`, `count`, `selected`, `actions` and `error` under `launcher`. The object is `null` when closed. IPC doesn't accept program names or offer a launcher subscription.

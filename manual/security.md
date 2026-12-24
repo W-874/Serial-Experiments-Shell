@@ -9,6 +9,7 @@ Run SES as the user logged into the desktop. By default it leaves clipboard hist
 `ses daemon --read-only` lets you inspect live readings. It blocks device writes, workspace changes, application launches, clipboard capture, notifications and tray hosting for the lifetime of the process. It can still display private information. This [configuration](configuration/README.md) leaves panels such as `ses open audio` available without a bar.
 
 ```toml
+version = 2
 layout.enable = false
 modules.window-title.enable = false
 modules.launcher.enable = false
@@ -45,7 +46,7 @@ Selecting a record [offers the original data](../src/clipboard/wayland.rs) to ot
 
 ## Notifications and tray menus
 
-Do Not Disturb and `popups = false` hide popups while [notifications](modules/notifications.md) still arrive. To stop receiving them, disable `modules.notifications`. SES waits for `org.freedesktop.Notifications` to become free. Only messages delivered to SES enter its [in-memory list](../src/backend/native/notifications/store.rs), limited to 50 by default. Losing the name or quitting clears it.
+Do Not Disturb and `popups = false` hide popups while [notifications](modules/notifications.md) still arrive. To stop receiving them, disable `modules.notifications`. SES waits for `org.freedesktop.Notifications` to become free. Only messages delivered to SES enter its [in-memory list](../src/backend/native/notifications/store.rs), which keeps up to 50 expired messages by default. Losing the name or quitting clears it.
 
 Closing a popup can leave an active notice. Expired transient items disappear. Others can remain in history without actions until dismissed or cleared. Applications supply labels and icons. A notification action or [tray menu](modules/tray.md) can ask its owner to do something. Check the sender before acting.
 
@@ -53,9 +54,9 @@ Closing a popup can leave an active notice. Expired transient items disappear. O
 
 Protect the configuration file, symlinks and referenced assets. A live edit can enable capture or change the terminal program. Keep credentials out of TOML, templates and command lines. Nix store files may be readable by other accounts. [Theme export](integration/themes.md) substitutes colors without running commands, but the receiving application interprets the result.
 
-The [launcher](modules/launcher.md) checks ownership and metadata, rejects world-writable entries and parses [Exec arguments](../src/launcher/exec.rs) separately. Searches never become commands. Desktop entries can invoke a shell, use D-Bus activation or launch a program outside SES. Use trusted entries, `PATH`, `launcher.terminal` and [`SES_SYSTEMD_RUN`](../src/launcher/service.rs). Font matching can run `fc-match`.
+The [launcher](modules/launcher.md) checks ownership and metadata, rejects world-writable entries and parses [Exec arguments](../src/launcher/exec.rs) separately. Searches never become commands. Desktop entries can invoke a shell, use D-Bus activation or launch a program outside SES. Use trusted entries, `PATH`, `modules.launcher.terminal` and [`SES_SYSTEMD_RUN`](../src/launcher/service.rs). Font matching can run `fc-match`.
 
-Successful launches can update [`$XDG_STATE_HOME/ses/launcher.json`](../src/launcher/history.rs), normally `~/.local/state/ses/launcher.json`. Up to 512 desktop IDs, counts and relative ordering are saved, without queries, arguments or timestamps. SES creates an owner-only file and skips unsafe or busy updates. `launcher.history = false` stops reads and writes. To erase old rankings, stop SES and remove that file.
+Successful launches can update [`$XDG_STATE_HOME/ses/launcher.json`](../src/launcher/history.rs), normally `~/.local/state/ses/launcher.json`. Up to 512 desktop IDs, counts and relative ordering are saved, without queries, arguments or timestamps. SES creates an owner-only file and skips unsafe or busy updates. `modules.launcher.history = false` stops reads and writes. Run `ses launcher clear-history` to erase the saved ranking.
 
 ## Other processes on this account
 
@@ -65,7 +66,7 @@ Keep [IPC sockets](integration/ipc.md) in the private `0700` runtime directory. 
 
 SES sends no telemetry, crash uploads or update requests. [Artwork](../src/backend/native/art.rs) comes from local files. [D-Bus](../src/backend/native/bus.rs), niri and local control use Unix sockets. [PulseAudio](https://wiki.freedesktop.org/Software/PulseAudio/FAQ/) can select a remote [audio server](../src/backend/native/audio.rs) through `PULSE_SERVER`. Mounted files, applications, NetworkManager and BlueZ may communicate with other machines.
 
-The three [agent options](modules/radios.md) default to false. `services.externalAgents` permits an existing agent to help. `services.networkAgent` and `services.bluetoothAgent` allow temporary SES prompts. Keep system permissions intact and use a trusted authorization agent.
+The three [agent options](modules/radios.md) default to false. `services.externalAgents` permits an existing agent to help. `modules.network.agent` and `modules.bluetooth.agent` allow temporary SES prompts. Keep system permissions intact and use a trusted authorization agent.
 
 An explicit action in an unlocked foreground session starts a [temporary agent](../src/backend/native/agent.rs) for that service owner and target. Prompts last 60 seconds within a 90-second operation. Closing rejects a pending prompt. Lock or sleep revokes permission. A submitted action may still finish. [Secrets](../src/backend/native/prompt.rs) are masked, held briefly and sent via D-Bus. They stay out of diagnostics and launch history. Check all digits and reject unexpected requests.
 

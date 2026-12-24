@@ -26,9 +26,9 @@ You can recreate the layout in TOML and keep your compositor shortcuts. SES prov
 
 Start `ses daemon --read-only`. The bar still shows live readings. You can browse panels and search applications. Device writes, app launches, workspace switching and session actions are blocked. The [panels-only example](getting-started/tutorial.md#keep-waybar) also keeps the bar out of the way.
 
-### Why is the sun gray on my desktop PC?
+### Why is there no brightness button on my desktop PC?
 
-A dimmed sun indicates a missing reading, often because there is no kernel backlight. SES does not control external monitors via DDC/CI. Remove `brightness` from the layout or set `modules.brightness.enable = false`.
+SES hides the button when Linux finds no supported backlight. All screens share one backlight control, usually for the laptop panel. Use a separate DDC/CI tool for external monitors. See [brightness and permissions](modules/power.md).
 
 ### Can I start two copies?
 
@@ -36,7 +36,7 @@ One process handles all monitors on a Wayland display. A second display can have
 
 ### What about resource use?
 
-SES draws on the CPU and waits for events. The clock wakes on the minute. A visible player can update every second. Large wallpapers and more outputs need more memory. Start with the [low-memory example](../examples/configs/low-memory.toml) if that matters on your machine.
+SES draws on the CPU and waits for events. The default clock wakes on the minute. A visible player can update every second. Large wallpapers and more outputs need more memory. Start with the [low-memory example](../examples/configs/low-memory.toml) if that matters on your machine.
 
 ### What does SES store or send?
 

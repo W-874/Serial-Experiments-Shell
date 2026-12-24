@@ -73,6 +73,7 @@ For Hyprland, choose the [Lua example](../../examples/compositors/hyprland.lua) 
 The default works on niri and Sway. Set `adapter` in `config.toml` only if you need to change the source. `ses reload` replaces the subscriptions.
 
 ```toml
+version = 2
 [compositor]
 adapter = "auto"
 ```

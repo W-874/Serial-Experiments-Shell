@@ -2,9 +2,10 @@
 
 [English](themes.md) · [手册首页](../README.zh-CN.md) · [十套预设](palettes.zh-CN.md) · [配置手册](../configuration/README.zh-CN.md) · [截图](../gallery.zh-CN.md)
 
-先挑一套喜欢的预设，再调整个别颜色。所有屏幕共用字体和配色。想把默认的黑色顶栏换成浅色的 Catppuccin Latte，可以把下面两行加到 `config.toml`。已有 `[theme]` 时，只改里面的 `preset`。
+所有屏幕共用字体和配色。想把已有布局换成浅色的 Catppuccin Latte，只要把下面的 `preset` 写进 `[theme]` 即可。第二版配置如果只写主题，就不会显示顶栏。新建完整布局可以用 `ses config init`。
 
 ```toml
+version = 2
 [theme]
 preset = "catppuccin-latte"
 ```
@@ -16,11 +17,11 @@ preset = "catppuccin-latte"
 ## 字体和图标
 
 ```toml
+version = 2
 [theme]
 font = "JetBrains Mono"
 cjkFont = "Noto Sans CJK SC"
 iconFont = "JetBrainsMono Nerd Font"
-radius = 0
 ```
 
 可以写已安装的字体族名称或字体文件的绝对路径。至少需要一种可用的正文字体。显示中文时，安装包含所需汉字的 CJK 字体。SES 还会尝试 Source Han Sans SC。图标字体缺字时，顶栏会用简短文字替代。
@@ -31,11 +32,12 @@ radius = 0
 
 ## 尺寸与间距
 
-加高顶栏会增加文字周围的空白。想同时放大文字和控件，可以在合成器里调整屏幕缩放。SES 使用直角（`radius = 0`）和不透明颜色，没有单独的字号、DPI、内边距、边框宽度、模糊或透明度选项。
+加高顶栏会增加文字周围的空白。想同时放大文字和控件，可以在合成器里调整显示缩放。SES 使用直角。旧文件中的 `theme.radius = 0` 仍然有效，其他数值不受支持。
 
 小屏幕上可以隐藏百分比，保留按钮。下面的例子在外接屏上恢复百分比。把 `DP-1` 换成 `ses stats` 列出的名称。
 
 ```toml
+version = 2
 layout.height = 30
 layout.iconOnly = ["audio", "network", "brightness", "battery"]
 outputs.DP-1.layout.height = 26
@@ -57,15 +59,15 @@ layout.right = ["audio", "network", "brightness", "battery"]
 
 ## 自定义颜色
 
-SES 先采用预设的颜色，再应用 `[theme.palette]` 中的设置，最后用 `[theme]` 下直接指定的颜色覆盖前两者。下面的例子最终使用 `#7dcfff` 作为强调色。日常配置把每种颜色写在一处更方便，见 [palette.toml](../../examples/configs/palette.toml)。
+先选预设，再把自定义颜色写在 `[theme.palette]` 下。旧版直接写在 `[theme]` 下的颜色优先级最高。重复设置同一颜色，或用旧字段覆盖其他预设时，SES 会提醒。换配色前，建议移除旧的覆盖项。见 [palette.toml](../../examples/configs/palette.toml)。
 
 ```toml
+version = 2
 [theme]
 preset = "catppuccin-mocha"
-accent = "#7dcfff"
 
 [theme.palette]
-accent = "#89b4fa"
+accent = "#7dcfff"
 surface = "#181825"
 ```
 
@@ -91,7 +93,7 @@ surface = "#181825"
 | `onAccent` | `accent` | 4.5∶1 |
 | `secondary`、`accent`、`danger`、`success`、`warning` | `background`、`surface` | 3∶1 |
 
-`ses check-config` 会指出哪一对颜色不符合要求。禁用的控件、未填充的刻度和悬停效果只涉及部分检查，改完颜色也可以看看这些位置。
+`ses check-config` 对低对比度给出警告，保留你选的颜色。颜色格式错误仍会导致检查失败。也可以看看禁用控件、空刻度和悬停时的实际效果。
 
 ## 导出配色
 
@@ -144,6 +146,8 @@ SES 导出的是静态配色。建议和 [DMS 中的 Matugen](https://duxlabs.de
 {
   programs.ses = {
     enable = true;
+    settings.version = 2;
+    settings.layout.center = ["clock"];
     settings.theme.preset = "tokyo-night-moon";
   };
   xdg.configFile."foot/ses.ini".source = ses.lib.exportTheme {

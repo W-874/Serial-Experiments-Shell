@@ -19,9 +19,23 @@ To put the launcher on a shortcut, bind `ses toggle launcher` in your compositor
 
 One instance can run on each display. Use `--config` and `--read-only` together if needed. The latter lasts until exit. You can search applications, view panels and display a bar, wallpaper or on-screen indicators. Launching programs, switching workspaces, controlling devices and running the clipboard, notification or tray services are blocked. See [using SES alongside another shell](../getting-started/migration.md).
 
-An explicit `--config` must exist. Automatic discovery follows user files and system fallbacks. A bad edit leaves your previous settings active. A missing picture produces a warning.
+Pass `--config` once with an existing file. Automatic discovery checks user settings before system fallbacks. A rejected edit leaves the previous configuration active. A missing picture gives a warning. `ses launcher clear-history` deletes SES’s own application rankings and works offline.
 
 ## Configuration and pictures
+
+`ses config presets` lists the built-in layouts. Export one without a running desktop or a Nix installation. Use new filenames for redirected output to avoid overwriting existing files.
+
+```sh
+ses config presets
+ses config defaults --preset minimal --format toml
+ses config defaults --preset lowMemory --format json
+ses config defaults --preset daily --format nix > ses.nix
+ses config defaults --preset daily --format nix --settings-only > ses-settings.nix
+```
+
+The layouts are `default`, `minimal`, `clock`, `standalone`, `daily`, `lowMemory` and `multiMonitor`. The daily preset enables clipboard recording, tray hosting and notifications. After importing the [SES Home Manager module](nix.md), use `imports = [ ./ses.nix ];` for a complete setup. If you already enable SES, use `programs.ses.settings = import ./ses-settings.nix;` instead.
+
+Use `ses config --help` and `ses wallpaper --help` for the full options. The following are independent commands.
 
 ```sh
 ses config init
@@ -30,7 +44,7 @@ ses config show --output DP-1 --module clock
 ses config migrate --config ./old.toml
 ses check-config --schema-only --config ./config.toml
 ses wallpaper set ~/Pictures/lake.jpg
-ses wallpaper get
+ses wallpaper get --json
 ses wallpaper reset --output DP-1
 ses wallpaper reload
 ```
@@ -82,7 +96,7 @@ ses get audio --json
 ses subscribe battery --json
 ```
 
-`get` prints a single reading. `subscribe` stays open and prints each new value on its own line. Ctrl+C stops that client. Both work for enabled services even when their buttons are hidden. See [topics, fields and an example Python script](ipc.md). `--json` is optional for these commands and `key`. The other control commands already return JSON and reject this flag.
+`get` prints a single reading. `subscribe` stays open and prints each new value on its own line. Ctrl+C stops that client. Both work for enabled services even when their buttons are hidden. See [topics, fields and an example Python script](ipc.md). `--json` is optional for these commands and `key`. Wallpaper commands accept `--json` to report saved and active choices.
 
 ## Inspect colors, help and version
 

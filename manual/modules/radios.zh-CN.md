@@ -2,7 +2,7 @@
 
 [English](radios.md) · [手册首页](../README.zh-CN.md) · [模块索引](README.zh-CN.md) · [音频输出](audio.zh-CN.md) · [隐私](../security.zh-CN.md)
 
-点击顶栏右侧的 Wi-Fi 或蓝牙图标，或运行 `ses toggle network` 和 `ses toggle bluetooth`。用 Tab 或上下键选择一行，按 Enter 打开，按 Esc 返回。
+点击顶栏的网络或蓝牙图标，或运行 `ses toggle network` 和 `ses toggle bluetooth`。用 Tab 或上下键选择一行，按 Enter 打开，按 Esc 返回。
 
 要关闭 Wi-Fi 或蓝牙，右键点击顶栏图标，或选择面板标题再确认。关闭后，相关连接会断开。重新开启时选择面板里的启用项。只读模式下可以查看状态，不能修改。
 
@@ -14,6 +14,7 @@
 - 想在 SES 面板中处理提示，可以按需开启下面的选项。三个开关的默认值都是 `false`。
 
 ```toml
+version = 2
 modules.network.agent = true
 modules.bluetooth.agent = true
 services.externalAgents = false
@@ -25,7 +26,9 @@ SES 只处理当前选中的设备或网络，并通过 logind 判断会话是�
 
 ![两个同名的 Studio 网络，加密方式不同](../../assets/screenshots/network.png)
 
-`ses open network` 列出可见的 Wi-Fi 网络和已保存的连接。顶栏百分比表示信号强度。面板里还可以查看可用的 IP、网关和 DNS 信息。打开面板时沿用已有列表，点击刷新才会重新扫描。
+顶栏跟随主要的物理连接。用 USB 有线网卡时，即使 Wi-Fi 已关闭也会显示有线图标。Wi-Fi 旁的百分比表示信号强度。连上局域网后，仍可能需要网页登录，或只能访问内网。SES 采用 NetworkManager 提供的联网判断。
+
+运行 `ses open network`，点选当前的有线连接或 Wi-Fi 网络查看详情。系统提供相应信息时，可以看到连接名称、网卡名、速率、IP 地址、网关和 DNS 服务器。Wi-Fi 列表先显示当前连接，再显示附近已保存的网络，其余按信号强度排序。遇到同名网络，先核对安全类型。要重新扫描，请点刷新。
 
 ### 连接新网络
 
@@ -43,7 +46,7 @@ SES 只处理当前选中的设备或网络，并通过 logind 判断会话是�
 
 ![已连接的键盘和耳机旁显示了电量](../../assets/screenshots/bluetooth.png)
 
-让设备进入配对模式，运行 `ses open bluetooth` 并点击刷新。搜索持续 12 秒。打开设备详情会停止 SES 发起的搜索，选择配对后才会开始配对。
+找不到蓝牙适配器时，SES 会隐藏入口。适配器只是关了电源时，仍可点击按钮重新开启。让设备进入配对模式，运行 `ses open bluetooth` 并点击刷新。搜索持续 12 秒。打开设备详情会停止搜索，选择配对后才会开始配对。
 
 可以只配对，也可以在设备支持时选择配对并连接。SES 临时注册的 BlueZ `Agent1` 可以显示或询问 PIN 码、数字密钥，请你比对两边的数字或允许访问服务。PIN 码为 1–16 个 ASCII 字母或数字，数字密钥为 1–6 位数字。两边显示的数字一致时再确认。SES 不会申请成为系统默认代理。
 
@@ -60,6 +63,6 @@ ses get network --json
 ses get bluetooth --json
 ```
 
-- **NetworkManager**（`org.freedesktop.NetworkManager`）提供受管理的 Wi-Fi 适配器。SES 选择一个，优先用活跃的适配器。`available` 表示有无可用适配器，`connected` 表示 Wi-Fi 是否连接，`online` 反映 NetworkManager 的全局状态。有线连接和 VPN 只能查看状态。无法开启 Wi-Fi 时，可以检查硬件开关和全局网络开关。
+- **NetworkManager**（`org.freedesktop.NetworkManager`）提供主要连接类型 `primary` 和互联网连通状态 `connectivity`。`available` 和 `connected` 仅表示 Wi-Fi 适配器是否可用、Wi-Fi 是否连接。有线和 VPN 分别看 `wired` 和 `vpn`。例如有线网络已连接而 `connectivity = "portal"` 表示仍需登录。看到 `unknown` 时，系统还不能判断联网情况。无法开启 Wi-Fi 时，可以检查硬件开关和全局网络开关。
 - **BlueZ**（`org.bluez`）提供 `Adapter1`、`Device1` 和可选的 `Battery1`。SES 优先选已开启的适配器，在它仍接入且 SES 仍在监听时沿用这个选择。`unsupported` 表示没有适配器。
 - 两项服务都使用系统总线。`unavailable` 可能表示服务没有运行或无法访问。每项操作还受系统权限限制。[IPC 订阅主题](../integration/ipc.zh-CN.md)只返回状态和数量，打开面板后数量可能增加。返回内容省略了名称、地址和密钥，也没有直接连接或配对的命令。关闭相应模块会同时关闭面板和订阅主题。

@@ -19,9 +19,23 @@
 
 同一个 Wayland 显示只能运行一个实例。`--config` 和 `--read-only` 可以一起用。只读限制持续到退出，期间仍能搜索应用、查看面板，显示顶栏、壁纸和屏幕提示。启动程序、切换工作区、操作设备，以及剪贴板、通知和托盘服务都会停用。详见[和其他桌面 Shell 共用](../getting-started/migration.zh-CN.md)。
 
-显式指定的 `--config` 必须存在。自动查找会跟踪用户文件和系统回退文件。改错配置时保留上次有效设置。缺少图片会给出警告。
+`--config` 只指定一次，文件必须存在。自动查找时优先用用户配置，再查系统配置。修改被拒绝时保留上次有效设置。缺少图片会提示警告。用 `ses launcher clear-history` 可以清除 SES 自己的应用排序记录，无需启动后台。
 
 ## 配置与图片
+
+用 `ses config presets` 查看可选预设。导出配置不需要运行中的桌面，也无需安装 Nix。重定向输出前先确认文件名没有被占用，以免覆盖原文件。
+
+```sh
+ses config presets
+ses config defaults --preset minimal --format toml
+ses config defaults --preset lowMemory --format json
+ses config defaults --preset daily --format nix > ses.nix
+ses config defaults --preset daily --format nix --settings-only > ses-settings.nix
+```
+
+可选的预设有 `default`、`minimal`、`clock`、`standalone`、`daily`、`lowMemory` 和 `multiMonitor`。`daily` 会开启剪贴板记录、托盘和通知。导入 [SES 的 Home Manager 模块](nix.zh-CN.md)后，可以选用 `imports = [ ./ses.nix ];`，也可以在已经启用 SES 的模块里写 `programs.ses.settings = import ./ses-settings.nix;`。两种方式任选一种。
+
+完整参数见 `ses config --help` 和 `ses wallpaper --help`。下面的命令可以分别使用。
 
 ```sh
 ses config init
@@ -30,7 +44,7 @@ ses config show --output DP-1 --module clock
 ses config migrate --config ./old.toml
 ses check-config --schema-only --config ./config.toml
 ses wallpaper set ~/Pictures/lake.jpg
-ses wallpaper get
+ses wallpaper get --json
 ses wallpaper reset --output DP-1
 ses wallpaper reload
 ```
@@ -82,7 +96,7 @@ ses get audio --json
 ses subscribe battery --json
 ```
 
-`get` 输出一次读数。`subscribe` 持续运行，每次变化输出一行。按 Ctrl+C 停止订阅。已启用的服务即使没有放在顶栏也可以查询。详见[订阅主题、字段和 Python 示例](ipc.zh-CN.md)。这两条命令和 `key` 都可以省略 `--json`。其他控制命令本来就输出 JSON，不接受这个选项。
+`get` 输出一次读数。`subscribe` 持续运行，每次变化输出一行。按 Ctrl+C 停止订阅。已启用的服务即使没有放在顶栏也可以查询。详见[订阅主题、字段和 Python 示例](ipc.zh-CN.md)。这两条命令和 `key` 都可以省略 `--json`。壁纸命令可以用 `--json` 区分已保存和正在显示的图片。
 
 ## 配色、帮助和版本
 

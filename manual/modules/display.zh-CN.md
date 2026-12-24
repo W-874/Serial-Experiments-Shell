@@ -11,6 +11,7 @@
 运行 `ses stats`，在 `outputs[].name` 中找到显示器名称。下面的例子要换成自己的名称，大小写也要一致。合成器还没提供完整信息时，`wl-3` 这样的名字可能只是临时名称。屏幕位置、旋转、分辨率和缩放在合成器中设置。
 
 ```toml
+version = 2
 [modules.wallpaper]
 enable = true
 
@@ -36,10 +37,14 @@ enable = false
 
 ## 壁纸
 
-只需开启一次壁纸功能。Home Manager 写 `programs.ses.settings.modules.wallpaper.enable = true;`。直接用 TOML 就写下面这一行。
+`daily` 预设已经支持随时换图。自己配置时，在 Home Manager 里写 `programs.ses.settings.modules.wallpaper.enable = true;`，或者在 TOML 里启用壁纸模块。选择 `fill` 且未指定图片时，SES 会先显示底色，直到你选好图片。
 
 ```toml
-modules.wallpaper.enable = true
+version = 2
+[modules.wallpaper]
+enable = true
+mode = "fill"
+color = "#000000"
 ```
 
 以后换图无需重建系统。第一条设置全局背景，第二条单独给 DP-1 选图。重置 DP-1 后恢复全局背景。
@@ -47,12 +52,14 @@ modules.wallpaper.enable = true
 ```sh
 ses wallpaper set ~/Pictures/lake.jpg
 ses wallpaper set ~/Pictures/dusk.webp --output DP-1
-ses wallpaper get --output DP-1
+ses wallpaper get --output DP-1 --json
 ses wallpaper reset --output DP-1
 ses wallpaper reload
 ```
 
-SES 先验证 PNG、JPEG 或静态 WebP，再原子替换 `$XDG_DATA_HOME/ses/wallpapers/current`，通常是 `~/.local/share/ses/wallpapers/current`。分屏副本保存在旁边的 `outputs/` 下。移动原图、重启、切换 Home Manager 配置都不会删掉副本。`get` 显示该范围内的托管文件，`reset` 只删这个副本。
+SES 会先校验 PNG、JPEG 或静态 WebP，再原子替换 `$XDG_DATA_HOME/ses/wallpapers/current`，通常是 `~/.local/share/ses/wallpapers/current`。分屏副本保存在旁边的 `outputs/` 下。移动原图、重启、重新应用 Home Manager 配置都不会影响副本。`reset` 只删除指定范围的副本。
+
+即使 SES 没有运行，或配置指定了固定图片，也能成功保存新图。运行 `ses wallpaper get --json`，看 `running` 确认 SES 是否运行，看 `saved` 确认保存的路径，再对照 `outputs` 中每块屏幕的来源 `source`、实际图片 `image` 和状态 `state`。配置中的图片加载失败时，可以对照 `declared` 和 `image`。状态为 `pending` 时稍等片刻再查。联系不上 SES 或指定的显示器未连接时，输出列表为空。分享诊断结果前请去掉私人路径。
 
 关闭屏幕或壁纸模块优先。接下来依次看该屏声明的图片或纯色、该屏保存的图片、全局声明的图片或纯色、全局保存的图片、背景底色。声明覆盖了你的选择时，命令会提示。只写 `color` 表示纯色，要给图片加底色可以同时写 `mode = "fit"`。
 
@@ -79,6 +86,7 @@ SES 先验证 PNG、JPEG 或静态 WebP，再原子替换 `$XDG_DATA_HOME/ses/wa
 下面的设置让投影仪以外的屏幕都显示提示。笔记本上的提示放在右上角，其他屏幕放在底部。
 
 ```toml
+version = 2
 [modules.audio]
 enable = true
 
@@ -103,7 +111,7 @@ enable = false
 - `output` 默认为 `"active"`，依次尝试合成器报告的焦点屏幕、当前面板所在屏幕、上次用鼠标操作 SES 的屏幕，最后选第一块屏幕。`"all"` 选择全部屏幕。写具体名称就只在那块屏幕上显示，拔掉后不会转移到别处。
 - `position` 默认为 `"bottom"`，还可以选 `"top-left"`、`"top"`、`"top-right"`、`"center"`、`"bottom-left"` 和 `"bottom-right"`。
 - `margin` 默认为 48 个逻辑像素，可设为 0–4096。SES 会让提示留在屏幕内，并避开自己的顶栏。
-- `timeoutMs` 默认 1500 毫秒，可设为 100–10000，使用当前活动屏幕的设置。每次读数变化都会重新计时。
+- `timeoutMs` 在整个会话中生效，默认 1500 毫秒，可设为 100–10000。每次读数变化都会重新计时。
 
 用 `outputs.DP-1.modules.osd.enable = true` 可以明确为这块屏幕开启提示，覆盖全局目标。设为 `false` 只关掉这块屏幕上的提示。
 

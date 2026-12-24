@@ -2,10 +2,11 @@
 
 [简体中文](notifications.zh-CN.md) · [Manual](../README.md) · [Modules](README.md) · [Hub](panels.md) · [Using another shell](../getting-started/migration.md)
 
-To have SES receive notifications, enable the module. It works even with the bar hidden. Leave it off, the default, if you want to keep your current notification server.
+To open history from a bell on the bar, use this layout. The notification service also works when the bar is hidden. Leave the module off if another application should continue receiving notifications.
 
 ```toml
-modules.notifications.enable = true
+version = 2
+layout.right = ["notifications"]
 ```
 
 Only one program can receive desktop notifications on a session bus, even if you use several displays. SES waits for the current server to exit and can take over when the name becomes free. It can't import earlier messages. Read-only mode keeps the service off.
@@ -14,7 +15,7 @@ Only one program can receive desktop notifications on a session bus, even if you
 
 ## Notification history
 
-Click the clock or run `ses open notifications` to see recent messages. To open history from a shortcut use `ses toggle notifications`. There is no separate notification button for `layout.right`.
+Click the bell or run `ses open notifications`. A small square marks unread messages and a crossed-out bell indicates Do Not Disturb. Opening notification history or viewing notifications in the clock panel marks them as read and clears their popups. For a control center entry use `layout.control-center = ["notifications"]`. For a shortcut bind `ses toggle notifications`.
 
 New messages appear first. Click the body to run the app’s default action, such as opening a download. If the app supplied none, click to expand the message in place. The × removes just that message. The trash button clears the whole history.
 
@@ -22,13 +23,14 @@ The app’s buttons appear below the message. Use **更多** to reach extra acti
 
 Up to three popups appear at once. Set `maxVisible` between 1 and 6 to change this. Extra messages wait in order. Hover to pause the timer. Popups leave keyboard focus alone. In history, use Tab to focus a control, Enter to activate it, Delete to remove the selected entry and Page Up or Page Down to scroll.
 
-Expired messages normally keep their text but lose their buttons. Expired `transient` messages, withdrawn messages and dismissed messages disappear. `historyLimit` defaults to 50 active and expired entries combined (1–200). SES trims the oldest expired entries first, then active entries if needed. Lowering the limit takes effect immediately. Disabling the service, losing the bus name or quitting clears the in-memory list.
+Expired messages usually keep their text and lose their buttons. Expired `transient` messages, withdrawn messages and dismissed messages disappear. `historyLimit` limits expired entries to 50 by default (1–200). Lowering it leaves active messages intact. The overall limit is 200 entries, with the oldest expired entries removed first. Disabling the service, losing the bus name or quitting clears the in-memory list.
 
 ## Do Not Disturb and popup timing
 
 For presentations, you can start in Do Not Disturb mode and keep a shorter history. Click the moon (**勿扰**) or focus it and press Enter to bring popups back.
 
 ```toml
+version = 2
 modules.notifications.enable = true
 modules.notifications.historyLimit = 15
 modules.notifications.timeoutMs = 3500
@@ -51,7 +53,7 @@ For history alone, set `popups = false`. It defaults to `true`. Both settings su
 
 ## No popup appeared
 
-Only the latest popup appears, below the bar at the top right of the active display. SES skips popups that won't fit or would overlap, including while the hub, notifications, session, lock, clipboard, network or Bluetooth panels or prompts are in the way. Close the panel and look for the message in history.
+Popups stack below the bar at the top right of the active display. SES skips popups that won't fit or would overlap, including while the hub, notifications, session, lock, clipboard, network or Bluetooth panels or prompts are in the way. Close the panel and look for the message in history.
 
 With libnotify installed, you can send yourself a reminder. These commands work in sh, Bash, zsh and fish.
 
@@ -60,7 +62,7 @@ notify-send -t 2000 'Reminder' 'Take a break'
 ses open notifications
 ```
 
-If history is empty, `busctl --user status org.freedesktop.Notifications` shows which program owns the service. SES needs a [local session bus](../integration/environment.md) and permission to receive calls at `/org/freedesktop/Notifications`. `ses get notifications --json` and `ses subscribe notifications --json` report `count` (including expired messages), `active`, `quiet` and `popup`. A pending popup may not fit. The [IPC topic](../integration/ipc.md) omits message text and action keys. It doesn't offer actions, clearing or quiet mode changes.
+If history is empty, `busctl --user status org.freedesktop.Notifications` shows which program owns the service. SES needs a [local session bus](../integration/environment.md) and permission to receive calls at `/org/freedesktop/Notifications`. `ses get notifications --json` and `ses subscribe notifications --json` report `count` (including expired messages), `active`, `unread`, `quiet` and `popup`. A pending popup may not fit. The [IPC topic](../integration/ipc.md) omits message text and action keys. It doesn't offer actions, clearing or quiet mode changes.
 
 ## Application support
 

@@ -34,10 +34,10 @@ Read `topic`, `mode` and `status` before using any device fields. Live sessions 
 | `battery` | `percent`, `ac`, `charging`, `health`, `seconds`, `count` |
 | `brightness` | `percent`, `current`, `maximum`, `actual`, `writable` |
 | `power-profiles` | `active`, `count`, `degraded` |
-| `network` | `powered`, `available`, `connected`, `online`, `wired`, `vpn`, `count`, `saved`, `autoConnect`, `addresses`, `gateways`, `dns`, `editable`, `removable`, `unavailableRows`, `canDisconnect` |
+| `network` | `primary`, `connectivity`, `powered`, `available`, `connected`, `online`, `wired`, `vpn`, `count`, `saved`, `autoConnect`, `addresses`, `gateways`, `dns`, `editable`, `removable`, `unavailableRows`, `canDisconnect` |
 | `bluetooth` | `powered`, `connected`, `count`, `paired` |
-| `media` | `count`, `playing`, `hasTrack`, `hasArt`, `canSeek` |
-| `notifications` | `count`, `active`, `popup`, `quiet` |
+| `media` | `count`, `pinned`, `playing`, `hasTrack`, `hasArt`, `canSeek` |
+| `notifications` | `unread`, `count`, `active`, `popup`, `quiet` |
 | `tray` | `count`, `attention`, `icons`, `menu`, `entries`, `canBack` |
 | `session` | `active`, `suspend`, `hibernate`, `reboot`, `shutdown` |
 
@@ -64,7 +64,7 @@ SES locks the directory exclusively, creates it with mode `0700` and rejects sym
 
 Bind a reply address and send one Unix datagram per request to `v1.sock`. Unnamed senders are ignored. `open` and `toggle` take `panel` and optionally `output`. Omit both or set them to `null` for `close`, `reload`, `stats` and `quit`. Each line below is a separate datagram. The CLI catches invalid panel names locally.
 
-`wallpaperinfo` queries the policy for an optional `output`. `wallpaper` also requests a refresh. These requests carry no picture contents or source path. Use `ses wallpaper set` to validate and store the file before refreshing.
+`wallpaperinfo` queries the policy for an optional `output`. `wallpaper` also requests a refresh. Replies can include display names and image paths under `outputs`. Keep paths private when sharing diagnostics. Use `ses wallpaper get --json` to compare saved and displayed images.
 
 ```text
 {"v":1,"requestId":7,"op":"open","panel":"hub","output":null}

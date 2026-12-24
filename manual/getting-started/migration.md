@@ -11,13 +11,14 @@ If you started the read-only trial with `panels.toml`, run `ses quit` first.
 In `~/.config/ses/config.toml`, turn off the SES bar. If you already have a `[layout]` table, add or change the `enable` line there.
 
 ```toml
+version = 2
 modules.audio.enable = true
 layout.enable = false
 ```
 
-A per-screen `enable = true` under `[outputs."DP-1"]` overrides this setting on that screen. To keep using a separate file, pass `--config` with its absolute path to `ses daemon` at startup and omit `--read-only` to allow volume changes.
+A per-screen `enable = true` under `[outputs."DP-1".layout]` overrides this setting on that screen. To keep using a separate file, pass `--config` with its absolute path to `ses daemon` at startup and omit `--read-only` to allow volume changes.
 
-With just these two lines, Waybar keeps its tray and your notification server keeps receiving notifications. Start `ses daemon`. From another terminal run `ses toggle audio`. The same command opens and closes the panel.
+With this file, Waybar keeps its tray and your notification server keeps receiving notifications. Start `ses daemon`. From another terminal run `ses toggle audio`. The same command opens and closes the panel.
 
 For niri, put the startup line at the top level of `~/.config/niri/config.kdl` and the binding inside your existing `binds` block. Pick an unused key and leave Waybar’s startup line alone. Omit `spawn-at-startup` if you use a [user service](autostart.md).
 
@@ -40,9 +41,10 @@ You can also put `"on-click": "ses toggle audio"` in the Waybar module you use f
 
 ## Replace the bar
 
-Remove Waybar’s startup command when you are ready to switch. Two bars can both reserve space at the top of each screen. Disable any corresponding service in the tool that started it. Replace the previous `[layout]` section with a layout like this one.
+Remove Waybar’s startup command when you are ready to switch. Two bars can both reserve space at the top of each screen. Disable any corresponding service in the tool that started it. Replace the previous example with a layout like this one.
 
 ```toml
+version = 2
 layout.left = ["workspaces", "window-title"]
 layout.center = ["clock"]
 layout.right = ["audio", "network", "battery", "control-center"]
@@ -58,18 +60,19 @@ SES reads TOML. Recreate your Waybar layout by choosing [module IDs](../modules/
 | Tray | Enable `modules.tray` and add `"tray"` to `layout.right`. |
 | Menus | Bind `ses toggle control-center` or a particular panel to a key. |
 
-An item removed from the bar may move into the control center. To turn off a panel entirely, use its [module switch](../configuration/README.md). The [coexistence example](../../examples/configs/coexist.toml) leaves background services and the launcher to other programs.
+Add a button to `layout.control-center` to keep it there. Use `modules.audio.enable = false` to turn off the whole audio panel. The [coexistence example](../../examples/configs/coexist.toml) leaves background services and the launcher to other programs.
 
 ## Keep selected parts of DMS or Noctalia
 
-If you only want the SES launcher, keep the bar off and bind `ses toggle launcher`. To avoid recording launches, add
+For a launcher shortcut without a second bar or launch history, use this file and bind `ses toggle launcher`.
 
 ```toml
+version = 2
 modules.launcher.history = false
-layout.hidden = ["launcher"]
+layout.enable = false
 ```
 
-The [media-only layout](../../examples/media.toml) opens playback controls with `ses toggle hub`. Your player continues to supply the track and handle playback.
+The [media-only layout](../../examples/media.toml) opens playback controls with `ses toggle media`. Your player continues to supply the track and handle playback.
 
 Before retiring the rest of your old shell, find out which parts of it provide screen locking, idle handling, password storage, authentication prompts or an input method. Keep your compositor rules, monitor settings and a direct shortcut to a working locker. SES can [request a lock](../modules/session.md) through logind, but it cannot secure the screen on its own.
 

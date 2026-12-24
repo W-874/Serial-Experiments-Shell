@@ -34,6 +34,7 @@
 如果快捷键已经直接调用锁屏程序，可以只给会话菜单绑定 `ses toggle power`，去掉菜单中的锁屏项。下面的配置还会隐藏顶栏。
 
 ```toml
+version = 2
 layout.enable = false
 modules.power.enable = true
 modules.lock.enable = false
@@ -42,6 +43,7 @@ modules.lock.enable = false
 如果只想在控制中心保留锁屏按钮，可以关闭会话菜单，固定挂锁。`ses open lock` 仍然可用。关掉 `power` 也会停用 `session` 订阅主题。锁屏没有独立的订阅主题，也没有跳过确认的按键命令。
 
 ```toml
+version = 2
 layout.right = ["control-center"]
 modules.power.enable = false
 modules.lock.enable = true

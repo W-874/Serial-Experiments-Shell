@@ -4,7 +4,11 @@
 
 ## Unreleased
 
-Declare only the modules you use. Move bar items between groups, give each screen its own layout, or switch backgrounds with `ses wallpaper set`. Home Manager can install SES without taking over a file. Clipboard history and open searches survive unrelated edits.
+Seven [Nix presets](manual/integration/nix.md) now work directly in Home Manager. Export any of them as TOML, JSON or Nix with `ses config defaults`. New files use `version = 2`. Empty layout lists stay empty. SES flags session settings that cannot vary by monitor.
+
+The bar adapts to missing batteries, backlights and Bluetooth adapters. Power profiles work separately from battery status. Network icons follow the primary link. The tray shortcut lists applications, the clipboard back arrow returns to the control center, and small trackpad motions accumulate before changing a level. Choose automatic playback selection again, clear launcher history or start the calendar on Sunday.
+
+Change backgrounds with `ses wallpaper set` and check what each screen displays with `ses wallpaper get --json`. The `daily` preset supports this without a rebuild. Home Manager can install SES without taking over a file. Clipboard history and open searches survive unrelated edits.
 
 Notification buttons now sit on the card. Panels leave clicks on other displays alone. Search fields support selection and clipboard editing. The tray accepts high-resolution icons. Volume above the limit steps down gradually.
 

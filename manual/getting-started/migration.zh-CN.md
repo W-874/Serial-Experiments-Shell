@@ -11,13 +11,14 @@
 在 `~/.config/ses/config.toml` 里关掉 SES 顶栏。如果已经有 `[layout]`，在里面添加或修改 `enable` 这一行。
 
 ```toml
+version = 2
 modules.audio.enable = true
 layout.enable = false
 ```
 
-如果某块屏幕单独设置了 `enable = true`，例如写在 `[outputs."DP-1"]` 下，那块屏幕仍会显示顶栏。想继续用单独的文件，就在自启动的 `ses daemon` 后加 `--config` 和文件的绝对路径。去掉 `--read-only` 才能调节音量。
+如果某块屏幕单独设置了 `enable = true`，例如写在 `[outputs."DP-1".layout]` 下，那块屏幕仍会显示顶栏。想继续用单独的文件，就在自启动的 `ses daemon` 后加 `--config` 和文件的绝对路径。去掉 `--read-only` 才能调节音量。
 
-只写这两行时，系统托盘仍在 Waybar 上，通知也继续交给原来的服务。运行 `ses daemon` 后，另开终端执行 `ses toggle audio`。再执行一次就能关掉面板。
+使用这份配置时，系统托盘仍在 Waybar 上，通知也继续交给原来的服务。运行 `ses daemon` 后，另开终端执行 `ses toggle audio`。再执行一次就能关掉面板。
 
 使用 niri 时，把启动命令写在 `~/.config/niri/config.kdl` 顶层，按键定义放进已有的 `binds` 块，选一个没有占用的组合键。保留 Waybar 的启动项。已经用[用户服务](autostart.zh-CN.md)启动 SES 时，省略 `spawn-at-startup`。
 
@@ -40,9 +41,10 @@ bindsym --no-repeat Mod4+a exec ses toggle audio
 
 ## 换用 SES 顶栏
 
-决定换顶栏时，移除 Waybar 的启动命令。如果是服务启动的，在原来的管理工具里停用它。两条顶栏同时运行，可能会各占一行屏幕空间。把之前的 `[layout]` 换成下面这段就能显示新的布局。
+决定换顶栏时，移除 Waybar 的启动命令。如果是服务启动的，在原来的管理工具里停用它。两条顶栏同时运行，可能会各占一行屏幕空间。把之前的示例 换成下面这段就能显示新的布局。
 
 ```toml
+version = 2
 layout.left = ["workspaces", "window-title"]
 layout.center = ["clock"]
 layout.right = ["audio", "network", "battery", "control-center"]
@@ -58,18 +60,19 @@ SES 使用 TOML，没有导入 Waybar JSONC 和 CSS 的功能。可以按照原�
 | 系统托盘 | 打开 `modules.tray`，在 `layout.right` 加入 `"tray"`。 |
 | 菜单 | 给 `ses toggle control-center` 或单个面板绑定快捷键。 |
 
-从顶栏移除一个按钮后，它可能出现在控制中心。要连面板一起关闭，使用[模块开关](../configuration/README.zh-CN.md)。[共用配置示例](../../examples/configs/coexist.toml)把应用启动器和后台服务留给其他程序。
+想把按钮放进控制中心，就把它写进 `layout.control-center`。想连同音量面板一起关闭，可设 `modules.audio.enable = false`。[共用配置示例](../../examples/configs/coexist.toml)把应用启动器和后台服务留给其他程序。
 
 ## 保留 DMS 或 Noctalia 的部分功能
 
-如果只想换用 SES 的应用启动器，关掉 SES 顶栏，给 `ses toggle launcher` 绑定快捷键即可。不想记录启动历史时，再加上下面两行。
+只想用 SES 启动应用，可以用下面的配置，给 `ses toggle launcher` 绑定快捷键。这样不会添加顶栏，也不会记录启动历史。
 
 ```toml
+version = 2
 modules.launcher.history = false
-layout.hidden = ["launcher"]
+layout.enable = false
 ```
 
-只想用媒体控制的话，可以参考[独立播放器面板](../../examples/media.toml)，用 `ses toggle hub` 打开。歌曲信息和播放操作仍由原来的播放器提供。
+只想用媒体控制的话，可以参考[独立播放器面板](../../examples/media.toml)，用 `ses toggle media` 打开。歌曲信息和播放操作仍由原来的播放器提供。
 
 停用原来的桌面 Shell 之前，留意锁屏、空闲管理、密码存储、认证提示和输入法分别由谁提供。合成器的窗口规则和显示器设置可以继续用。保留一个能直接启动锁屏器的快捷键。SES 可以通过 logind [请求锁屏](../modules/session.zh-CN.md)，屏幕仍需要外部锁屏器保护。
 

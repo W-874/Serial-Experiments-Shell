@@ -12,10 +12,10 @@ SES is a modular Wayland desktop shell. The bar shows your workspaces, active wi
 
 [Install SES](getting-started/README.md), then run `ses daemon` from a terminal in niri, Sway or another Wayland session with layer-shell. Click the clock. Press Esc to close the panel.
 
-With Nix flakes you can launch SES straight from GitHub.
+With Nix flakes you can try this development branch directly.
 
 ```sh
-nix run github:W-874/Serial-Experiments-Shell/v0.1.0 -- daemon
+nix run github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability -- daemon
 ```
 
 The [quick start](getting-started/tutorial.md) covers the first configuration change and how to quit. If you already have a shell, see [keeping Waybar, DMS or Noctalia](getting-started/migration.md).
@@ -31,4 +31,4 @@ The [quick start](getting-started/tutorial.md) covers the first configuration ch
 
 [Fix a problem](getting-started/troubleshooting.md) · [Privacy](security.md) · [Glossary](glossary.md) · [Development](development/README.md) · [Changelog](../CHANGELOG.md) · [License and credits](development/provenance.md)
 
-This manual follows `main`. The [v0.1.0 manual](https://github.com/W-874/Serial-Experiments-Shell/tree/v0.1.0/manual) documents the tagged release.
+This manual follows the current source tree. The [v0.1.0 manual](https://github.com/W-874/Serial-Experiments-Shell/tree/v0.1.0/manual) documents the tagged release.

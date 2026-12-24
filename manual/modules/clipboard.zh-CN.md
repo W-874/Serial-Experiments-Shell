@@ -5,6 +5,7 @@
 剪贴板历史默认关闭。开启后，SES 会把最近复制的文字和图片保存在内存里。关掉面板或隐藏顶栏后仍会记录。如果已经有常用的剪贴板管理器，可以保持这个模块关闭。
 
 ```toml
+version = 2
 modules.clipboard.enable = true
 ```
 
@@ -12,7 +13,7 @@ modules.clipboard.enable = true
 
 ![搜索框、暂停和清空按钮下方选中了一条笔记](../../assets/screenshots/clipboard.png)
 
-可以把 `"clipboard"` 加到 `layout.right`，也可以从控制中心打开，或在合成器里绑定 `ses toggle clipboard`。所有屏幕共用一份历史。
+把 `"clipboard"` 放进 `layout.right` 或 `layout.control-center`，也可以在合成器里绑定 `ses toggle clipboard`。所有屏幕共用一份历史，隐私模式、过滤和容量都要写在全局的 `modules.clipboard` 下。只在一块屏幕上隐藏按钮仍会继续记录。要在整个会话中停止采集，请在全局写 `modules.clipboard.enable = false`。
 
 ## 查找或删除记录
 
@@ -20,7 +21,7 @@ modules.clipboard.enable = true
 - 用滚轮、上下键、Tab 或 Shift+Tab 移动。搜索框为空时，Home 和 End 跳到列表首尾，Page Up 和 Page Down 每次移动七项。
 - 点击条目或按 Enter 恢复它。用输入法搜索时，先选定候选字。
 - 点击 × 或按 Shift+Delete 删除一条。新记录插到顶部时，原来选中的目标保持不变。
-- 按 Esc 或运行 `ses close` 只关闭面板，不会暂停记录。
+- 从控制中心进入时，点搜索框上方的返回箭头或按 Esc，就能回到控制中心。单独打开剪贴板时，按 Esc 会关闭面板。两种情况下都可以用 `ses close` 直接关掉整个面板。
 
 ## 复制敏感信息前暂停
 
@@ -29,6 +30,7 @@ modules.clipboard.enable = true
 `modules.clipboard.privacy` 默认为 `false`。如果希望每次启动都先暂停，最多保留 20 条记录、占用 4 MiB，可以这样写。
 
 ```toml
+version = 2
 layout.right = ["clipboard", "audio", "control-center"]
 modules.clipboard.enable = true
 modules.clipboard.privacy = true

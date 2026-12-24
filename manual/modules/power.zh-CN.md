@@ -2,16 +2,14 @@
 
 [English](power.md) · [手册首页](../README.zh-CN.md) · [模块索引](README.zh-CN.md) · [会话菜单](session.zh-CN.md) · [屏幕提示](display.zh-CN.md)
 
-默认顶栏包含电池和背光控件。没有系统电池的台式机上，电池按钮会隐藏。没有可用背光时，太阳图标呈灰色，不显示百分比。如果连图标也不需要，把下面的设置合并到配置里。
+没有电池时，SES 会隐藏电量按钮。没有受支持的 Linux 背光设备时，亮度按钮也会隐藏。有背光却无法调节时，按下文检查设备和会话权限。要在笔记本上也关闭亮度功能，在已有配置中设 `modules.brightness.enable = false`。
+
+在笔记本上，可以把亮度和电量放在顶栏，电源模式放进控制中心。
 
 ```toml
-modules.brightness.enable = false
-```
-
-笔记本上可以让顶栏右侧只显示亮度和电量，再加上电源模式选择。
-
-```toml
-layout.right = ["brightness", "battery"]
+version = 2
+layout.right = ["brightness", "battery", "control-center"]
+layout.control-center = ["power-profiles"]
 modules.power-profiles.enable = true
 ```
 
@@ -29,7 +27,7 @@ SES 通过系统总线读取 UPower 的 `DisplayDevice` 综合电量。单块电
 
 ## 电源模式
 
-打开 `modules.power-profiles` 后，可用的模式会出现在电池信息下方。没有电池的电脑也能用 `ses open power-profiles`。电源模式没有独立的顶栏按钮，`power` 按钮打开的是[会话菜单](session.zh-CN.md)。
+电源模式可以独立使用。台式机上写 `layout.right = ["power-profiles"]` 就能把它放进顶栏，也可以启用该模块后用 `ses open power-profiles` 打开。电池面板里也能切换模式。`power` 打开的是[会话菜单](session.zh-CN.md)。
 
 点击模式或选中后按 Enter 会立即请求切换。SES 只发送一次请求，接着读取当前模式，并跟随系统后续的变化。它不会锁定电源模式，也没有直接指定模式的按键命令。只读模式和系统权限都可能阻止切换。
 
@@ -48,11 +46,13 @@ SES 从 `/sys/class/backlight` 选择一个有效设备，优先顺序为 `raw`�
 这份配置隐藏了亮度百分比，开启了屏幕提示，并把副屏上的两个控件都收进控制中心。把 `HDMI-A-1` 换成 `ses stats` 里的显示器名称。两块屏幕上的按钮仍然调节同一块背光。
 
 ```toml
+version = 2
 layout.right = ["brightness", "battery", "control-center"]
 layout.iconOnly = ["brightness"]
 modules.power-profiles.enable = true
 modules.osd.enable = true
 outputs.HDMI-A-1.layout.right = ["control-center"]
+outputs.HDMI-A-1.layout.control-center = ["brightness", "battery", "power-profiles"]
 ```
 
-本页命令适用于 sh、Bash、zsh 和 fish。要持续查看变化，把 `get` 换成 `subscribe`，例如 `ses subscribe battery --json`。这些 [IPC 订阅主题](../integration/ipc.zh-CN.md)不包含电池标识、背光路径或占用电源模式的应用名称。
+要持续查看变化，把 `get` 换成 `subscribe`，例如 `ses subscribe battery --json`。这些 [IPC 订阅主题](../integration/ipc.zh-CN.md)不包含电池标识、背光路径或占用电源模式的应用名称。

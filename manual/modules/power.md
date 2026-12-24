@@ -2,16 +2,14 @@
 
 [简体中文](power.zh-CN.md) · [Manual](../README.md) · [Modules](README.md) · [Session menu](session.md) · [On-screen display](display.md)
 
-The bar includes battery and backlight controls by default. A desktop with no system battery won't show a battery button. Without a usable backlight the sun icon is dim and has no percentage. To remove that button too, merge this into your configuration.
+SES hides the battery button when the computer has no battery and the sun button when there is no supported Linux backlight. If a backlight exists but access is restricted, check the device and your session permissions below. To disable brightness controls even on laptops, set `modules.brightness.enable = false` in your existing file.
+
+On a laptop, put brightness and battery on the bar and the profile switcher in the control center.
 
 ```toml
-modules.brightness.enable = false
-```
-
-On a laptop, you can give the right side of the bar to these two readings and add a choice of power profile.
-
-```toml
-layout.right = ["brightness", "battery"]
+version = 2
+layout.right = ["brightness", "battery", "control-center"]
+layout.control-center = ["power-profiles"]
 modules.power-profiles.enable = true
 ```
 
@@ -29,7 +27,7 @@ SES reads combined charge from UPower's `DisplayDevice` over the system bus. For
 
 ## Power profiles
 
-Enable `modules.power-profiles` to see the available profiles below the battery information. Use `ses open power-profiles` even on a computer without a battery. Profiles have no separate bar button. The `power` button opens the [session menu](session.md).
+Power profiles work independently of the battery. On a desktop, use `layout.right = ["power-profiles"]` or `ses open power-profiles` with the module enabled. The battery panel can also show the modes. The `power` button opens the [session menu](session.md).
 
 Click a mode or select it and press Enter to switch immediately. SES requests the change once, reads back the active profile and follows subsequent changes. It doesn't hold the profile or offer a key command to set one. Read-only mode and system policy can prevent changes.
 
@@ -48,11 +46,13 @@ Adjustments go through logind's `org.freedesktop.login1.Session.SetBrightness`. 
 This hides the percentage, enables the on-screen indicator and moves both controls into the control center on the second monitor. Replace `HDMI-A-1` with a name from `ses stats`. Both screens still control the same backlight.
 
 ```toml
+version = 2
 layout.right = ["brightness", "battery", "control-center"]
 layout.iconOnly = ["brightness"]
 modules.power-profiles.enable = true
 modules.osd.enable = true
 outputs.HDMI-A-1.layout.right = ["control-center"]
+outputs.HDMI-A-1.layout.control-center = ["brightness", "battery", "power-profiles"]
 ```
 
-All commands here work in sh, Bash, zsh and fish. For updates, replace `get` with `subscribe`, for example `ses subscribe battery --json`. The [topics](../integration/ipc.md) omit battery identifiers, backlight paths and the applications holding power profiles.
+For updates, replace `get` with `subscribe`, for example `ses subscribe battery --json`. The [topics](../integration/ipc.md) omit battery identifiers, backlight paths and the applications holding power profiles.

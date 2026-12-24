@@ -11,6 +11,7 @@ One SES instance handles all monitors in the same Wayland session. You can give 
 Find your monitor names in `outputs[].name` from `ses stats`. Copy the exact spelling and case into the examples. A name such as `wl-3` can be temporary while SES waits for the compositor's output information. Monitor position, rotation, resolution and scale are compositor settings.
 
 ```toml
+version = 2
 [modules.wallpaper]
 enable = true
 
@@ -36,10 +37,14 @@ enable = false
 
 ## Wallpaper
 
-Enable wallpaper once. In Home Manager write `programs.ses.settings.modules.wallpaper.enable = true;`. For TOML use the following line.
+The `daily` preset already allows switching wallpapers. To add that ability to your own layout, set `programs.ses.settings.modules.wallpaper.enable = true;` in Home Manager, or enable the module in TOML. With `fill` and no fixed image, SES shows the fallback color until you choose a picture.
 
 ```toml
-modules.wallpaper.enable = true
+version = 2
+[modules.wallpaper]
+enable = true
+mode = "fill"
+color = "#000000"
 ```
 
 Now change pictures without rebuilding. The first command sets a global background. The second overrides it on DP-1. Resetting DP-1 reveals the global choice.
@@ -47,12 +52,14 @@ Now change pictures without rebuilding. The first command sets a global backgrou
 ```sh
 ses wallpaper set ~/Pictures/lake.jpg
 ses wallpaper set ~/Pictures/dusk.webp --output DP-1
-ses wallpaper get --output DP-1
+ses wallpaper get --output DP-1 --json
 ses wallpaper reset --output DP-1
 ses wallpaper reload
 ```
 
-SES verifies each PNG, JPEG or static WebP before replacing `$XDG_DATA_HOME/ses/wallpapers/current` (normally `~/.local/share/ses/wallpapers/current`). Each display has its own file under `outputs/`. Moving the original, restarting or switching Home Manager generations leaves the copy alone. `get` reports the managed file for that scope. `reset` deletes only that copy.
+SES checks PNG, JPEG and static WebP images before replacing the managed copy at `$XDG_DATA_HOME/ses/wallpapers/current` (normally `~/.local/share/ses/wallpapers/current`). Per-monitor copies live under `outputs/`. Moving the original, restarting or applying a Home Manager generation leaves that copy intact. `reset` removes only the copy for the selected scope.
+
+Saving a picture can succeed while SES is stopped or the desktop is showing a fixed image. Run `ses wallpaper get --json` to see whether the daemon is running (`running`), the saved path (`saved`) and each screen’s `source`, `image` and `state` under `outputs`. Compare `declared` with `image` if a configured file cannot be loaded. While `state` is `pending`, wait a moment and check again. The output list is empty when SES is unreachable or the selected display is disconnected. These paths can reveal private filenames. Omit them when sharing diagnostics.
 
 Disabling the monitor or wallpaper wins. Next comes an explicit image or solid color on that monitor, its saved choice, a global image or solid color, the global saved choice, then the background color. The command warns you about overrides. For a color behind a picture, set `mode = "fit"` alongside `color`. Color alone requests a solid background.
 
@@ -79,6 +86,7 @@ Enable `modules.osd` to see changes in volume, microphone level, mute or backlig
 This configuration shows the indicator on all screens except a projector. The laptop uses the top right instead of the bottom.
 
 ```toml
+version = 2
 [modules.audio]
 enable = true
 
@@ -103,7 +111,7 @@ enable = false
 - `output` defaults to `"active"`. SES tries compositor focus, the open panel's monitor, the last pointer interaction with SES, then the first monitor. `"all"` targets every screen. An exact name targets only that screen, even if disconnected.
 - `position` defaults to `"bottom"`. Other choices are `"top-left"`, `"top"`, `"top-right"`, `"center"`, `"bottom-left"` and `"bottom-right"`.
 - `margin` defaults to 48 logical pixels (0–4096). SES keeps the indicator on screen and clear of its bar.
-- `timeoutMs` defaults to 1500 milliseconds (100–10000) and follows the active screen. Each observed change restarts the timer.
+- `timeoutMs` applies to the session. It defaults to 1500 milliseconds (100–10000). Each observed change restarts the timer.
 
 Use `outputs.DP-1.modules.osd.enable = true` to include a screen even when the global target is different. Set it to `false` to exclude that screen.
 

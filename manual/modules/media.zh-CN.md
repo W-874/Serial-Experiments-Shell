@@ -8,7 +8,7 @@
 
 ## 选择播放器
 
-同时打开多个播放器时，点击标题区域可以依次切换，悬停可以查看详情。只要 SES 还在跟踪选中的播放器，就会优先显示它。如果没有其他程序订阅媒体状态，关闭面板后再打开，选中的播放器可能会变。
+点击标题可以在多个播放器之间切换。手动选中后，点**恢复自动选择**即可重新跟随播放状态。选中的播放器退出后，SES 也会自动恢复选择。
 
 默认优先显示正在播放的应用，其次是已暂停的，最后是已停止的。同一状态下优先显示最近有活动的应用。已停止的播放器需要提供曲目 ID 或标题才会出现。没有曲目时，信息中心可能直接隐藏播放器。单独打开媒体面板可以看到更具体的提示。
 
@@ -22,9 +22,10 @@
 
 ## 单独使用播放器
 
-保留原来的顶栏，把 `ses toggle media` 绑到快捷键，再用下面的配置启动 SES。此时 `ses toggle hub` 也只显示媒体。如果要从 SES 顶栏进入播放器，在 `layout.center` 里放 `clock`。`media` 不能直接放进顶栏。关闭 `modules.media` 会同时停用媒体面板和相关 IPC 控制。
+想保留原来的顶栏，可以用下面的配置启动 SES，在合成器里给 `ses toggle media` 绑定快捷键。想在 SES 顶栏上直接打开播放器，开启顶栏并设置 `layout.right = ["media"]`。`modules.media.enable = false` 会停用面板和对应的 IPC 控制。
 
 ```toml
+version = 2
 layout.enable = false
 modules.media.enable = true
 modules.calendar.enable = false
@@ -46,6 +47,6 @@ ses get media --json
 ses subscribe media --json
 ```
 
-可以查看 `count`、`hasTrack`、`playing` 和 `canSeek`。返回内容省略了标题、路径和图片。找不到播放器时，看看应用是否启用了 MPRIS，以及它和 SES 是否使用同一条会话总线。
+可以查看 `count`、`hasTrack`、`playing` 和 `canSeek`。`pinned` 表示是否手动指定了播放器。返回内容省略了标题、路径和图片。找不到播放器时，看看应用是否启用了 MPRIS，以及它和 SES 是否使用同一条会话总线。
 
 SES 最多跟踪 32 个 `org.mpris.MediaPlayer2.*` 名称，同一连接上的别名会合并。SES 通过 `/org/mpris/MediaPlayer2` 上的 `org.mpris.MediaPlayer2.Player` 接口读取信息，监听服务归属、属性和播放位置跳转信号。播放时，可见的进度条每秒在本地更新一次，无需每秒查询播放器。
