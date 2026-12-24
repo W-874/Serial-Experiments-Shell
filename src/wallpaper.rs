@@ -1,8 +1,9 @@
 //! A single verified file per scope. No links to originals or edits to TOML.
 use crate::{
-    config::{Config, Module, local_bytes},
+    config::{Config, local_bytes},
     ipc::{self, Op, Request},
 };
+use serde_json::{Value, json};
 use std::{
     env, fs,
     io::{self, Write},
@@ -22,7 +23,11 @@ pub(crate) fn managed(output: Option<&str>) -> Option<PathBuf> {
         .join("ses/wallpapers");
     match output {
         None => Some(base.join("current")),
-        Some(name) if !name.is_empty() && name.len() <= 125 => {
+        Some(name)
+            if !name.trim().is_empty()
+                && name.len() <= 125
+                && !name.chars().any(char::is_control) =>
+        {
             let key = name.bytes().map(|b| format!("{b:02x}")).collect::<String>();
             Some(base.join("outputs").join(key))
         }
@@ -60,33 +65,108 @@ fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     result
 }
 pub(crate) fn policy(cfg: &Config, output: Option<&str>) -> &'static str {
-    let screen = output.map_or(cfg, |n| cfg.screen(n));
-    if !screen.local(Module::Wallpaper) || !screen.wallpaper.enable {
+    if cfg.wallpaper_for(output.unwrap_or_default()).is_none() {
         "disabled"
     } else if !cfg.resolved.declarative
-        || if output.is_some() {
-            screen.resolved.local_wall
-        } else {
-            cfg.resolved.fixed_wall
-        }
+        || output.map_or(cfg.resolved.fixed_wall, |n| {
+            cfg.screen(n).resolved.local_wall
+        })
     {
         "declarative"
     } else {
         "managed"
     }
 }
+const USAGE: &str =
+    "usage: ses wallpaper set IMAGE | get | reset | reload [--output NAME] [--json]";
+
+fn explain(op: &str, status: &Value) {
+    if op == "set" {
+        eprintln!("Saved a verified copy. Changes to the desktop are asynchronous.");
+    }
+    if status["running"] != true {
+        eprintln!("SES is not connected. No desktop change was confirmed.");
+        if op == "set" {
+            match status["policy"].as_str() {
+                Some("disabled") => {
+                    eprintln!("Wallpaper is disabled in the default configuration.")
+                }
+                Some("declarative") => {
+                    eprintln!("The default configuration overrides this choice.")
+                }
+                _ => {}
+            }
+        }
+        return;
+    }
+    let Some(outputs) = status["outputs"].as_array() else {
+        eprintln!("This SES version does not report the displayed wallpaper.");
+        return;
+    };
+    if outputs.is_empty() {
+        eprintln!("No matching output is connected. No desktop change was confirmed.");
+    }
+    for item in outputs {
+        let name = &item["name"];
+        let source = item["source"].as_str().unwrap_or("unknown");
+        let state = item["state"].as_str().unwrap_or("unknown");
+        let detail = if item["image"].is_string() {
+            &item["image"]
+        } else {
+            &item["color"]
+        };
+        if source == "disabled" {
+            eprintln!("{name}: wallpaper is disabled. Check modules.wallpaper.enable and outputs.");
+            continue;
+        }
+        eprintln!("{name}: {source} {detail} ({state})");
+        if op == "set" {
+            match item["policy"].as_str() {
+                Some("declarative") => {
+                    eprintln!("{name}: the configured image or solid color overrides this choice.")
+                }
+                Some("output-managed") => {
+                    eprintln!("{name}: a saved per-output image overrides this choice.")
+                }
+                _ => {
+                    eprintln!("{name}: refresh requested. Check the result with ses wallpaper get.")
+                }
+            }
+        }
+    }
+}
+
 pub fn command(mut args: impl Iterator<Item = String>) -> Result<String, String> {
-    let usage = "usage: ses wallpaper set IMAGE | get | reset | reload [--output NAME]";
-    let op = args.next().ok_or(usage)?;
+    let op = args.next().ok_or(USAGE)?;
+    if matches!(op.as_str(), "-h" | "--help" | "help") && args.next().is_none() {
+        return Ok(format!(
+            "{USAGE}
+
+  set IMAGE  Verify and save a PNG, JPEG or static WebP, then request a refresh.
+  get        Show the saved file and the current background on each output.
+  reset      Remove only the saved copy for this scope.
+  reload     Ask the running SES session to read the images again.
+
+  --output NAME  Select one monitor instead of the global choice.
+  --json         Print saved and displayed states in a single JSON object.
+
+For runtime changes use modules.wallpaper.enable = true and mode = \"fill\" without an image.
+A declared picture or solid color takes precedence at the same scope."
+        ));
+    }
+    let mut machine = false;
     let mut source = None;
     let mut output = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--output" if output.is_none() => output = Some(args.next().ok_or(usage)?),
+            "--json" if !machine => machine = true,
+            "--output" if output.is_none() => {
+                output = Some(args.next().filter(|v| !v.starts_with("--")).ok_or(USAGE)?)
+            }
             _ if op == "set" && source.is_none() && !arg.starts_with("--") => {
                 source = Some(PathBuf::from(arg))
             }
-            _ => return Err(usage.into()),
+            _ => return Err(USAGE.into()),
         }
     }
     let path = managed(output.as_deref()).ok_or("invalid output name or data directory")?;
@@ -101,8 +181,9 @@ pub fn command(mut args: impl Iterator<Item = String>) -> Result<String, String>
     }
     match op.as_str() {
         "set" => {
-            let bytes = local_bytes(source.as_deref().ok_or(usage)?, 32 * 1024 * 1024)?;
-            crate::image::decode(&bytes,8192,32*1024*1024).ok_or("invalid or oversized wallpaper; use a PNG, JPEG or static WebP up to 8192 pixels per side and 32 megapixels")?;
+            let bytes = local_bytes(source.as_deref().ok_or(USAGE)?, 32 * 1024 * 1024)?;
+            crate::image::decode(&bytes, 8192, 32 * 1024 * 1024)
+                .ok_or("invalid or oversized wallpaper. Use PNG, JPEG or static WebP up to 8192 pixels per side and 32 megapixels.")?;
             write(&path, &bytes).map_err(|e| format!("cannot store wallpaper: {e}"))?;
         }
         "reset" => match fs::remove_file(&path) {
@@ -111,45 +192,38 @@ pub fn command(mut args: impl Iterator<Item = String>) -> Result<String, String>
             Err(e) => return Err(e.to_string()),
         },
         "get" | "reload" => {}
-        _ => return Err(usage.into()),
+        _ => return Err(USAGE.into()),
     }
     let action = if op == "get" {
         Op::WallpaperInfo
     } else {
         Op::Wallpaper
     };
-    let remote = ipc::send(Request::new(action, None, output.clone()));
-    let state = match remote {
-        Ok(v) => v["policy"].as_str().unwrap_or("unknown").to_string(),
-        Err(e) => {
-            if op == "reload" {
-                return Err(format!("SES is not connected: {e}"));
-            }
-            eprintln!("SES is not connected. The choice is stored for the next session.");
-            let cfg = Config::default_path()
-                .map(|p| Config::read(&p, true, true))
-                .transpose()?;
-            policy(&cfg.unwrap_or_default(), output.as_deref()).into()
+    let mut status = match ipc::send(Request::new(action, None, output.clone())) {
+        Ok(snapshot) => snapshot,
+        Err(e) if op == "reload" => return Err(format!("SES is not connected: {e}")),
+        Err(_) => {
+            // There is no live policy to query. A malformed on-disk config
+            // must not turn a completed save into a reported write failure.
+            let cfg = Config::default_path().and_then(|p| Config::read(&p, true, true).ok());
+            json!({"running":false, "policy":cfg.map(|cfg| policy(&cfg,output.as_deref())), "outputs":[]})
         }
     };
-    match state.as_str() {
-        "disabled" => {
-            eprintln!("warning: wallpaper is disabled. Set modules.wallpaper.enable = true.")
-        }
-        "declarative" => {
-            eprintln!("warning: the declared image or solid color overrides the managed file.")
-        }
-        _ => {}
+    if status["running"].is_null() {
+        status["running"] = json!(true);
     }
-    if op == "reload" {
-        return Ok("Wallpaper refresh requested.".into());
+    status["saved"] = json!(path.is_file().then(|| path.to_string_lossy()));
+    if machine {
+        return Ok(status.to_string());
     }
-    if op == "reset" {
-        return Ok("Managed wallpaper cleared.".into());
-    }
-    Ok(if path.is_file() {
-        path.display().to_string()
-    } else {
-        "No managed wallpaper set.".into()
+    // Preserve the original stdout path for shell pipelines.
+    explain(&op, &status);
+    Ok(match op.as_str() {
+        "reload" => "Wallpaper refresh requested.".into(),
+        "reset" => "Managed wallpaper cleared.".into(),
+        _ => status["saved"]
+            .as_str()
+            .unwrap_or("No managed wallpaper set.")
+            .into(),
     })
 }

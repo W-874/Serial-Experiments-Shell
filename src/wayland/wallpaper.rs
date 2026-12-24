@@ -4,16 +4,17 @@ use super::{
     App, Config, Duration, Generic, Instant, Interest, LoopHandle, Mode, PathBuf, PostAction, Rect,
     RegistrationToken, Scene, Screen, watch,
 };
-use crate::wallpaper::managed;
+use crate::wallpaper::{managed, policy};
 use crate::{
     backend::Artwork,
-    config::{WallpaperConfig, decode_wallpaper},
+    config::{WallpaperConfig, WallpaperMode, decode_wallpaper},
     render::{scale_rect, valid_buffer},
 };
 use serde_json::{Value, json};
 use smithay_client_toolkit::reexports::calloop::ping::Ping;
 use std::{
     collections::{BTreeMap, BTreeSet},
+    path::Path,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -38,6 +39,9 @@ pub(super) enum Update {
 pub(super) struct Wallpapers {
     ping: Ping,
     watches: BTreeMap<PathBuf, RegistrationToken>,
+    // Logical image path → symlink targets. Cache this between events so that
+    // pointer motion and other repaints never probe the filesystem.
+    links: BTreeMap<PathBuf, BTreeSet<PathBuf>>,
     existing: BTreeSet<PathBuf>,
     changed: BTreeSet<PathBuf>,
     pub deadline: Option<Instant>,
@@ -47,11 +51,29 @@ pub(super) struct Wallpapers {
     current: BTreeMap<String, (WallpaperConfig, Option<Artwork>)>,
 }
 
+// Watch the link's directory for retargeting and the target's directory for
+// edits, replacements and repairs. canonicalize alone loses dangling targets.
+fn targets(path: &Path) -> BTreeSet<PathBuf> {
+    let mut links = BTreeSet::new();
+    let mut current = path.to_owned();
+    for _ in 0..40 {
+        let Ok(target) = current.read_link() else {
+            break;
+        };
+        current = current.with_file_name(target);
+        if current == path || !links.insert(current.clone()) {
+            break;
+        }
+    }
+    links
+}
+
 impl Wallpapers {
     pub(super) fn new(ping: Ping) -> Self {
         Self {
             ping,
             watches: BTreeMap::new(),
+            links: BTreeMap::new(),
             existing: BTreeSet::new(),
             changed: BTreeSet::new(),
             deadline: None,
@@ -69,7 +91,9 @@ impl Wallpapers {
             let Some(wall) = cfg.wallpaper_for(name) else {
                 continue;
             };
-            paths.extend(wall.image);
+            if wall.mode != WallpaperMode::Solid {
+                paths.extend(wall.image);
+            }
             if cfg.resolved.declarative && !cfg.screen(name).resolved.local_wall {
                 paths.extend(managed(Some(name)));
                 if !cfg.resolved.fixed_wall {
@@ -78,6 +102,15 @@ impl Wallpapers {
             }
         }
         self.existing.retain(|p| paths.contains(p));
+        self.links.retain(|p, _| paths.contains(p));
+        let mut added = Vec::new();
+        for path in &paths {
+            self.links.entry(path.clone()).or_insert_with(|| {
+                added.push(path.clone());
+                targets(path)
+            });
+        }
+        paths.extend(self.links.values().flatten().cloned());
         self.watches.retain(|path, token| {
             if paths.contains(path) {
                 true
@@ -103,18 +136,19 @@ impl Wallpapers {
                     Ok(PostAction::Continue)
                 },
             ) {
-                if path.is_file() {
-                    self.existing.insert(path.clone());
-                }
                 self.watches.insert(path, token);
             }
         }
+        // Read after arming the watches. Explicit refresh still works if an
+        // inotify watch could not be allocated.
+        self.existing
+            .extend(added.into_iter().filter(|p| p.is_file()));
     }
     pub fn schedule(&mut self, path: Option<PathBuf>) {
         if let Some(p) = path {
             self.changed.insert(p);
         } else {
-            self.changed.extend(self.watches.keys().cloned());
+            self.changed.extend(self.links.keys().cloned());
         }
         self.deadline = Some(Instant::now() + Duration::from_millis(85));
     }
@@ -123,13 +157,15 @@ impl Wallpapers {
             return false;
         }
         self.deadline = None;
-        for p in std::mem::take(&mut self.changed) {
-            self.loaded.remove(&p);
-            self.existing.remove(&p);
-            if self.watches.contains_key(&p) && p.is_file() {
-                self.existing.insert(p);
+        let changed = std::mem::take(&mut self.changed);
+        self.links.retain(|path, links| {
+            if !changed.contains(path) && changed.is_disjoint(links) {
+                return true;
             }
-        }
+            self.loaded.remove(path);
+            self.existing.remove(path);
+            false
+        });
         if let Some(worker) = &self.pending {
             worker.cancel.store(true, Ordering::Relaxed);
         }
@@ -140,12 +176,15 @@ impl Wallpapers {
         if cfg.resolved.declarative && !cfg.screen(name).resolved.local_wall {
             if let Some(p) = managed(Some(name)).filter(|p| self.existing.contains(p)) {
                 style.image = Some(p);
-                if style.mode == crate::config::WallpaperMode::Solid {
-                    style.mode = crate::config::WallpaperMode::Fill;
+                if style.mode == WallpaperMode::Solid {
+                    style.mode = WallpaperMode::Fill;
                 }
             } else if !cfg.resolved.fixed_wall {
                 style.image = managed(None).filter(|p| self.existing.contains(p));
             }
+        }
+        if style.mode == WallpaperMode::Solid {
+            style.image = None;
         }
         Some(style)
     }
@@ -275,6 +314,102 @@ impl Wallpapers {
             scene.wallpaper(image.clone(), style.mode);
         }
         Update::Paint(rect, scene)
+    }
+
+    // A queued decode is not a displayed image. Report only a scene that
+    // reached a submitted buffer, including the last good frame on failure.
+    // Keep paths out of general diagnostics and the event stream.
+    pub(super) fn info(&self, cfg: &Config, screens: &[Screen], output: Option<&str>) -> Value {
+        let mut outputs = Vec::new();
+        for screen in screens
+            .iter()
+            .filter(|s| output.is_none_or(|n| n == s.name))
+        {
+            let name = &screen.name;
+            let Some(wanted) = self.effective(cfg, name) else {
+                outputs.push(json!({
+                    "name": name, "source":"disabled", "state":"disabled",
+                    "policy":"disabled", "image":null, "declared":null, "color":null,
+                }));
+                continue;
+            };
+            let local_file = managed(Some(name));
+            // A global choice can be shadowed by either kind of local choice.
+            let rule = if output.is_some() {
+                policy(cfg, output)
+            } else if cfg.screen(name).resolved.local_wall || !cfg.resolved.declarative {
+                "declarative"
+            } else if local_file
+                .as_ref()
+                .is_some_and(|p| self.existing.contains(p))
+            {
+                "output-managed"
+            } else if cfg.resolved.fixed_wall {
+                "declarative"
+            } else {
+                "managed"
+            };
+            let front = screen.wallpaper.as_ref().and_then(|s| s.front_scene());
+            let mut source = "pending";
+            let mut image = None;
+            if let Some(scene) = front
+                && let Some((style, art)) = self.current.get(name)
+            {
+                if art.is_some()
+                    && scene.matches_wallpaper(
+                        scene.bounds(),
+                        style.color,
+                        art.as_ref(),
+                        style.mode,
+                    )
+                {
+                    image = style.image.as_deref();
+                    source = if image == local_file.as_deref() {
+                        "output-managed"
+                    } else if image == managed(None).as_deref() {
+                        "managed"
+                    } else {
+                        "declarative"
+                    };
+                } else if scene.matches_wallpaper(scene.bounds(), style.color, None, style.mode) {
+                    source = if style.mode == WallpaperMode::Solid {
+                        "solid"
+                    } else {
+                        "fallback"
+                    };
+                }
+            }
+            let state = if self.deadline.is_some()
+                || source == "pending"
+                || wanted
+                    .image
+                    .as_ref()
+                    .is_some_and(|p| !self.loaded.contains_key(p))
+            {
+                "pending"
+            } else if wanted.image.is_some()
+                && (image.is_none()
+                    || wanted
+                        .image
+                        .as_ref()
+                        .is_some_and(|p| self.loaded.get(p).is_some_and(Option::is_none)))
+            {
+                "error"
+            } else {
+                "active"
+            };
+            let declared = cfg
+                .wallpaper_for(name)
+                .filter(|wall| wall.mode != WallpaperMode::Solid)
+                .and_then(|wall| wall.image);
+            outputs.push(json!({
+                "name": name, "policy":rule, "source":source, "state":state,
+                "declared":declared.as_deref().map(|p| p.to_string_lossy()),
+                "image":image.map(|p| p.to_string_lossy()),
+                "color":front.map(|scene| format!("#{:06x}", scene.background.0)),
+            }));
+        }
+        json!({"policy":policy(cfg,output), "outputs":outputs})
     }
 
     pub(super) fn diagnostics(&self) -> Value {

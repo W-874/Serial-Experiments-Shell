@@ -1,5 +1,6 @@
 """Live configuration, click targets and managed images in disposable sessions."""
 import argparse
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -107,24 +108,42 @@ def centered_workspaces(s, shots):
 
 def wallpaper(s, shots):
     s.seat()
-    s.start(config=WALL)
+    daily = (Path(__file__).resolve().parents[2] / "examples/daily.toml").read_text()
+    s.start(config=daily)
+
     def cli(*args, **kwargs):
         return s.run(s.binary, "wallpaper", *args, **kwargs)
+
+    def state(name="HEADLESS-1"):
+        return json.loads(cli("get", "--output", name, "--json"))["outputs"][0]
+
+    pixels(s, (0, 0, 0))
+    assert state()["source"] == "fallback"
+    assert not json.loads(cli("get", "--output", "DP-99", "--json"))["outputs"]
     red, green, blue = (187, 50, 56), (49, 134, 95), (47, 86, 137)
     for ext, color in [("png", red), ("jpg", green), ("webp", blue)]:
-        source = s.root / f"source.{ext}"
+        source = s.root / f"湖面 #1 $[雨].{ext}"
         Image.new("RGB", (80, 60), color).save(source)
-        cli("set", source)
+        result = json.loads(cli("set", source, "--json"))
+        assert result["running"] and Path(result["saved"]).read_bytes() == source.read_bytes()
+        assert result["outputs"][0]["state"] == "pending"
         source.unlink()
         pixels(s, color)
+        live = state()
+        assert live["source"] == "managed" and live["state"] == "active"
+        assert live["image"] == result["saved"]
     current = Path(cli("get"))
     data = current.read_bytes()
     cli("set", current)
     bad = s.root / "broken.png"
     bad.write_bytes(b"invalid")
     assert "invalid" in cli("set", bad, success=False) and current.read_bytes() == data
+    s.ses("reload")
+    pixels(s, blue)
     s.stop()
-    s.start(config=WALL)
+    offline = json.loads(cli("get", "--json"))
+    assert not offline["running"] and offline["saved"] == str(current) and not offline["outputs"]
+    s.start(config=daily)
     pixels(s, blue)
     # Install a generation by atomic symlink swap, including an absent output.
     generation = s.root / "generation"
@@ -142,16 +161,20 @@ image="/unmounted/missing.png"
     s.wait(lambda st: st["reloads"] and not st["wallpaper"]["error"], "new generation")
     pixels(s, blue)
     s.add_monitor()
+    pixels(s, blue, "HEADLESS-2")
     image = s.root / "second.png"
     Image.new("RGB", (8, 8), green).save(image)
     cli("set", image, "--output", "HEADLESS-2")
     pixels(s, green, "HEADLESS-2")
     pixels(s, blue)
+    assert state("HEADLESS-2")["source"] == "output-managed"
+    assert outputs(json.loads(cli("get", "--json")))["HEADLESS-2"]["policy"] == "output-managed"
     assert outputs(s.ses("stats"))["HEADLESS-2"]["bar"]["height"] == 32
     save(s, shots, "two-outputs")
     s.change(generation.read_text() + "\n[outputs.HEADLESS-2]\nenable=false")
     s.wait(lambda st: not outputs(st)["HEADLESS-2"]["surfaces"], "second disabled")
     pixels(s, blue)
+    assert state("HEADLESS-2")["source"] == "disabled"
     s.unplug()
     s.change(generation.read_text())
     s.swaymsg("create_output")
@@ -171,17 +194,41 @@ image="/unmounted/missing.png"
     Image.new("RGB", (8, 8), red).save(wall)
     pixels(s, red)
     Image.new("RGB", (8, 8), green).save(image)
-    link.symlink_to(image)
+    link.symlink_to(image.name)
     link.replace(wall)
     pixels(s, green)
+    # Change just the target of a relative symlink. Exercise direct writes,
+    # an atomic replacement and dangling-link recovery, without a reload.
+    Image.new("RGB", (8, 8), blue).save(image)
+    pixels(s, blue)
+    pixels(s, blue, second)
+    Image.new("RGB", (8, 8), red).save(link, format="PNG")
+    link.replace(image)
+    pixels(s, red)
+    image.unlink()
+    until(lambda: state()["state"] == "error", message="dangling image")
+    pixels(s, red)
+    Image.new("RGB", (8, 8), green).save(image)
+    pixels(s, green)
+    live = state()
+    assert live["source"] == "declarative" and live["image"] == live["declared"] == str(wall)
+    assert str(wall) not in json.dumps(s.ses("stats"))
     result = subprocess.run([s.binary, "wallpaper", "set", image], env=s.env, text=True,
                             capture_output=True, check=True, timeout=8)
     assert "overrides" in result.stderr
     cli("reset")
     assert not current.exists() and image.exists()
     pixels(s, green)
+    s.change('modules.wallpaper.mode="solid"\nmodules.wallpaper.color="#bb3238"\n' + CLOCK)
+    pixels(s, red)
+    snapshot = json.loads(cli("set", image, "--json"))
+    assert snapshot["policy"] == "declarative" and snapshot["saved"] == str(current)
+    assert state()["source"] == "solid"
+    pixels(s, red)
+    s.change(CLOCK)
+    assert state()["source"] == "disabled"
     s.stop()
-    print("PNG/JPEG/WebP, restart, generations, hotplug, atomic writes, symlinks and reset OK")
+    print("Daily preset, PNG/JPEG/WebP, saved vs live state, restart, generations, hotplug, symlink targets and reset OK")
 
 
 if __name__ == "__main__":
