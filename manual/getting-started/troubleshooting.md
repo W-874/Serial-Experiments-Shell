@@ -26,7 +26,7 @@ Use the same login, display name and absolute runtime directory as the daemon. C
 
 ### The service is skipped at login
 
-If manual startup works, check the [user service environment](../integration/environment.md) and that the session activates the chosen target. The NixOS service skips users with their own SES file. `systemctl --user cat ses.service` shows the actual command. `journalctl --user -u ses.service -b -n 50` shows recent failures.
+If manual startup works, check the [user service environment](../integration/environment.md) and that the session activates the chosen target. The NixOS service skips users with a personal SES file only when NixOS manages the system configuration through `settings` or `configFile`. `systemctl --user cat ses.service` shows the actual command. `journalctl --user -u ses.service -b -n 50` shows recent failures.
 
 ## Bar and panels
 

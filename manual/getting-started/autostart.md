@@ -28,7 +28,7 @@ If the command works in a terminal but nothing happens on login, use the full pa
 
 If you already use the [SES module](../integration/nix.md), set `programs.ses.systemd.enable = true;` in the same module that enables SES. This starts a user service in sessions that activate `graphical-session.target` and pass `WAYLAND_DISPLAY` to the user manager. Remove the compositor startup line but keep your shortcuts.
 
-The NixOS service skips accounts with their own `ses/config.toml` in the user configuration directory. For those accounts, start SES from the compositor or use the Home Manager service. If several independent displays share a user manager, launch SES from each compositor.
+The NixOS service reads your own `ses/config.toml` when you enable autostart alone. If NixOS manages a system configuration through `settings` or `configFile`, the service skips accounts with a personal file. In that case you can use the Home Manager service. If several independent displays share a user manager, launch SES from each compositor.
 
 ## A systemd user service for a Cargo installation
 

@@ -28,7 +28,7 @@ exec ses daemon
 
 已经启用 [SES 模块](../integration/nix.zh-CN.md)的话，在同一处设置 `programs.ses.systemd.enable = true;`。桌面会话需要启动 `graphical-session.target`，并将 `WAYLAND_DISPLAY` 传给用户服务管理器。启用服务后，删除合成器里的 SES 启动项，保留快捷键。
 
-如果用户配置目录下已有 `ses/config.toml`，NixOS 提供的用户服务会跳过该账户。这时可改由合成器启动，或用 Home Manager 管理服务。一个账户同时登录多个独立图形会话时，建议让各自的合成器启动 SES。
+只启用自启动时，NixOS 提供的服务会直接读取个人的 `ses/config.toml`。如果通过 `settings` 或 `configFile` 托管系统配置，服务才会跳过已有个人配置的账户。这时可用 Home Manager 管理服务。一个账户同时登录多个独立图形会话时，建议让各自的合成器启动 SES。
 
 ## 为 Cargo 安装的 SES 添加 systemd 用户服务
 

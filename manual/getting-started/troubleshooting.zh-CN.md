@@ -26,7 +26,7 @@
 
 ### 登录时服务没有启动
 
-手动启动正常时，检查[用户服务的环境](../integration/environment.zh-CN.md)和会话启动的目标。用户已有 SES 配置时，NixOS 系统提供的服务会跳过。`systemctl --user cat ses.service` 能看到实际命令，`journalctl --user -u ses.service -b -n 50` 能查看最近的启动错误。
+手动启动正常时，检查[用户服务的环境](../integration/environment.zh-CN.md)和会话启动的目标。只有通过 `settings` 或 `configFile` 托管系统配置时，NixOS 服务才会跳过已有个人配置的用户。`systemctl --user cat ses.service` 能看到实际命令，`journalctl --user -u ses.service -b -n 50` 能查看最近的启动错误。
 
 ## 顶栏和面板
 

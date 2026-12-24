@@ -82,7 +82,7 @@ All of the following are off in a fresh SES configuration. If you reuse a larger
 
 - **Notifications.** Stop the previous notification server and remove any automatic restart before setting `modules.notifications.enable = true`. SES waits for the bus name and can take over later if the other server exits. [History](../modules/notifications.md) starts with the next notification.
 - **System tray.** A watcher tracks apps and a host displays them. SES can share a watcher or provide one. Two visible hosts can show the same icons. [Legacy XEmbed apps](../modules/tray.md) need a bridge.
-- **Clipboard**. Press F2 to pause and hide existing entries. Resume with F2. SES skips the current selection when reconnecting. Press F3 or click the trash button, then confirm with Enter or click Confirm to clear every entry. Escape cancels.
+- **Clipboard**. Open the picker with `ses open clipboard`. If recording is active, press F2 in the picker. Check for “隐私模式 · 已暂停记录” before copying a secret. Pressing F2 while paused resumes recording. SES skips the current selection when reconnecting. Press F3 or click the trash button, then confirm with Enter or click Confirm to clear every entry. Escape cancels.
 - **Wallpaper and on-screen indicators.** Choose one wallpaper provider per output. Disable duplicate overlays and keep a single binding per hardware key so a volume press changes the level only once. See [displays and OSD](../modules/display.md).
 
 A nested compositor may share the session bus, user services and launcher history with your main desktop. For fully independent notification or tray ownership, use a separate account and login.

@@ -25,7 +25,7 @@ Add `"clipboard"` to `layout.right` or `layout.control-center`, or bind `ses tog
 
 ## Pause before copying a secret
 
-Press F2 to pause and hide existing entries. Resume with F2. SES skips the current selection when reconnecting. Press F3 or click the trash button, then confirm with Enter or click Confirm to clear every entry. Escape cancels.
+Open the picker with `ses open clipboard`. If recording is active, press F2 in the picker. Check for “隐私模式 · 已暂停记录” before copying a secret. Pressing F2 while paused resumes recording. SES skips the current selection when reconnecting. Press F3 or click the trash button, then confirm with Enter or click Confirm to clear every entry. Escape cancels.
 
 `modules.clipboard.privacy` defaults to `false`. To start paused after each restart and keep at most 20 entries in 4 MiB, use this configuration.
 

@@ -38,7 +38,7 @@ Visible controls, panels, background services and subscriptions can all request 
 
 ## Before copying a password
 
-Press F2 to pause and hide existing entries. Resume with F2. SES skips the current selection when reconnecting. Press F3 or click the trash button, then confirm with Enter or click Confirm to clear every entry. Escape cancels.
+Open the picker with `ses open clipboard`. If recording is active, press F2 in the picker. Check for “隐私模式 · 已暂停记录” before copying a secret. Pressing F2 while paused resumes recording. SES skips the current selection when reconnecting. Press F3 or click the trash button, then confirm with Enter or click Confirm to clear every entry. Escape cancels.
 
 With data-control, SES follows the regular clipboard on the first seat. It skips the initial selection and ignores primary selection. Later UTF-8, PNG and JPEG copies can be stored in memory. The default limits are 50 records and 16 MiB, oldest first, with no time limit. [Sensitive MIME markers](../src/clipboard/history.rs) can prevent a read. `filterSensitive` examines text after receipt and can miss secrets, particularly in pictures.
 
