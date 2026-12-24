@@ -539,6 +539,48 @@ def exercise_protocols(s):
     print("Private zwlr-only capture and restoration, absent data-control teardown OK")
 
 
+def exercise_output_permissions(s):
+    private_env(s)
+    s.seat()
+    local = """
+version = 2
+layout.center = ["clock"]
+modules.osd.enable = true
+outputs.HEADLESS-2.modules.audio.enable = true
+outputs.HEADLESS-2.modules.clipboard.enable = true
+"""
+    s.start(config=local)
+    inactive(s)
+    assert "disabled" in s.run(s.binary, "get", "audio", success=False)
+    assert s.ses("stats")["services"]["subscriptions"] == 0
+    s.add_monitor()
+    expect(s, listening=True)
+    copy(s, b"isolated display")
+    expect(s, count=1)
+    s.unplug()
+    inactive(s)
+    assert "disabled" in s.run(s.binary, "get", "audio", success=False)
+
+    shared = """
+version = 2
+layout.center = ["clock"]
+modules.clipboard.enable = true
+outputs.HEADLESS-1.modules.clipboard.enable = false
+"""
+    s.change(shared)
+    expect(s, listening=True)
+    assert listeners(s) == 1
+    assert "disabled" in s.run(s.binary, "open", "clipboard", success=False)
+    copy(s, b"session scope")
+    expect(s, count=1)
+    s.change(shared.replace("clipboard.enable = true", "clipboard.enable = false"))
+    inactive(s)
+    copy(s, b"do not collect")
+    inactive(s)
+    s.stop()
+    print("Clipboard and OSD follow connected outputs and respect global service policy")
+
+
 def exercise_back(s):
     private_env(s)
     s.seat()
@@ -574,6 +616,8 @@ def main():
     parser.add_argument("--binary", type=Path, default=Path("target/release/ses"))
     parser.add_argument("--shots", type=Path)
     args = parser.parse_args()
+    with Session(args.binary) as s:
+        exercise_output_permissions(s)
     with Session(args.binary) as s:
         exercise_back(s)
     with Session(args.binary) as s:
