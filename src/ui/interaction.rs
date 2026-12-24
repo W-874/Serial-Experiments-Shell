@@ -630,16 +630,10 @@ impl Shell {
     pub fn activate(&mut self, output: &str, action: Action, value: Option<u8>, now: Instant) {
         match action {
             Action::Page(Page::Main(module)) | Action::Entry(module)
-                if !self.cfg.on_output(output, module) =>
-            {
-                return;
-            }
+                if !self.cfg.on_output(output, module) => {}
             Action::Page(Page::Confirm(SessionAction::Lock))
             | Action::Device(Command::Session(SessionAction::Lock))
-                if !self.cfg.on_output(output, Lock) =>
-            {
-                return;
-            }
+                if !self.cfg.on_output(output, Lock) => {}
             Action::Entry(module) if self.available(module) => match module {
                 Mic if self.state().has_input() && !self.state().read_only() => {
                     self.command(Command::Mic)
