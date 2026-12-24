@@ -1,23 +1,5 @@
-# Only the time on the bar. Clicking it still opens the calendar.
-[bar]
-left = []
-center = ["clock"]
-right = []
+# Clicking the clock opens a local calendar.
+version = 2
 
-[modules]
-launcher = false
-workspaces = false
-window-title = false
-bluetooth = false
-network = false
-audio = false
-brightness = false
-battery = false
-control-center = false
-power = false
-microphone = false
-night-light = false
-display = false
-keyboard = false
-lock = false
-media = false
+[layout]
+center = ["clock"]

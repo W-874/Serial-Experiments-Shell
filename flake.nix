@@ -8,6 +8,7 @@
       packagesFor = system: nixpkgs.legacyPackages.${system};
     in {
       lib.exportTheme = import ./nix/export-theme.nix { inherit self; };
+      presets = import ./nix/presets.nix;
       nixosModules = {
         default = self.nixosModules.ses;
         ses = import ./nix/nixos.nix { inherit self; };

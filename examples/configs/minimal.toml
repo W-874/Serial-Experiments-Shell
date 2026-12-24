@@ -1,8 +1,6 @@
-[bar]
+version = 2
+
+[layout]
 left = ["workspaces"]
 center = ["clock"]
 right = ["audio", "battery"]
-
-[modules]
-launcher = false
-control-center = false

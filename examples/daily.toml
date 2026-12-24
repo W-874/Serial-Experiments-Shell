@@ -1,78 +1,49 @@
-# Daily desktop with clipboard history, notifications, tray and wallpaper.
-# For coexistence with an existing desktop see read-only.toml / standalone.toml.
-[theme]
-font = "JetBrains Mono"
-cjkFont = "Noto Sans CJK SC"
-iconFont = "JetBrainsMono Nerd Font"
-accent = "#7dcfff"
-background = "#000000"
-radius = 0
+# SES handles notifications and the tray. Clipboard history stays in memory.
+# Set modules.clipboard.enable to false to turn off collection.
+version = 2
 
-[bar]
+[layout]
 height = 26
-left = ["launcher", "workspaces", "window-title"]
-center = ["clock"]
-right = ["tray", "bluetooth", "network", "audio", "brightness", "battery", "control-center", "power"]
-
-[controlCenter]
-autoCollect = true
-pinned = ["microphone", "clipboard", "lock"]
-exclude = ["keyboard", "display"]
+left = ["launcher", "window-title"]
+center = ["workspaces", "clock"]
+right = ["tray", "notifications", "bluetooth", "network", "audio", "brightness", "battery", "control-center", "power"]
+control-center = ["microphone", "clipboard", "power-profiles", "lock"]
+hidden = ["calendar", "media"]
 
 [modules]
-wallpaper = true
-launcher = true
-osd = true
-clipboard = true
-notifications = true
-tray = true
-calendar = true
-media = true
-power = true
-lock = true
-power-profiles = true
+calendar.enable = true
+media.enable = true
+tray.enable = true
+osd.enable = true
+audio.volumeLimit = 100
+launcher.history = true
+# Use the system Wi-Fi agent and a temporary BlueZ agent for explicit pairing.
+network.agent = false
+bluetooth.agent = true
 
-[wallpaper]
-mode = "solid"
-color = "#232f49"
+[modules.wallpaper]
+# Run ses wallpaper set IMAGE. The color is used until you choose an image.
+enable = true
+mode = "fill"
+color = "#000000"
 
-[osd]
-output = "active"
-position = "bottom"
-margin = 48
-timeoutMs = 1500
-
-[launcher]
-# Set e.g. terminal = ["foot", "--"] to override terminal discovery.
-history = true
-
-[clipboard]
+[modules.clipboard]
+enable = true
 historyLimit = 50
 maxBytes = 16777216
 filterSensitive = true
 privacy = false
 
-[notifications]
+[modules.notifications]
+enable = true
 historyLimit = 50
 timeoutMs = 5000
+maxVisible = 3
 quiet = false
 popups = true
 
 [services]
-volumeLimit = 100
-readOnly = false
-# Use the system Wi-Fi agent. SES supplies a temporary BlueZ agent only
-# for explicit pairing and service approval. It never requests the default role.
 externalAgents = true
-networkAgent = false
-bluetoothAgent = true
 
-[outputs.eDP-1.osd]
-position = "bottom"
-
-# Hide only the bar on an external monitor and give it a picture.
-# [outputs.HDMI-A-1]
-# enable = false
-# [outputs.HDMI-A-1.wallpaper]
-# mode = "fill"
-# image = "/absolute/path/to/background.jpg"
+[theme]
+preset = "ses"

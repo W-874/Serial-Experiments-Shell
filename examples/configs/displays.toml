@@ -1,27 +1,26 @@
-# Show a small bar by default and expand it on DP-1.
-[bar]
+# Replace DP-1, HDMI-A-1 and DP-2 with names from ses stats.
+# Other displays get a clock and the managed wallpaper.
+version = 2
+
+[modules.wallpaper]
+enable = true
+
+[layout]
+center = ["clock"]
+
+[outputs.DP-1.layout]
+left = ["launcher", "workspaces"]
+right = ["tray", "audio", "network"]
+
+[outputs.DP-1.modules.tray]
+enable = true
+
+[outputs.HDMI-A-1.layout]
 left = ["workspaces"]
-right = ["audio"]
-iconOnly = ["audio"]
+right = ["window-title"]
 
-[outputs."DP-1"]
-height = 32
-left = ["launcher", "workspaces", "window-title"]
-right = ["network", "audio", "control-center", "power"]
-iconOnly = []
+[outputs.HDMI-A-1.modules.wallpaper]
+color = "#192f40"
 
-[outputs."HDMI-A-1"]
-enable = false
-
-[modules]
-osd = true
-
-[osd]
-output = "all"
-
-[outputs."DP-1".osd]
-position = "top-right"
-margin = 24
-
-[outputs."HDMI-A-1".osd]
+[outputs.DP-2]
 enable = false

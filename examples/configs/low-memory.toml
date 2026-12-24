@@ -1,16 +1,7 @@
-# Avoid title tracking, album art and background history.
-[bar]
-left = ["workspaces"]
-right = ["audio", "battery"]
-iconOnly = ["audio"]
+# Omit artwork, application indexing, history, tray icons and audio monitoring.
+version = 2
 
-[modules]
-window-title = false
-launcher = false
-media = false
-clipboard = false
-notifications = false
-tray = false
-wallpaper = false
-osd = false
-control-center = false
+[layout]
+left = ["workspaces"]
+center = ["clock"]
+right = ["battery"]

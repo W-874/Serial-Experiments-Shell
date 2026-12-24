@@ -1,82 +1,144 @@
-# Expanded defaults for reference. Prefer omitting unchanged settings.
-# Remove [theme.palette] before trying another preset.
+version = 2
+
 [compositor]
 adapter = "auto"
 
-[bar]
+[extensions.nearby]
+enable = false
+
+[layout]
+center = ["clock"]
+control-center = [
+    "microphone",
+    "night-light",
+    "lock",
+]
 enable = true
 height = 26
-left = ["launcher", "workspaces", "window-title"]
-center = ["clock"]
-right = ["bluetooth", "network", "audio", "brightness", "battery", "control-center", "power"]
+hidden = [
+    "calendar",
+    "media",
+]
 iconOnly = []
+left = [
+    "launcher",
+    "workspaces",
+    "window-title",
+]
+right = [
+    "bluetooth",
+    "network",
+    "audio",
+    "brightness",
+    "battery",
+    "control-center",
+    "power",
+]
 
-[controlCenter]
-autoCollect = true
-pinned = ["microphone", "night-light", "display", "keyboard", "lock"]
-exclude = []
-order = []
-
-[theme]
-preset = "ses"
-font = "JetBrains Mono"
-cjkFont = "Noto Sans CJK SC"
-iconFont = "JetBrainsMono Nerd Font"
-radius = 0
-
-[theme.palette]
-background = "#000000"
-surface = "#000000"
-foreground = "#e5e5e5"
-secondary = "#a2a2a2"
-accent = "#7dcfff"
-onAccent = "#000000"
-track = "#323232"
-border = "#323232"
-hover = "#161616"
-disabled = "#555555"
-danger = "#f7768e"
-success = "#7dcfff"
-warning = "#f7768e"
-
-[services]
-readOnly = false
-externalAgents = false
-networkAgent = false
-bluetoothAgent = false
+[modules.audio]
+enable = true
 volumeLimit = 100
 
-[osd]
-output = "active"
+[modules.battery]
+enable = true
+
+[modules.bluetooth]
+agent = false
+enable = true
+
+[modules.brightness]
+enable = true
+
+[modules.calendar]
+enable = true
+
+[modules.clipboard]
+enable = false
+filterSensitive = true
+historyLimit = 50
+maxBytes = 16777216
+privacy = false
+shortNumberFilter = "strict"
+
+[modules.clock]
+enable = true
+format = "%H:%M"
+
+[modules.control-center]
+enable = true
+
+[modules.display]
+enable = false
+
+[modules.keyboard]
+enable = false
+
+[modules.launcher]
+enable = true
+history = true
+terminal = []
+
+[modules.lock]
+enable = true
+
+[modules.media]
+enable = true
+
+[modules.microphone]
+enable = true
+
+[modules.nearby]
+enable = false
+
+[modules.network]
+agent = false
+enable = true
+
+[modules.night-light]
+enable = true
+
+[modules.notifications]
+enable = false
+historyLimit = 50
+maxVisible = 3
+popups = true
+quiet = false
+timeoutMs = 5000
+
+[modules.osd]
+enable = false
 margin = 48
+output = "active"
 position = "bottom"
 timeoutMs = 1500
 
-[wallpaper]
+[modules.power]
 enable = true
-mode = "solid"
-color = "#000000"
 
-[launcher]
-terminal = []
-history = true
+[modules.power-profiles]
+enable = false
 
-[clipboard]
-privacy = false
-historyLimit = 50
-maxBytes = 16777216
-filterSensitive = true
-shortNumberFilter = "strict"
-
-[tray]
+[modules.tray]
+enable = false
 maxItems = 64
 
-[notifications]
-maxVisible = 3
-historyLimit = 50
-timeoutMs = 5000
-quiet = false
-popups = true
-
-[extensions.nearby]
+[modules.wallpaper]
+color = "#000000"
 enable = false
+mode = "fill"
+
+[modules.window-title]
+enable = true
+
+[modules.workspaces]
+enable = true
+
+[services]
+externalAgents = false
+readOnly = false
+
+[theme]
+cjkFont = "Noto Sans CJK SC"
+font = "JetBrains Mono"
+iconFont = "JetBrainsMono Nerd Font"
+preset = "ses"

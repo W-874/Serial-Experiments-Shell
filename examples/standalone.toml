@@ -1,7 +1,17 @@
-# Use existing desktop components. Invoke SES panels with "ses toggle audio" etc.
-[bar]
+# Keep your existing bar. Run e.g. ses toggle audio or ses toggle launcher.
+version = 2
+
+[layout]
 enable = false
 
 [modules]
-notifications = false
-launcher = false
+launcher.enable = true
+audio.enable = true
+microphone.enable = true
+brightness.enable = true
+network.enable = true
+bluetooth.enable = true
+battery.enable = true
+media.enable = true
+clock.enable = true
+power.enable = true
