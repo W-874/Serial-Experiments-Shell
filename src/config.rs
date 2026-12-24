@@ -1,5 +1,6 @@
 //! Configuration is immutable between successful reloads. Runtime device state
 //! and visibility on a particular output never change the module registry.
+pub mod authentication;
 mod clock;
 mod commands;
 pub use commands::{command, defaults};

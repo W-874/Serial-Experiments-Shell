@@ -5,6 +5,7 @@ use toml::{Table, Value as V};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Resolved {
+    pub authentication: authentication::Authentication,
     pub declarative: bool,
     pub off: bool,
     pub clock: Option<String>,
@@ -123,6 +124,7 @@ fn nested(t: &Table, key: &str) -> bool {
 fn legacy(t: &Table) -> bool {
     !t.is_empty()
         && !t.contains_key("layout")
+        && !t.contains_key("authentication")
         && !nested(t, "modules")
         && !t.get("outputs").and_then(V::as_table).is_some_and(|o| {
             o.values()
@@ -404,6 +406,8 @@ fn scope(raw: Table) -> Result<Config, String> {
     scope_inner(raw, &[])
 }
 fn scope_inner(mut raw: Table, suppressed: &[String]) -> Result<Config, String> {
+    let authentication =
+        authentication::Authentication::parse(section(&mut raw, "authentication")?)?;
     let mut modules = section(&mut raw, "modules")?;
     let mut layout = section(&mut raw, "layout")?;
     for key in raw.keys() {
@@ -431,6 +435,7 @@ fn scope_inner(mut raw: Table, suppressed: &[String]) -> Result<Config, String> 
     }
     let mut services = section(&mut raw, "services")?;
     let mut res = Resolved {
+        authentication,
         declarative: true,
         ..Default::default()
     };

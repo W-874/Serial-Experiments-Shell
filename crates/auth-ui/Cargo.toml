@@ -1,0 +1,15 @@
+[package]
+name = "ses-auth-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ses = { path = "../.." }
+zeroize = "1.8"
+unicode-segmentation = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+tiny-skia = "0.12"
