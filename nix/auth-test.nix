@@ -42,6 +42,12 @@ pkgs.testers.runNixOSTest {
   testScript = ''
     import secrets
     import time
+    from pathlib import Path
+
+    def snapshot(name):
+        machine.screenshot(name)
+        return (Path(machine.out_dir) / (name + ".png")).read_bytes()
+
 
     machine.start()
     machine.wait_for_unit("greetd.service")
@@ -72,12 +78,15 @@ pkgs.testers.runNixOSTest {
 
     a, b = set_account("alice"), set_account("bob")
     greeter()
-    machine.screenshot("login-clock")
+    clock = snapshot("login-clock")
+    assert len(clock) > 1000
     machine.succeed("ses-greeter --config /etc/ses/greeter.toml --check")
     profile("ses-greeter")
+    start = time.monotonic()
     machine.send_key("tab")
-    time.sleep(.4)
-    machine.screenshot("username")
+    while snapshot("username") == clock:
+        assert time.monotonic() - start < 4
+    print("Tab to changed guest screenshot, upper bound ms", round((time.monotonic()-start)*1000,1))
     machine.send_key("f2")
     machine.send_key("ret")
     enter("alice")
@@ -97,9 +106,10 @@ pkgs.testers.runNixOSTest {
     for char in fresh()[:5]:
         machine.send_key(char, log=False)
     time.sleep(.4)
-    machine.screenshot("masked")
+    masked = snapshot("masked")
+    assert len(masked) > 1000
     time.sleep(5.6)
-    machine.screenshot("cleared")
+    assert snapshot("cleared") != masked
     machine.succeed("pgrep -x ses-lock")
     machine.send_key("esc")
     time.sleep(.5)
