@@ -369,3 +369,36 @@ fn help_lists_the_public_panel_topic_and_key_sets_without_a_session() {
         ses::backend::Shortcut::parse(key).unwrap();
     }
 }
+
+#[test]
+fn reject_ambiguous_options_before_opening_a_file_or_socket() {
+    for command in ["daemon", "render", "check-config"] {
+        let result = ses()
+            .args([command, "--config", "a", "--config", "b"])
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8(result.stderr)
+                .unwrap()
+                .contains("duplicate argument: --config")
+        );
+    }
+    for args in [
+        &["config", "show", "--config", "a", "--config", "b"][..],
+        &["open", "audio", "--output", "a", "--output", "b"],
+        &[
+            "config", "defaults", "--preset", "clock", "--preset", "daily",
+        ],
+        &["wallpaper", "get", "--output", "a", "--output", "b"],
+        &["open", "missing-panel"],
+    ] {
+        let out = ses().args(args).output().unwrap();
+        assert!(!out.status.success() && out.stdout.is_empty(), "{args:?}");
+        assert!(!String::from_utf8(out.stderr).unwrap().contains("SES IPC:"));
+    }
+    for command in ["wallpaper", "config", "launcher"] {
+        let out = ses().args([command, "--help"]).output().unwrap();
+        assert!(out.status.success() && !out.stdout.is_empty() && out.stderr.is_empty());
+    }
+}

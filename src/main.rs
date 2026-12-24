@@ -18,6 +18,16 @@ fn main() -> ExitCode {
 fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1).peekable();
     let cmd = args.next().unwrap_or_else(|| "help".to_string());
+    if cmd == "launcher" {
+        return match (args.next().as_deref(), args.next()) {
+            (Some("clear-history"), None) => ses::launcher::clear_history(),
+            (Some("--help" | "-h"), None) => {
+                println!("ses launcher clear-history    Remove SES application launch history");
+                Ok(())
+            }
+            _ => Err("expected ses launcher clear-history".into()),
+        };
+    }
     if cmd == "wallpaper" {
         println!("{}", ses::wallpaper::command(args)?);
         return Ok(());
@@ -77,9 +87,14 @@ SCENE  {}", preview::SCENES.join(", "));
     let mut schema_only = false;
     let render = cmd == "render";
     let daemon = cmd == "daemon";
+    let mut flags = std::collections::BTreeSet::new();
     while let Some(flag) = args.next() {
+        if flag.starts_with("--") && !flags.insert(flag.clone()) {
+            return Err(format!("duplicate argument: {flag}"));
+        }
         let mut value = || {
             args.next()
+                .filter(|v| !v.starts_with("--"))
                 .ok_or_else(|| format!("{flag} expects an argument"))
         };
         match flag.as_str() {
@@ -130,6 +145,7 @@ SCENE  {}", preview::SCENES.join(", "));
             };
             let module = subject.clone().unwrap_or_default();
             let reply = ipc::send(Request::new(op, subject, output)).map_err(|code|match code.as_str(){
+                "invalid-panel" => format!("{code}: expected a panel name. See ses --help for available panels."),
                 "disabled"=>format!("{code}: {module} is disabled. Set modules.{module}.enable = true or add it to layout."),
                 "output-unavailable"|"no-output"=>format!("{code}: requested display is not connected."),
                 "unavailable"=>format!("{code}: {module} is unavailable. Check device, service ownership and read-only mode."),
@@ -197,8 +213,11 @@ SCENE  {}", preview::SCENES.join(", "));
   ses reload                                  Reread the configuration
   ses quit                                    Stop SES
 
-  ses wallpaper set IMAGE | get | reset | reload [--output NAME]
-  ses config init|defaults|show|migrate [--config FILE]
+  ses wallpaper set IMAGE | get | reset | reload [--output NAME] [--json]
+  ses launcher clear-history
+  ses config init|show|migrate [--config FILE]
+  ses config presets
+  ses config defaults [--preset NAME] [--format toml|nix|json] [--settings-only]
   ses check-config [--schema-only] [--config FILE]
   ses theme list|licenses|show|check|export|--help
   ses get|subscribe TOPIC [--json]
