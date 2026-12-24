@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/components", "crates/auth-ui", "crates/lock"]
+members = ["crates/components", "crates/auth-ui", "crates/lock", "crates/greeter"]
 default-members = [".", "crates/components"]
 resolver = "3"
 

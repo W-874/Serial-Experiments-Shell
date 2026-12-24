@@ -54,6 +54,7 @@ Each crate name links to the version in [Cargo.lock](../../Cargo.lock). This lis
 | [futures-core](https://docs.rs/crate/futures-core/0.3.34) | 0.3.34 | MIT OR Apache-2.0 | [Source](https://github.com/rust-lang/futures-rs) |
 | [futures-task](https://docs.rs/crate/futures-task/0.3.34) | 0.3.34 | MIT OR Apache-2.0 | [Source](https://github.com/rust-lang/futures-rs) |
 | [futures-util](https://docs.rs/crate/futures-util/0.3.34) | 0.3.34 | MIT OR Apache-2.0 | [Source](https://github.com/rust-lang/futures-rs) |
+| [greetd_ipc](https://docs.rs/crate/greetd_ipc/0.10.3) | 0.10.3 | GPL-3.0-only | [Source](https://git.sr.ht/~kennylevinsen/greetd/) |
 | [harfrust](https://docs.rs/crate/harfrust/0.5.2) | 0.5.2 | MIT | [Source](https://github.com/harfbuzz/harfrust) |
 | [hashbrown](https://docs.rs/crate/hashbrown/0.17.2) | 0.17.2 | MIT OR Apache-2.0 | [Source](https://github.com/rust-lang/hashbrown) |
 | [hermit-abi](https://docs.rs/crate/hermit-abi/0.5.3) | 0.5.3 | MIT OR Apache-2.0 | [Source](https://github.com/hermit-os/hermit-rs) |

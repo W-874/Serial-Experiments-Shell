@@ -3,6 +3,7 @@ use super::*;
 pub use smithay_client_toolkit::reexports::calloop::ping::Ping;
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
 pub enum Event {
+    Prepared(std::sync::mpsc::SyncSender<()>),
     Prompt { visible: bool, label: String },
     Message(String, bool),
     Accepted,

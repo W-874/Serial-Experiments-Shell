@@ -479,3 +479,22 @@ pub(super) fn fixture(input: &str) -> Option<Entry> {
         &mut budget,
     )
 }
+
+/// Decode one desktop entry. The caller is responsible for installation trust.
+/// Never resolve a session by searching a user's launcher index.
+pub fn session(input: &str, path: &Path) -> Option<Vec<String>> {
+    let doc = groups(input)?;
+    let main = doc.get("Desktop Entry")?;
+    if *main.get("Type")? != "Application"
+        || flag(main, "Hidden")?
+        || flag(main, "NoDisplay")?
+        || flag(main, "Terminal")?
+    {
+        return None;
+    }
+    let name = text(main.get("Name")?)?;
+    if let Some(check) = main.get("TryExec") {
+        exec::resolve(&text(check)?)?;
+    }
+    exec::argv(&text(main.get("Exec")?)?, &name, None, path)
+}

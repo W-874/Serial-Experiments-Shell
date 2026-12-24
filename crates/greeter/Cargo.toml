@@ -1,0 +1,22 @@
+[package]
+name = "ses-greeter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ses-auth-ui = {path="../auth-ui"}
+ses = {path="../.."}
+serde.workspace=true
+serde_json.workspace=true
+toml = {version="1",default-features=false,features=["std","parse","serde"]}
+greetd_ipc="0.10.3"
+zeroize="1.8"
+libc="0.2"
+rustix = {version="1",features=["process"]}
+
+[dev-dependencies]
+smithay-client-toolkit = "0.21.1"

@@ -400,6 +400,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "greetd_ipc"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "700d2e5bfc91a042d1d531b46de245085c6a179debedf149aa97c7ca71492078"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "harfrust"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -924,6 +934,22 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "ses-greeter"
+version = "0.1.0"
+dependencies = [
+ "greetd_ipc",
+ "libc",
+ "rustix",
+ "serde",
+ "serde_json",
+ "ses",
+ "ses-auth-ui",
+ "smithay-client-toolkit",
+ "toml",
+ "zeroize",
 ]
 
 [[package]]

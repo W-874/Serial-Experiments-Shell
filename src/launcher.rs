@@ -8,6 +8,7 @@ mod reap;
 mod search;
 mod service;
 
+pub use desktop::session as session_argv;
 pub use history::clear_history;
 
 use serde::Deserialize;
