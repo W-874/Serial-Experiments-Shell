@@ -19,6 +19,7 @@ let
   file = "xdg/ses/config.toml";
 in
 {
+  imports = [ (import ./authentication.nix { inherit self; }) ];
   options.programs.ses = common.options // {
     integrations = {
       networkManager.enable = lib.mkEnableOption "NetworkManager for SES";

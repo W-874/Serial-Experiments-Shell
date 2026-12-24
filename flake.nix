@@ -49,6 +49,10 @@
             SES_TEST_MPRIS_PLUGIN = "${pkgs.mpvScripts.mpris}/share/mpv/scripts/mpris.so";
           });
         });
+      authTests = perSystem (system: import ./nix/auth-test.nix {
+        inherit self;
+        pkgs = packagesFor system;
+      });
       checks = perSystem (system: {
         inherit (self.packages.${system}) default;
         modules = import ./nix/check.nix { inherit self nixpkgs system; };
@@ -57,8 +61,34 @@
         let
           pkgs = packagesFor system;
           inherit (pkgs) lib;
-        in {
-          default = pkgs.rustPlatform.buildRustPackage {
+          auth = base.overrideAttrs (old: {
+            pname = "ses-authentication";
+            cargoBuildFlags = [ "-p" "ses-lock" "-p" "ses-greeter" ];
+            cargoTestFlags = [ "-p" "ses-lock" "-p" "ses-greeter" "-p" "ses-auth-ui" ];
+            buildInputs = old.buildInputs ++ [ pkgs.pam ];
+            # These binaries share the renderer without using the desktop
+            # service adapters. Drop unused dynamic dependencies after linking.
+            postFixup = ''
+              for bin in "$out"/bin/ses-{lock,greeter}; do
+                for lib in libpulse.so.0 libdbus-1.so.3; do
+                  if ! nm -D "$bin" | grep -E ' U (pa_|dbus_)' >/dev/null; then
+                    patchelf --remove-needed "$lib" "$bin"
+                  fi
+                done
+                patchelf --shrink-rpath "$bin"
+              done
+            '';
+          });
+          component = name: pkgs.runCommand name {
+            meta = base.meta // {
+              mainProgram = name;
+              description = "SES Wayland authentication component";
+              license = if name == "ses-greeter" then lib.licenses.gpl3Only else lib.licenses.gpl3Plus;
+            };
+          } ''
+            install -Dm755 ${auth}/bin/${name} "$out/bin/${name}"
+          '';
+          base = pkgs.rustPlatform.buildRustPackage {
             pname = "ses";
             version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
             meta = {
@@ -79,7 +109,7 @@
             };
             cargoLock.lockFile = ./Cargo.lock;
             nativeBuildInputs = [ pkgs.pkg-config ];
-            buildInputs = [ pkgs.libxkbcommon pkgs.dbus pkgs.libpulseaudio pkgs.pam ];
+            buildInputs = [ pkgs.libxkbcommon pkgs.dbus pkgs.libpulseaudio ];
             # Font-dependent tests run explicitly on the developer's system.
             # Neither the pure build nor the installed package selects fonts.
             cargoTestFlags = [
@@ -87,6 +117,11 @@
               "--test" "config_reference" "--test" "themes" "--test" "theme_cli"
             ];
           };
+        in {
+          default = base;
+          ses = base;
+          ses-lock = component "ses-lock";
+          ses-greeter = component "ses-greeter";
         });
     };
 }

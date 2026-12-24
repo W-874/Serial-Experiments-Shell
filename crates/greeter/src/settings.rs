@@ -36,18 +36,21 @@ impl Default for Policy {
 }
 const STATE: &str = "/var/lib/ses-greeter";
 const BINS: [&str; 3] = ["/run/current-system/sw/bin", "/usr/local/bin", "/usr/bin"];
+fn protected(p: &Path) -> bool {
+    p.metadata().is_ok_and(|m| {
+        m.uid() == 0
+            && (m.mode() & 0o022 == 0 ||
+        // The Nix build group can create store objects, but the sticky bit
+        // protects existing root-owned objects. Validate every child as well.
+        (p==Path::new("/nix/store") && m.is_dir() && m.mode() & 0o1002 == 0o1000))
+    })
+}
 fn trusted(path: &Path) -> bool {
     path.is_absolute()
-        && path.canonicalize().is_ok_and(|p| {
-            p.ancestors().all(|q| {
-                q.metadata()
-                    .is_ok_and(|m| m.uid() == 0 && m.mode() & 0o022 == 0)
-            })
-        })
-        && path.ancestors().skip(1).all(|p| {
-            p.metadata()
-                .is_ok_and(|m| m.uid() == 0 && m.mode() & 0o022 == 0)
-        })
+        && path
+            .canonicalize()
+            .is_ok_and(|p| p.ancestors().all(protected))
+        && path.ancestors().skip(1).all(protected)
 }
 fn read(path: &Path) -> Option<String> {
     if !trusted(path) || !path.is_file() {
