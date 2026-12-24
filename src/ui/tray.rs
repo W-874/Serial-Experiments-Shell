@@ -352,16 +352,25 @@ impl View<'_> {
             .menu
             .and_then(|i| data.items.get(i))
             .filter(|item| item.token == pick.token);
+        let from_list = pick.folded || shell.all_tray_items();
         let Some(current) = current else {
             let note = if feedback.failed() && pick.phase == Phase::Requested {
                 feedback.label()
             } else {
                 "正在读取…"
             };
-            self.message(27, note);
-            return 55;
+            // Allow cancellation while a slow or unavailable application
+            // has not yet returned its DBusMenu.
+            let offset = if from_list {
+                self.back_heading("系统托盘");
+                46
+            } else {
+                0
+            };
+            self.message(offset + 27, note);
+            return offset + 55;
         };
-        let mut y = if data.can_back || pick.folded || shell.all_tray_items() {
+        let mut y = if data.can_back || from_list {
             self.back_heading(&current.title);
             46
         } else {

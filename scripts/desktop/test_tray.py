@@ -530,6 +530,28 @@ async def local(s, app, other, shots):
     peer.layout()
     await asyncio.sleep(0.15)
     assert peer.calls["GetLayout"] == reads
+    # An explicit control-center entry remains usable when a subset of the
+    # same applications is already on the bar. Back returns to the controls.
+    await asyncio.to_thread(s.change, """
+version=2
+layout.right=["tray","control-center"]
+layout.control-center=["tray"]
+modules.tray.maxItems=1
+""")
+    await status(s, count=2, menu=False)
+    await open_panel(s, "control-center")
+    await keys(s, "Home", "Return")
+    nested = await asyncio.to_thread(s.wait, lambda st: st["panel"] == "control-center"
+                                    and (st["outputs"][0]["panel"] or {}).get("height") == 139,
+                                    "complete nested tray list")
+    assert nested["outputs"][0]["trayVisible"] == 1
+    shot(s, shots, "control-center-list")
+    panel = nested["outputs"][0]["panel"]
+    await asyncio.to_thread(s.click, panel["x"] + 20, panel["y"] + 20)
+    await asyncio.to_thread(s.wait, lambda st: st["panel"] == "control-center"
+                            and (st["outputs"][0]["panel"] or {}).get("height") == 72,
+                            "return to controls from tray")
+    s.ses("close")
     await per_output(s)
     await peer.close()
     await status(s, count=1)
