@@ -320,7 +320,14 @@ async fn connected<T: Remote>(service: &mut Service<T>, bus: &Bus) -> Result<()>
                 revision(),
                 Status::Unavailable,
                 T::default(),
-                Feedback::Idle,
+                if matches!(
+                    T::PROVIDER,
+                    Provider::Battery | Provider::Profiles | Provider::Bluetooth
+                ) {
+                    Feedback::NoOwner
+                } else {
+                    Feedback::Idle
+                },
             );
             watcher.recv().await?;
             continue;

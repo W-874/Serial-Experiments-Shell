@@ -26,18 +26,31 @@ struct Target {
     maximum: u32,
 }
 
-fn number(dir: &Path, field: &str) -> Option<u32> {
-    fs::read_to_string(dir.join(field))
-        .ok()?
-        .trim()
-        .parse()
-        .ok()
+fn failure(e: io::Error) -> Feedback {
+    match e.kind() {
+        io::ErrorKind::PermissionDenied => Feedback::Denied,
+        _ => Feedback::Failed,
+    }
 }
 
-fn candidate(dir: &Path) -> Option<(u8, Target, BacklightSnapshot)> {
-    let name = dir.file_name()?.to_str()?.to_owned();
-    let inode = dir.metadata().ok()?.ino();
-    let priority = match fs::read_to_string(dir.join("type")).ok()?.trim() {
+fn number(dir: &Path, field: &str) -> Result<u32> {
+    fs::read_to_string(dir.join(field))
+        .map_err(failure)?
+        .trim()
+        .parse()
+        .map_err(|_| Feedback::Failed)
+}
+
+fn candidate(dir: &Path) -> Result<(u8, Target, BacklightSnapshot)> {
+    let name = dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or(Feedback::Failed)?;
+    let inode = dir.metadata().map_err(failure)?.ino();
+    let priority = match fs::read_to_string(dir.join("type"))
+        .map_err(failure)?
+        .trim()
+    {
         "raw" => 0,
         "platform" => 1,
         "firmware" => 2,
@@ -46,17 +59,20 @@ fn candidate(dir: &Path) -> Option<(u8, Target, BacklightSnapshot)> {
     let maximum = number(dir, "max_brightness")?;
     let current = number(dir, "brightness")?;
     if maximum == 0 || current > maximum {
-        return None;
+        return Err(Feedback::Failed);
     }
-    let actual = number(dir, "actual_brightness").filter(|n| *n <= maximum);
-    Some((
+    let actual = number(dir, "actual_brightness")
+        .ok()
+        .filter(|n| *n <= maximum);
+    Ok((
         priority,
         Target {
-            name,
+            name: name.to_owned(),
             inode,
             maximum,
         },
         BacklightSnapshot {
+            device: crate::backend::label(name),
             current,
             maximum,
             actual,
@@ -69,20 +85,25 @@ fn detect(root: &Path) -> Result<Option<(Target, BacklightSnapshot)>> {
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => return Err(Feedback::Denied),
-        Err(_) => return Err(Feedback::Failed),
+        Err(e) => return Err(failure(e)),
     };
-    let mut present = false;
+    let mut error = None;
     let device = entries
         .filter_map(|entry| {
-            present = true;
-            candidate(&entry.ok()?.path())
+            entry
+                .map_err(failure)
+                .and_then(|e| candidate(&e.path()))
+                .inspect_err(|reason| {
+                    if error.is_none() || *reason == Feedback::Denied {
+                        error = Some(*reason);
+                    }
+                })
+                .ok()
         })
         .min_by(|(a, x, _), (b, y, _)| (a, &x.name).cmp(&(b, &y.name)));
     match device {
         Some((_, target, data)) => Ok(Some((target, data))),
-        None if present => Err(Feedback::Failed),
-        None => Ok(None),
+        None => error.map_or(Ok(None), Err),
     }
 }
 
@@ -180,7 +201,13 @@ async fn set(login: &Login, target: &Target, percent: u8) -> Result<()> {
         return Err(Feedback::Stale);
     }
     // Recheck identity after asynchronous discovery and before SetBrightness.
-    let (_, current, _) = candidate(&Path::new(ROOT).join(&target.name)).ok_or(Feedback::Stale)?;
+    let (_, current, _) = candidate(&Path::new(ROOT).join(&target.name)).map_err(|err| {
+        if err == Feedback::Denied {
+            err
+        } else {
+            Feedback::Stale
+        }
+    })?;
     if current != *target {
         return Err(Feedback::Stale);
     }
@@ -326,10 +353,17 @@ mod tests {
             fs::write(dir.join(key), value).unwrap();
         }
         let (_, reading) = detect(&path).unwrap().unwrap();
+        assert_eq!(reading.device, "synthetic");
         assert_eq!(reading.current, 30);
         assert_eq!(reading.percent(), Some(50));
         fs::remove_file(dir.join("actual_brightness")).unwrap();
         assert_eq!(detect(&path).unwrap().unwrap().1.percent(), Some(25));
+        fs::write(dir.join("brightness"), "invalid").unwrap();
+        assert_eq!(detect(&path), Err(Feedback::Failed));
+        assert_eq!(
+            failure(io::ErrorKind::PermissionDenied.into()),
+            Feedback::Denied
+        );
         fs::remove_dir_all(dir).unwrap();
         assert_eq!(detect(&path).unwrap(), None);
         fs::remove_dir(path).unwrap();
