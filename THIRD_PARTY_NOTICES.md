@@ -66,7 +66,7 @@ Trademarks belong to their respective owners. No affiliation or endorsement is i
   Copyright (c) 2014 Ryan L McIntyre. Nerd Fonts distinguishes MIT source
   files from OFL fonts and separately credited icon sets.
 
-The source archive contains rendered PNGs. It includes no font files, icon
+The source archive contains rendered PNGs and the fallback font described below. It includes no icon
 theme, third-party wallpaper, album artwork or recordings. The
 [window title test](scripts/test-wayland.py) shows a
 [foot](https://codeberg.org/dnkl/foot) terminal with test input under niri.

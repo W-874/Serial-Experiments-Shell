@@ -18,5 +18,6 @@ jobs:
         run: |
           nix build --no-write-lock-file
           nix flake check --no-write-lock-file
+          nix build --no-link --no-write-lock-file .#ses-lock .#ses-greeter
       - name: Rust, documentation and isolated Wayland tests
         run: nix develop .#test --no-write-lock-file -c bash scripts/ci.sh ./result/bin/ses

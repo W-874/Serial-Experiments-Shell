@@ -1,0 +1,17 @@
+version = 2
+theme.preset = "ses"
+
+[authentication.clock]
+format = "%H:%M"
+size = 96
+showDate = false
+
+[authentication.input]
+width = 320
+height = 42
+alwaysVisible = false
+timeout = 30
+
+[authentication.wallpaper]
+blur = 32
+dim = 0.35

@@ -6,6 +6,12 @@ cargo fetch --locked
 cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo build --locked --examples --bin ses
+cargo build --locked -p ses-lock -p ses-greeter
+auth_tmp=$(mktemp -d)
+trap 'rm -rf "$auth_tmp"' EXIT
+SES_AUTH_SHOTS="$auth_tmp/render" bash scripts/with-test-fonts.sh cargo test --locked -p ses-auth-ui --test appearance -- --ignored
+diff -qr assets/screenshots/auth "$auth_tmp/render"
+bash scripts/with-test-fonts.sh python3 scripts/test-auth.py --bin target/debug --shots "$auth_tmp/live"
 bash scripts/with-test-fonts.sh cargo test --locked --workspace
 python3 scripts/check-docs.py --binary target/debug/ses
 python3 scripts/config-reference.py --binary target/debug/ses

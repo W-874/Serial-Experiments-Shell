@@ -109,6 +109,22 @@ Clipboard, tray and notifications each use one service per session. Disabling an
 | **`services.externalAgents`** | Session | `bool` | `false` | `true` | Allow Wi-Fi and Bluetooth operations that rely on an existing authentication agent. SES does not start one for you. |
 | **`services.readOnly`** | Session | `bool` | `false` | `true` | Block device and session actions, workspace changes, app launches, agents, notifications, tray hosting and clipboard capture. `--read-only` takes precedence across reloads. |
 
+### Lock and login appearance
+
+These settings style [authentication screens](../integration/authentication.md). The system greeter has its own copy. They never enable a login service.
+
+| Field | Scope | Type | When omitted | Example | Usage |
+|---|---|---|---|---|---|
+| **`authentication.clock.format`** | Session | `string` | `"%H:%M"` | `"%H:%M"` | Time format. Add %S to show seconds. |
+| **`authentication.clock.showDate`** | Session | `bool` | `false` | `false` | Show the date under the clock. |
+| **`authentication.clock.size`** | Session | `int` | `96` | `96` | Clock size in logical pixels, 24–180. |
+| **`authentication.input.alwaysVisible`** | Session | `bool` | `false` | `false` | Keep the input on the active screen. |
+| **`authentication.input.height`** | Session | `int` | `42` | `42` | Field height in logical pixels, 28–96. |
+| **`authentication.input.timeout`** | Session | `int` | `30` | `30` | Clear input after 5–600 idle seconds. |
+| **`authentication.input.width`** | Session | `int` | `320` | `320` | Field width in logical pixels, 120–960. |
+| **`authentication.wallpaper.blur`** | Session | `int` | `32` | `32` | Blur in source pixels, 0–96. |
+| **`authentication.wallpaper.dim`** | Session | `float` | `0.35` | `0.35` | Darken the image by 0–1, rounded to 1%. |
+
 ### Fonts and colors
 
 Choose a preset, then set individual `theme.palette` colors. Legacy flat colors such as `theme.accent` override both. Color defaults show the `ses` preset. Low contrast produces a warning. Invalid `#RRGGBB` syntax is an error. The compatibility field `theme.radius` accepts only 0.

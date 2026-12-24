@@ -553,6 +553,15 @@ def per_screen(key):
 
 
 EXTRA = {
+    "authentication.clock.format": ("string", "%H:%M", "Time format. Add %S to show seconds.", "时间格式。加 %S 可以显示秒。"),
+    "authentication.clock.size": ("int", 96, "Clock size in logical pixels, 24–180.", "时钟字号，24–180 逻辑像素。"),
+    "authentication.clock.showDate": ("bool", False, "Show the date under the clock.", "在时钟下方显示日期。"),
+    "authentication.input.width": ("int", 320, "Field width in logical pixels, 120–960.", "输入框宽度，120–960 逻辑像素。"),
+    "authentication.input.height": ("int", 42, "Field height in logical pixels, 28–96.", "输入框高度，28–96 逻辑像素。"),
+    "authentication.input.timeout": ("int", 30, "Clear input after 5–600 idle seconds.", "闲置多少秒清空输入，5–600。"),
+    "authentication.input.alwaysVisible": ("bool", False, "Keep the input on the active screen.", "在当前交互屏幕上常显输入框。"),
+    "authentication.wallpaper.blur": ("int", 32, "Blur in source pixels, 0–96.", "模糊强度按源图像素计算，0–96。"),
+    "authentication.wallpaper.dim": ("float", 0.35, "Darken the image by 0–1, rounded to 1%.", "压暗比例，0–1，四舍五入到百分之一。"),
     "version": ("int", 2, "Use 2 for new files. Use 1 to retain legacy defaults.",
                 "新文件写 2。要保留旧版默认行为可写 1。"),
     "layout.control-center": ("module[]", ["microphone", "power-profiles"],
@@ -615,6 +624,8 @@ def public_fields(schema, lang):
 
 
 def omitted(key, lang):
+    if key.startswith("authentication."):
+        return literal(EXTRA[key][1])
     # The standard desktop deliberately sets flags and lists. Their absence
     # means inference, even when the standard desktop supplies a fixed value.
     if key in ("version", "layout.left", "layout.center", "layout.right", "layout.control-center"):
@@ -667,6 +678,9 @@ def current_reference(schema, lang):
          "A screen cannot override an explicit global ban on these services. Use `layout.hidden` to [hide a button](cookbook.md#hide-a-button-or-stop-a-service).",
          "剪贴板、托盘和通知在整个会话中各运行一份。单独关闭某块屏幕上的入口不会停止全局服务。"
          "如果全局显式禁用这些服务，单屏无法重新开启。只想[隐藏按钮](cookbook.zh-CN.md#隐藏按钮或停用服务)可用 `layout.hidden`。"),
+        ("Lock and login appearance", "锁屏和登录外观", ("authentication.",),
+         "These settings style [authentication screens](../integration/authentication.md). The system greeter has its own copy. They never enable a login service.",
+         "这些选项控制[认证界面](../integration/authentication.zh-CN.md)的外观。系统登录页使用自己的配置。设置外观不会启用登录服务。"),
         ("Fonts and colors", "字体与颜色", ("theme.",),
          "Choose a preset, then set individual `theme.palette` colors. Legacy flat colors such as `theme.accent` override both. "
          "Color defaults show the `ses` preset. Low contrast produces a warning. Invalid `#RRGGBB` syntax is an error. The compatibility field `theme.radius` accepts only 0.",

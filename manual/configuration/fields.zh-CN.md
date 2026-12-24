@@ -109,6 +109,22 @@ programs.ses.settings = {
 | **`services.externalAgents`** | 会话 | `bool` | `false` | `true` | 允许依赖外部认证代理的 Wi-Fi 和蓝牙操作。需自行运行相应代理。 |
 | **`services.readOnly`** | 会话 | `bool` | `false` | `true` | 禁止调节设备、执行会话操作、切换工作区和启动应用。代理、通知、托盘和剪贴板记录也会关闭。热重载后 `--read-only` 仍然优先。 |
 
+### 锁屏和登录外观
+
+这些选项控制[认证界面](../integration/authentication.zh-CN.md)的外观。系统登录页使用自己的配置。设置外观不会启用登录服务。
+
+| 字段 | 作用域 | 类型 | 省略时 | 示例 | 说明 |
+|---|---|---|---|---|---|
+| **`authentication.clock.format`** | 会话 | `string` | `"%H:%M"` | `"%H:%M"` | 时间格式。加 %S 可以显示秒。 |
+| **`authentication.clock.showDate`** | 会话 | `bool` | `false` | `false` | 在时钟下方显示日期。 |
+| **`authentication.clock.size`** | 会话 | `int` | `96` | `96` | 时钟字号，24–180 逻辑像素。 |
+| **`authentication.input.alwaysVisible`** | 会话 | `bool` | `false` | `false` | 在当前交互屏幕上常显输入框。 |
+| **`authentication.input.height`** | 会话 | `int` | `42` | `42` | 输入框高度，28–96 逻辑像素。 |
+| **`authentication.input.timeout`** | 会话 | `int` | `30` | `30` | 闲置多少秒清空输入，5–600。 |
+| **`authentication.input.width`** | 会话 | `int` | `320` | `320` | 输入框宽度，120–960 逻辑像素。 |
+| **`authentication.wallpaper.blur`** | 会话 | `int` | `32` | `32` | 模糊强度按源图像素计算，0–96。 |
+| **`authentication.wallpaper.dim`** | 会话 | `float` | `0.35` | `0.35` | 压暗比例，0–1，四舍五入到百分之一。 |
+
 ### 字体与颜色
 
 先选预设，再用 `theme.palette` 单独改色。旧的扁平字段如 `theme.accent` 优先于前两者。表中的默认颜色来自 `ses` 预设。对比度低时会提示，颜色格式不符合 `#RRGGBB` 才会报错。`theme.radius` 只为兼容保留，仅接受 0。
