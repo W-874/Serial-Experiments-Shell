@@ -221,6 +221,7 @@ pub(super) struct Surface {
     pub stale_targets: bool,
     // Only the last accepted layout. Never retain the private scene here.
     pub targets: Vec<Target>,
+    pub search_field: Option<Rect>,
     viewport: Option<WpViewport>,
     fractional: Option<WpFractionalScaleV1>,
     buffers: Option<Buffers>,
@@ -271,6 +272,7 @@ impl Surface {
             queued: false,
             stale_targets: false,
             targets: Vec::new(),
+            search_field: None,
             buffers: None,
             keyboard: KeyboardInteractivity::None,
         };
@@ -378,6 +380,7 @@ impl Surface {
             }
         }
         let surface = self.layer.wl_surface();
+        let search_field = scene.search_field;
         let damage = self
             .buffers
             .as_mut()
@@ -394,6 +397,7 @@ impl Surface {
         // Even identical pixels can represent a new revision. Queued and
         // unconfigured surfaces returned above without replacing targets.
         self.targets = targets;
+        self.search_field = search_field;
         self.stale_targets = false;
         Ok(damage)
     }

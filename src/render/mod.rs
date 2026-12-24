@@ -46,6 +46,8 @@ pub struct Scene {
     pub background: Color,
     ops: Vec<Primitive>,
     pub(crate) private: bool,
+    /// Local logical coordinates, including nested headers and viewport scrolling.
+    pub(crate) search_field: Option<Rect>,
 }
 
 impl std::fmt::Debug for Scene {
@@ -83,6 +85,7 @@ impl Scene {
             background,
             ops: vec![],
             private: false,
+            search_field: None,
         }
     }
     pub fn fill(&mut self, rect: Rect, color: Color) {
@@ -219,6 +222,7 @@ impl Scene {
         }));
     }
     pub fn translate(&mut self, dx: i32, dy: i32) {
+        self.search_field = self.search_field.map(|r| r.translate(dx, dy));
         for op in &mut self.ops {
             op.rect = op.rect.translate(dx, dy);
         }

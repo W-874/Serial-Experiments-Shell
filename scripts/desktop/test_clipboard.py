@@ -539,11 +539,43 @@ def exercise_protocols(s):
     print("Private zwlr-only capture and restoration, absent data-control teardown OK")
 
 
+def exercise_back(s):
+    private_env(s)
+    s.seat()
+    s.start(config='version=2\nlayout.right=["control-center"]\nlayout.control-center=["clipboard"]')
+    expect(s, listening=True)
+    copy(s, b"abcd")
+    expect(s, count=1)
+    s.ses("open", "control-center")
+    def panel():
+        return s.ses("stats")["outputs"][0]["panel"]
+    home = until(panel, message="control center")
+    for method in ("arrow", "Escape"):
+        time.sleep(.1)
+        s.click(home["x"] + 100, home["y"] + 30)
+        until(lambda: (panel() or {}).get("height", 0) > home["height"], message="nested clipboard")
+        s.run("wtype", "-s", "70", "bcd")
+        expect(s, matches=1)
+        # Place the caret before the query, below the Back header.
+        s.click(home["x"] + 9, home["y"] + 70)
+        s.run("wtype", "-s", "70", "a")
+        expect(s, matches=1)
+        if method == "arrow":
+            s.click(home["x"] + 22, home["y"] + 23)
+        else:
+            s.key("Escape")
+        until(lambda: panel() == home, message="back to control center via " + method)
+        expect(s, count=1)
+    s.stop()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path, default=Path("target/release/ses"))
     parser.add_argument("--shots", type=Path)
     args = parser.parse_args()
+    with Session(args.binary) as s:
+        exercise_back(s)
     with Session(args.binary) as s:
         exercise(s, args.shots)
     with Session(args.binary) as s:

@@ -419,6 +419,7 @@ impl Shell {
 impl View<'_> {
     pub(super) fn search_heading(&mut self, shell: &Shell, placeholder: &str, limit: i32) {
         let t = self.theme;
+        self.frame.scene.search_field = Some(Rect::new(0, 0, limit, 48));
         let search = &shell.search;
         let plain = search.line.query.is_empty() && search.line.preedit.is_empty();
         self.frame.scene.private |= !plain;

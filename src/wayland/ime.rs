@@ -35,7 +35,7 @@ pub(super) struct Editor {
     from_ime: bool,
     last: Zeroizing<String>,
     selection: (usize, usize),
-    cursor: i32,
+    cursor: (i32, i32),
     cursor_dirty: bool,
 }
 
@@ -76,7 +76,7 @@ impl App {
             {
                 return None;
             }
-            let text = self.shell.search_text();
+
             let (seat, _) = self.keyboard.as_ref()?;
             let layer = self
                 .screens
@@ -84,7 +84,12 @@ impl App {
                 .find(|s| s.name == panel.output)?
                 .panel
                 .as_ref()?;
-            Some((seat, layer, text, self.shell.clipboard_panel()))
+            Some((
+                seat,
+                layer,
+                self.shell.search_text().zip(layer.search_field),
+                self.shell.clipboard_panel(),
+            ))
         });
         let Some((seat, layer, text, private)) = request else {
             self.ime = None;
@@ -110,7 +115,7 @@ impl App {
                 from_ime: false,
                 last: Default::default(),
                 selection: (0, 0),
-                cursor: -1,
+                cursor: (-1, -1),
                 cursor_dirty: true,
             });
         }
@@ -122,7 +127,7 @@ impl App {
             editor.disable();
             editor.epoch = self.shell.editor_epoch;
         }
-        let Some(text) = text else {
+        let Some((text, field)) = text else {
             return;
         };
         if !editor.entered || !editor.synced || !self.keyboard_focus {
@@ -132,9 +137,8 @@ impl App {
             return;
         }
         editor.cursor_dirty = false;
-        let x = self
-            .shell
-            .search_cursor(layer.rect.w - if private { 92 } else { 0 });
+        let x = field.x + self.shell.search_cursor(field.w);
+        let y = field.y + 14;
         let initial = !editor.enabled;
         if initial {
             editor.input.enable();
@@ -147,7 +151,7 @@ impl App {
         let selection = self.shell.selection();
         if !initial
             && text == editor.last.as_str()
-            && x == editor.cursor
+            && (x, y) == editor.cursor
             && selection == editor.selection
         {
             return;
@@ -166,8 +170,8 @@ impl App {
         }
         editor.last = Zeroizing::new(text.to_string());
         editor.selection = selection;
-        editor.cursor = x;
-        editor.input.set_cursor_rectangle(x, 14, 1, 20);
+        editor.cursor = (x, y);
+        editor.input.set_cursor_rectangle(x, y, 1, 20);
         editor.input.commit();
         editor.serial = editor.serial.wrapping_add(1);
         editor.from_ime = false;

@@ -433,6 +433,8 @@ impl Shell {
     }
     fn back(&mut self) {
         if self.clipboard_panel() {
+            self.clips.confirm = false;
+            self.editor_epoch = self.editor_epoch.wrapping_add(1);
             self.search = Default::default();
         }
         if self.tray_back() {

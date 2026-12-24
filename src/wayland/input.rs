@@ -543,14 +543,19 @@ impl PointerHandler for App {
             }) else {
                 continue;
             };
-            if role == Role::Panel && self.shell.search_text().is_some() && !self.shell.composing()
+            if role == Role::Panel
+                && self.shell.search_text().is_some()
+                && !self.shell.composing()
+                && let Some(field) = self.screens[index]
+                    .panel
+                    .as_ref()
+                    .filter(|p| !p.stale_targets)
+                    .and_then(|p| p.search_field)
             {
-                let (x, y) = (ev.position.0 as i32, ev.position.1 as i32);
-                let width = self.screens[index].panel.as_ref().unwrap().rect.w
-                    - if self.shell.clipboard_panel() { 92 } else { 0 };
+                let x = ev.position.0 as i32 - field.x;
+                let width = field.w;
                 let press = matches!(ev.kind, Press { button: 0x110, .. })
-                    && (0..48).contains(&y)
-                    && x < width;
+                    && field.contains(ev.position.0, ev.position.1);
                 if press || (self.selection.drag && matches!(ev.kind, Motion { .. })) {
                     self.selection.invalidate();
                     let now = Instant::now();
