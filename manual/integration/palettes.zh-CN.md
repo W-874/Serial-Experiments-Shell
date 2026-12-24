@@ -2,7 +2,7 @@
 
 [English](palettes.md) · [手册首页](../README.zh-CN.md) · [自定义配色与导出](themes.zh-CN.md) · [截图](../gallery.zh-CN.md)
 
-选好配色，把图下的 `preset` 写进 `[theme]`，保存即可。颜色与预览不同时，看看 `[theme.palette]` 或 `[theme]` 里有没有单独指定的颜色。
+选好配色，把图下的 `preset` 写进已有的 `[theme]`，保存即可。每份配置只在文件开头写一次 `version = 2`。如果是新配置，先用 `ses config init` 生成布局，单独设置配色不会启用顶栏。颜色与预览不同时，检查 `[theme]` 和 `[theme.palette]` 中的单独设置。
 
 每张图展示同一个顶栏和信息中心。蓝灰色是预览背景。深浅分类只按文字和底色的相对亮度划分，不改变系统外观。表中列出原始色值，图下的两个比值分别是顶栏文字和选中项文字的对比度。
 
@@ -31,6 +31,7 @@
 | `warning` | `#f7768e` |  |  |
 
 ```toml
+version = 2
 [theme]
 preset = "ses"
 ```
@@ -54,6 +55,7 @@ preset = "ses"
 | `warning` | `#efb8c8` |  |  |
 
 ```toml
+version = 2
 [theme]
 preset = "material-3"
 ```
@@ -77,6 +79,7 @@ preset = "material-3"
 | `warning` | `#e64553` |  |  |
 
 ```toml
+version = 2
 [theme]
 preset = "catppuccin-latte"
 ```
@@ -100,6 +103,7 @@ preset = "catppuccin-latte"
 | `warning` | `#e5c890` |  |  |
 
 ```toml
+version = 2
 [theme]
 preset = "catppuccin-frappe"
 ```
@@ -123,6 +127,7 @@ preset = "catppuccin-frappe"
 | `warning` | `#eed49f` |  |  |
 
 ```toml
+version = 2
 [theme]
 preset = "catppuccin-macchiato"
 ```
@@ -146,6 +151,7 @@ preset = "catppuccin-macchiato"
 | `warning` | `#f9e2af` |  |  |
 
 ```toml
+version = 2
 [theme]
 preset = "catppuccin-mocha"
 ```
@@ -169,6 +175,7 @@ preset = "catppuccin-mocha"
 | `warning` | `#e0af68` |  |  |
 
 ```toml
+version = 2
 [theme]
 preset = "tokyo-night"
 ```
@@ -192,6 +199,7 @@ preset = "tokyo-night"
 | `warning` | `#e0af68` |  |  |
 
 ```toml
+version = 2
 [theme]
 preset = "tokyo-night-storm"
 ```
@@ -215,6 +223,7 @@ preset = "tokyo-night-storm"
 | `warning` | `#ffc777` |  |  |
 
 ```toml
+version = 2
 [theme]
 preset = "tokyo-night-moon"
 ```
@@ -238,6 +247,7 @@ preset = "tokyo-night-moon"
 | `warning` | `#b15c00` |  |  |
 
 ```toml
+version = 2
 [theme]
 preset = "tokyo-night-day"
 ```

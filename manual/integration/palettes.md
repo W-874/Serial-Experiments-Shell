@@ -2,7 +2,7 @@
 
 [简体中文](palettes.zh-CN.md) · [Manual](../README.md) · [Customize and export](themes.md) · [Gallery](../gallery.md)
 
-Copy the `preset` line below a preview into your `[theme]` table and save. If a color differs from the preview, look for overrides in `[theme.palette]` or `[theme]`.
+Copy the `preset` line below a preview into your existing `[theme]` table and save. Keep `version = 2` just once at the top of the file. If you’re starting from scratch, run `ses config init` first. A palette alone won’t enable the bar. If a color differs from the preview, look for overrides in `[theme]` and `[theme.palette]`.
 
 Each preview shows the same bar and hub on a blue-gray backdrop. Light and dark describe the relative brightness of text and background. They don't change your system theme. The tables give the original colors. The two ratios measure contrast for bar text and selected text.
 
@@ -31,6 +31,7 @@ Each preview shows the same bar and hub on a blue-gray backdrop. Light and dark 
 | `warning` | `#f7768e` |  |  |
 
 ```toml
+version = 2
 [theme]
 preset = "ses"
 ```
@@ -54,6 +55,7 @@ preset = "ses"
 | `warning` | `#efb8c8` |  |  |
 
 ```toml
+version = 2
 [theme]
 preset = "material-3"
 ```
@@ -77,6 +79,7 @@ preset = "material-3"
 | `warning` | `#e64553` |  |  |
 
 ```toml
+version = 2
 [theme]
 preset = "catppuccin-latte"
 ```
@@ -100,6 +103,7 @@ preset = "catppuccin-latte"
 | `warning` | `#e5c890` |  |  |
 
 ```toml
+version = 2
 [theme]
 preset = "catppuccin-frappe"
 ```
@@ -123,6 +127,7 @@ preset = "catppuccin-frappe"
 | `warning` | `#eed49f` |  |  |
 
 ```toml
+version = 2
 [theme]
 preset = "catppuccin-macchiato"
 ```
@@ -146,6 +151,7 @@ preset = "catppuccin-macchiato"
 | `warning` | `#f9e2af` |  |  |
 
 ```toml
+version = 2
 [theme]
 preset = "catppuccin-mocha"
 ```
@@ -169,6 +175,7 @@ preset = "catppuccin-mocha"
 | `warning` | `#e0af68` |  |  |
 
 ```toml
+version = 2
 [theme]
 preset = "tokyo-night"
 ```
@@ -192,6 +199,7 @@ preset = "tokyo-night"
 | `warning` | `#e0af68` |  |  |
 
 ```toml
+version = 2
 [theme]
 preset = "tokyo-night-storm"
 ```
@@ -215,6 +223,7 @@ preset = "tokyo-night-storm"
 | `warning` | `#ffc777` |  |  |
 
 ```toml
+version = 2
 [theme]
 preset = "tokyo-night-moon"
 ```
@@ -238,6 +247,7 @@ preset = "tokyo-night-moon"
 | `warning` | `#b15c00` |  |  |
 
 ```toml
+version = 2
 [theme]
 preset = "tokyo-night-day"
 ```
