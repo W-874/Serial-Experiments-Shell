@@ -184,23 +184,24 @@ async def enter(s, task, kind):
 
 
 async def wifi(s, nm, bt, login):
+    # After the saved profile, the stronger open lookalike precedes NEW.
     await open_panel(s, "network")
     await expect(s, "network", count=3, saved=1)
     assert not nm.calls[REGISTER] and not bt.calls["RegisterAgent"]
     login.change(FOREGROUND, SESSION, Active=V("b", False))
-    await activate(s, 3, confirm=True)
+    await activate(s, 4, confirm=True)
     await expect(s, "network", feedback="denied")
     assert not nm.calls[REGISTER] and not nm.calls[ADD]
     login.change(FOREGROUND, SESSION, Active=V("b", True))
     nm.hold = REGISTER
-    await activate(s, 3, confirm=True)
+    await activate(s, 4, confirm=True)
     await calls(nm, REGISTER, 1)
     await activate(s)
     await calls(nm, "Unregister", 1)
     nm.flush()
     await expect(s, "network", feedback="cancelled")
     assert not nm.calls[ADD] and not nm.calls["DeactivateConnection"]
-    await activate(s, 3, confirm=True)
+    await activate(s, 4, confirm=True)
     await calls(nm, ADD, 1)
     endpoint = nm.endpoint
     old_uuid = nm.profile["connection"]["uuid"].value
@@ -232,7 +233,7 @@ async def wifi(s, nm, bt, login):
     await expect(s, "network", feedback="success")
     await calls(nm, "Unregister", 2)
     await denied(request(nm, endpoint=endpoint))
-    await activate(s, 3, confirm=True)
+    await activate(s, 4, confirm=True)
     await calls(nm, ADD, 2)
     assert old_uuid != nm.profile["connection"]["uuid"].value
     pending = request(nm)
@@ -245,7 +246,7 @@ async def wifi(s, nm, bt, login):
     # An AP changing security while the agent is registering invalidates the
     # pending request even if its display label and object path do not change.
     nm.hold = REGISTER
-    await activate(s, 3, confirm=True)
+    await activate(s, 4, confirm=True)
     await calls(nm, REGISTER, 4)
     nm.change(APS[3], AP, RsnFlags=V("u", 0x400))
     await calls(nm, "Unregister", 4)
@@ -255,7 +256,7 @@ async def wifi(s, nm, bt, login):
     # The daemon may wait for a user response before returning the activation
     # object. A normal property-read RPC deadline must not dismiss the prompt.
     nm.hold = ADD
-    await activate(s, 3, confirm=True)
+    await activate(s, 4, confirm=True)
     await calls(nm, ADD, 3)
     assert nm.profile[SECURITY]["key-mgmt"].value == "sae"
     pending = request(nm)

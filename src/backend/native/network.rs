@@ -5,6 +5,7 @@ mod ip;
 mod profiles;
 #[cfg(test)]
 mod tests;
+mod uplink;
 mod wire;
 
 use super::{
@@ -38,11 +39,15 @@ fn keep(interface: &str, key: &str) -> bool {
                 | "NetworkingEnabled"
                 | "WirelessEnabled"
                 | "WirelessHardwareEnabled"
+                | "PrimaryConnection"
+                | "Connectivity"
                 | "ActiveConnections"
         ),
         DEVICE => matches!(
             key,
             "DeviceType"
+                | "Interface"
+                | "Capabilities"
                 | "State"
                 | "StateReason"
                 | "Real"
@@ -52,7 +57,11 @@ fn keep(interface: &str, key: &str) -> bool {
                 | "Ip4Config"
                 | "Ip6Config"
         ),
-        WIRELESS => matches!(key, "ActiveAccessPoint" | "AccessPoints" | "LastScan"),
+        uplink::WIRED => matches!(key, "Carrier" | "Speed"),
+        WIRELESS => matches!(
+            key,
+            "Bitrate" | "ActiveAccessPoint" | "AccessPoints" | "LastScan"
+        ),
         AP => matches!(
             key,
             "Ssid" | "Strength" | "Flags" | "WpaFlags" | "RsnFlags" | "Mode"
@@ -60,6 +69,9 @@ fn keep(interface: &str, key: &str) -> bool {
         ACTIVE => matches!(
             key,
             "State"
+                | "Id"
+                | "Default"
+                | "Default6"
                 | "Vpn"
                 | "Type"
                 | "Uuid"
@@ -74,14 +86,16 @@ fn keep(interface: &str, key: &str) -> bool {
 }
 
 fn wifi_device(cache: &Objects) -> Option<&Path> {
-    cache
-        .iter(WIRELESS)
-        .filter(|(path, _)| {
-            cache.property(path, DEVICE, "Real") != Some(&false)
-                && cache.property(path, DEVICE, "Managed") != Some(&false)
-        })
-        .min_by_key(|(path, _)| cache.property(path, DEVICE, "State") != Some(&100u32))
-        .map(|(path, _)| path)
+    uplink::best(
+        cache,
+        cache
+            .iter(WIRELESS)
+            .filter(|(path, _)| {
+                cache.property(path, DEVICE, "Real") != Some(&false)
+                    && cache.property(path, DEVICE, "Managed") != Some(&false)
+            })
+            .map(|(path, _)| path),
+    )
 }
 
 #[derive(Clone, PartialEq)]
@@ -97,6 +111,7 @@ struct Target {
 #[derive(Default, PartialEq)]
 struct Targets {
     device: Option<Path>,
+    uplink: Option<Path>,
     powered: bool,
     blocked: bool,
     current: Option<Path>,
@@ -139,7 +154,7 @@ fn active_wifi(cache: &Objects, device: &Path) -> Option<Link> {
     })
 }
 
-fn overview(cache: &Objects) -> Result<(Targets, NetworkSnapshot)> {
+fn overview(cache: &Objects, panel: bool) -> Result<(Targets, NetworkSnapshot)> {
     let manager = cache.get(&MANAGER.into(), NM).ok_or(Feedback::Stale)?;
     let device = wifi_device(cache);
     let blocked = prop_cast(manager, "WirelessHardwareEnabled") == Some(&false)
@@ -153,29 +168,25 @@ fn overview(cache: &Objects) -> Result<(Targets, NetworkSnapshot)> {
         .filter(|path| **path != "/")
         .cloned();
     let local = device.and_then(|path| cache.property::<u32>(path, DEVICE, "State"));
-    let state = *prop_cast::<u32>(manager, "State").ok_or(Feedback::Stale)?;
     let mut data = NetworkSnapshot {
         wifi_available: device.is_some(),
         wifi_on: powered,
-        online: state == 70,
-        connecting: state == 40 || matches!(local, Some(40..=90)),
-        wired: cache.iter(DEVICE).any(|(_, props)| {
-            prop_cast(props, "DeviceType") == Some(&1u32)
-                && prop_cast(props, "State") == Some(&100u32)
-        }),
+        connecting: prop_cast::<u32>(manager, "State") == Some(&40)
+            || matches!(local, Some(40..=90)),
         ..Default::default()
     };
+    let uplink = uplink::project(cache, connected, &mut data, panel);
     for (_, active) in cache.iter(ACTIVE) {
         if prop_cast(active, "State") == Some(&2u32) {
             let kind = prop_cast::<String>(active, "Type").map(String::as_str);
             data.vpn |= prop_cast(active, "Vpn") == Some(&true)
                 || matches!(kind, Some("vpn" | "wireguard"));
-            data.wired |= kind == Some("802-3-ethernet");
         }
     }
     Ok((
         Targets {
             device: device.cloned(),
+            uplink,
             powered,
             blocked,
             current,
@@ -207,6 +218,7 @@ fn rows(
     data: &mut NetworkSnapshot,
     profiles: &Profiles,
     panel: bool,
+    previous: &[Target],
 ) {
     let Some(device) = targets.device.as_ref().filter(|_| targets.powered) else {
         return;
@@ -271,7 +283,24 @@ fn rows(
             },
         ));
     }
-    rows.sort_by_key(|(current, network, _)| (!current, !network.saved));
+    // Freeze relative order during live strength updates. Re-rank on open
+    // and on a requested scan, but never move a row just because RSSI drifted.
+    let order: BTreeMap<_, _> = previous
+        .iter()
+        .enumerate()
+        .map(|(i, target)| ((&target.ssid, target.auth), i))
+        .collect();
+    rows.sort_by_cached_key(|(current, network, target)| {
+        (
+            !current,
+            !network.saved,
+            order
+                .get(&(&target.ssid, target.auth))
+                .copied()
+                .unwrap_or(usize::MAX),
+            std::cmp::Reverse(network.signal),
+        )
+    });
     for (current, network, mut id) in rows.into_iter().take(128) {
         // Even distinct raw SSIDs can become indistinguishable after UTF-8
         // replacement or truncation. Never pick between those saved rows.
@@ -377,7 +406,7 @@ impl Operation {
                 let path = link.path.clone();
                 let call = async move {
                     let latest = Objects::load(bus, owner, ROOT, keep).await?;
-                    let (targets, _) = overview(&latest)?;
+                    let (targets, _) = overview(&latest, false)?;
                     if targets.device.as_ref() != Some(&remote_device)
                         || targets.current.as_ref() != Some(&ap)
                         || targets.link.as_ref() != Some(&link)
@@ -680,7 +709,7 @@ pub(super) async fn run(
 ) -> Result<()> {
     let mut settings = *service.settings.borrow_and_update();
     let mut cache = Objects::load(bus, owner, ROOT, keep).await?;
-    let mut view = View::new();
+    let mut view = View::<NetworkSnapshot, Targets>::new();
     let mut paths = Vec::new();
     let mut profiles = Profiles::default();
     let mut loading: Option<Call<'_, Profiles>> = None;
@@ -694,7 +723,7 @@ pub(super) async fn run(
     let mut dirty = true;
     loop {
         if dirty {
-            let (mut targets, mut data) = overview(&cache)?;
+            let (mut targets, mut data) = overview(&cache, settings.panel)?;
             let next = ip::Source::current(&cache, &targets, settings.panel);
             if source != next {
                 source = next;
@@ -727,7 +756,16 @@ pub(super) async fn run(
                     )))
                 };
             }
-            rows(&cache, &mut targets, &mut data, &profiles, settings.panel);
+            let reorder = matches!(op.as_ref().map(|p| &p.goal), Some(Goal::Scan(_)))
+                || view.targets.device != targets.device;
+            rows(
+                &cache,
+                &mut targets,
+                &mut data,
+                &profiles,
+                settings.panel,
+                if reorder { &[] } else { &view.targets.rows },
+            );
             if action.expired() {
                 feedback = abort(&mut op, &mut action, bus, owner).await;
             } else if (action.native()

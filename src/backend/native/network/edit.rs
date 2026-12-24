@@ -150,7 +150,7 @@ impl Change {
     }
 
     fn valid(&self, cache: &Objects) -> bool {
-        let Ok((ids, _)) = overview(cache) else {
+        let Ok((ids, _)) = overview(cache, false) else {
             return false;
         };
         ids.powered

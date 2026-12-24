@@ -1,5 +1,5 @@
 //! The bar never retains IP configuration. Only fetch the two objects belonging
-//! to the selected Wi-Fi link while its panel is open. A new source or signal
+//! to the primary link while its panel is open. A new source or signal
 //! supersedes both the previous result and any outstanding reads.
 use super::{ACTIVE, Bus, DEVICE, Objects, PROPS, Path, PropMap, Result, Targets, prop_cast};
 use crate::backend::NetworkDetails;
@@ -18,15 +18,24 @@ pub(super) struct Source {
 
 impl Source {
     pub(super) fn current(cache: &Objects, ids: &Targets, panel: bool) -> Option<Self> {
-        if !panel || ids.current.is_none() {
+        if !panel {
             return None;
         }
-        let card = ids.device.as_ref()?;
+        let card = ids.uplink.as_ref()?;
+        let wifi = ids.device.as_ref() == Some(card);
+        if wifi && ids.current.is_none() {
+            return None;
+        }
+        let expected = if wifi {
+            "802-11-wireless"
+        } else {
+            "802-3-ethernet"
+        };
         let active = cache.property::<Path>(card, DEVICE, "ActiveConnection")?;
         if cache.property::<u32>(active, ACTIVE, "State") != Some(&2)
             || cache
                 .property::<String>(active, ACTIVE, "Type")
-                .is_some_and(|t| t != "802-11-wireless")
+                .is_some_and(|t| t != expected)
             || cache
                 .property::<Vec<Path>>(active, ACTIVE, "Devices")
                 .is_some_and(|d| !d.contains(card))

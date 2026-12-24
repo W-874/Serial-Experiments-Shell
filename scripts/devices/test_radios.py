@@ -185,6 +185,43 @@ def shot(s, directory, name):
         s.shot(directory / f"fixture-{name}.png")
 
 
+async def wired_only(s, nm, shots):
+    # The built-in jack lacks carrier, Wi-Fi is absent, and a tunnel is up.
+    wifi = nm.remove(CARD)
+    nm.change(MANAGER + "/Devices/99", DEV, State=V("u", 30))
+    nm.change(MANAGER, NM, WirelessEnabled=V("b", False), State=V("u", 0), Connectivity=V("u", 0))
+    await expect(s, "network", available=False, primary="unknown", connectivity="unknown")
+    nm.change(MANAGER, NM, State=V("u", 20), Connectivity=V("u", 1))
+    await expect(s, "network", primary="offline", wired=False)
+    usb, link = MANAGER + "/Devices/23", MANAGER + "/ActiveConnection/23"
+    nm.add(link, {ACTIVE: {
+        "Type": V("s", "802-3-ethernet"), "State": V("u", 2),
+        "Devices": V("ao", [usb]), "Id": V("s", "USB Ethernet"),
+        "Default": V("b", True),
+    }})
+    nm.add(usb, {
+        DEV: {"DeviceType": V("u", 1), "State": V("u", 100), "ActiveConnection": V("o", link),
+              "Interface": V("s", "enx23")},
+        DEV + ".Wired": {"Carrier": V("b", True), "Speed": V("u", 1000)},
+    })
+    nm.change(MANAGER, NM, PrimaryConnection=V("o", link), State=V("u", 60), Connectivity=V("u", 2))
+    await expect(s, "network", primary="ethernet", connectivity="portal", wired=True, online=False)
+    await open_panel(s, "network")
+    await activate(s)
+    await asyncio.sleep(0.1)
+    shot(s, shots, "usb-ethernet")
+    assert not nm.writes and not nm.calls["GetSettings"]
+    s.ses("close")
+    nm.remove(usb)
+    nm.remove(link)
+    nm.add(CARD, wifi)
+    nm.change(MANAGER + "/Devices/99", DEV, State=V("u", 100))
+    nm.change(MANAGER, NM, PrimaryConnection=V("o", "/"), WirelessEnabled=V("b", True),
+              State=V("u", 70), Connectivity=V("u", 4))
+    await expect(s, "network", primary="ethernet", powered=True, available=True, online=True)
+    print("USB Ethernet with no Wi-Fi, portal, offline and unknown network state OK")
+
+
 async def networks(s, nm, shots):
     await open_panel(s, "network")
     await expect(s, "network", count=3, saved=1, connected=False)
@@ -194,7 +231,7 @@ async def networks(s, nm, shots):
     nm.signal(SAVED, PROFILE, "Updated", "", [])
     await calls(nm, "GetSettings", 2)
     await expect(s, "network", saved=1)
-    await activate(s, 3, confirm=True)
+    await activate(s, 4, confirm=True)  # NEW follows the stronger open network
     assert not nm.writes, "external authentication must be opt-in"
     s.ses("close")
     await open_panel(s, "network")
@@ -326,7 +363,7 @@ async def configuration(s, nm, bt):
     await asyncio.to_thread(s.change, BASE + "\n[services]\nexternalAgents = true")
     await open_panel(s, "network")
     await expect(s, "network", status="ready", saved=1)
-    await activate(s, 3, confirm=True)
+    await activate(s, 4, confirm=True)
     await calls(nm, "AddAndActivateConnection2", 1)
     await expect(s, "network", feedback="connecting")
     nm.change(nm.active, ACTIVE, State=V("u", 4))
@@ -388,6 +425,7 @@ async def exercise(s, shots, mock):
         assert not nm.calls["GetSettings"], "bar queried detailed profile data"
         assert nm.calls["GetManagedObjects"] == bt.calls["GetManagedObjects"] == 1
         await asyncio.to_thread(s.unplug)
+        await wired_only(s, nm, shots)
         nm = await networks(s, nm, shots)
         await bluetooth(s, bt, shots)
         await configuration(s, nm, bt)

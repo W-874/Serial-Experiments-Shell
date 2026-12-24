@@ -5,6 +5,9 @@ pub enum Icon {
     Launcher,
     Bluetooth,
     BluetoothOff,
+    Ethernet,
+    Network,
+    Offline,
     Wifi,
     WifiOff,
     Volume,
@@ -54,6 +57,9 @@ impl Icon {
             Self::Launcher => ('\u{f313}', "N"),       // linux-nixos
             Self::Bluetooth => ('\u{f00af}', "BT"),    // md-bluetooth
             Self::BluetoothOff => ('\u{f00b2}', "B-"), // md-bluetooth_off
+            Self::Ethernet => ('\u{f0200}', "LAN"),    // md-ethernet
+            Self::Network => ('\u{f0c9d}', "Net"),     // md-network_outline
+            Self::Offline => ('\u{f0c9b}', "-"),       // md-network_off
             Self::Wifi => ('\u{f05a9}', "W"),          // md-wifi
             Self::WifiOff => ('\u{f05aa}', "W-"),      // md-wifi_off
             Self::Volume => ('\u{eb75}', "V"),         // cod-unmute
