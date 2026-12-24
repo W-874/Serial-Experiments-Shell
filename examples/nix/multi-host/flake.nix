@@ -1,6 +1,6 @@
 {
   inputs = {
-    ses.url = "github:W-874/Serial-Experiments-Shell/v0.1.0";
+    ses.url = "github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability";
     nixpkgs.follows = "ses/nixpkgs";
     home-manager.url = "github:nix-community/home-manager/9119e111003c5f7bacaf5c51e554f93d8c32f1f1";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
@@ -18,8 +18,7 @@
         system: overrides:
         let
           pkgs = nixpkgs.legacyPackages.${system};
-          clock = import "${ses}/examples/nix/minimal.nix" { inherit pkgs; };
-          shared = clock.settings // {
+          shared = ses.presets.clock // {
             services.readOnly = true;
           };
         in
@@ -48,15 +47,15 @@
     {
       homeConfigurations = {
         laptop = mkHome "x86_64-linux" {
-          bar.right = [
+          layout.right = [
             "audio"
             "battery"
           ];
-          outputs."eDP-1".height = 30;
+          outputs."eDP-1".layout.height = 30;
         };
         workstation = mkHome "x86_64-linux" {
-          bar.right = [ "audio" ];
-          modules.battery = false;
+          layout.right = [ "audio" ];
+          modules.battery.enable = false;
           outputs."HDMI-A-1".enable = false;
         };
       };

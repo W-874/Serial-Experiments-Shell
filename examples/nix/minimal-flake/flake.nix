@@ -1,5 +1,5 @@
 {
-  inputs.ses.url = "github:W-874/Serial-Experiments-Shell/v0.1.0";
+  inputs.ses.url = "github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability";
 
   outputs = { ses, ... }: {
     # Re-export both Linux architectures under the usual .#default name.

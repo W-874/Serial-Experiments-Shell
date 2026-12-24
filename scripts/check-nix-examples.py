@@ -1,4 +1,4 @@
-"""Evaluate the published consumer examples without building or activating them."""
+"""Evaluate consumer examples without activating them. Optionally build isolated generations."""
 import argparse
 import json
 from pathlib import Path
@@ -67,14 +67,19 @@ def toml(settings, prefix=""):
 
 
 def run(work, args):
-    version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
-    expected = f"github:W-874/Serial-Experiments-Shell/v{version}"
+    expected = "github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability"
     nix = ["nix", "eval", "--option", "allow-import-from-derivation", "false", "--json"]
     if args.offline:
         nix.append("--offline")
     flags = ["--no-write-lock-file"]
     if not args.published:
-        flags.extend(["--override-input", "ses", "git+" + ROOT.as_uri()])
+        # Keep every consumer on the same source snapshot, including during
+        # long builds where a local edit could otherwise change the input.
+        archive = ["nix", "flake", "archive", "--json", *flags]
+        if args.offline:
+            archive.append("--offline")
+        snapshot = json.loads(subprocess.check_output(archive, cwd=ROOT))
+        flags.extend(["--override-input", "ses", "path:" + snapshot["path"]])
 
     def evaluate(name, attr, expression):
         print(f"Evaluating {name}#{attr}", flush=True)
@@ -88,6 +93,14 @@ def run(work, args):
             if "warning:" in line and "not writing modified lock" not in line and "Git tree" not in line:
                 print(line)
         return json.loads(result.stdout)
+
+    def build(name, attr):
+        if args.build:
+            command = ["nix", "build", "--no-link", "--print-out-paths",
+                       "--option", "allow-import-from-derivation", "false"]
+            if args.offline:
+                command.append("--offline")
+            subprocess.run([*command, *flags, f"path:{work / name}#{attr}"], cwd=work, check=True)
 
     def user(home, service=None):
         files = set(home["files"])
@@ -146,16 +159,48 @@ def run(work, args):
         }
     """)
     settings = user(daily["user"], "ses")
-    check(settings["modules"]["clipboard"] and settings["modules"]["notifications"],
+    check(settings["modules"]["clipboard"]["enable"] and settings["modules"]["notifications"]["enable"],
           "The daily shell should manage clipboard and notifications")
+    check(settings == tomllib.loads((ROOT / "examples/daily.toml").read_text()),
+          "The embedded Home Manager module must use the whole daily preset")
+    build("daily-shell", machine + ".home-manager.users.demo.home.activationPackage")
     hosts = homes("multi-host")
     laptop, desktop = user(hosts["laptop"]), user(hosts["workstation"])
-    check(laptop["bar"]["center"] == desktop["bar"]["center"] == ["clock"]
-          and laptop["bar"]["right"] == ["audio", "battery"] and desktop["bar"]["right"] == ["audio"],
+    check(laptop["layout"]["center"] == desktop["layout"]["center"] == ["clock"]
+          and laptop["layout"]["right"] == ["audio", "battery"] and desktop["layout"]["right"] == ["audio"],
           "Unexpected host overrides")
     alternatives = homes("switch-shell")
     check(user(alternatives["ses"], "ses") == settings, "The selected SES profile differs")
     user(alternatives["dms"], "dms")
+
+    module_file = work / "home-bar/home.nix"
+    for name in ("clock", "default", "low-memory", "outputs", "override", "wallpaper", "daily-shell/ses"):
+        print(f"Checking {name}.nix", flush=True)
+        shutil.copyfile(EXAMPLES / f"{name}.nix", module_file)
+        result = user(homes("home-bar")["demo"], "ses" if name in ("override", "daily-shell/ses") else None)
+        check(result["version"] == 2, f"Expected version 2 for {name}")
+        if name == "clock":
+            check(result == {"version": 2, "layout": {"center": ["clock"]}}, "Extra clock settings")
+        elif name == "override":
+            check(not result["modules"]["bluetooth"]["enable"]
+                  and result["modules"]["wallpaper"] == settings["modules"]["wallpaper"]
+                  and result["theme"]["accent"] == "#7dcfff" and result["layout"]["height"] == 26
+                  and result["layout"]["left"] == settings["layout"]["left"], "Failed preset override")
+        elif name == "daily-shell/ses":
+            check(result == settings, "Standalone and embedded Home Manager must agree")
+        if name in ("clock", "override", "daily-shell/ses"):
+            build("home-bar", "homeConfigurations.demo.activationPackage")
+
+    if args.binary:
+        # Import exactly what a user gets by redirecting stdout, with no SES session.
+        args_export = [args.binary, "config", "defaults", "--preset", "daily", "--format", "nix"]
+        module_file.write_bytes(subprocess.check_output(args_export, cwd=work))
+        check(user(homes("home-bar")["demo"]) == settings, "Exported Home Manager settings differ")
+        build("home-bar", "homeConfigurations.demo.activationPackage")
+        (work / "home-bar/settings.nix").write_bytes(
+            subprocess.check_output([*args_export, "--settings-only"], cwd=work))
+        module_file.write_text("{ programs.ses = { enable = true; settings = import ./settings.nix; }; }")
+        check(user(homes("home-bar")["demo"]) == settings, "Exported attributes differ")
 
     # Substitute one documented module at a time in a disposable consumer.
     # A bare settings assignment expects the surrounding module to enable SES.
@@ -167,24 +212,32 @@ def run(work, args):
         module = block
         if block.startswith("programs.ses.settings"):
             module = "{ programs.ses.enable = true;\n" + block + "\n}"
-        (work / "home-bar/home.nix").write_text(module + "\n")
-        evaluated[block] = user(homes("home-bar")["demo"])
+        module_file.write_text(module + "\n")
+        service = "ses" if re.search(r"systemd\.enable\s*=\s*true", block) else None
+        evaluated[block] = user(homes("home-bar")["demo"], service)
     check_mappings(evaluated)
     for example in sorted((ROOT / "examples/declarative").glob("*.nix")):
         shutil.copyfile(example, work / "home-bar/home.nix")
         check(user(homes("home-bar")["demo"]) == tomllib.loads(example.with_suffix(".toml").read_text()),
               f"{example.name} and TOML differ")
-    for option in ("", "settings = {};", "configFile = ./config.toml;"):
-        (work / "home-bar/config.toml").write_text('layout.center=["clock"]')
+    for option in ("", "systemd.enable = true;", "settings = {};", "configFile = ./config.toml;"):
+        (work / "home-bar/config.toml").write_text('version=2\nlayout.center=["clock"]')
         (work / "home-bar/home.nix").write_text("{ programs.ses = { enable = true; " + option + " }; }")
-        user(homes("home-bar")["demo"])
+        user(homes("home-bar")["demo"], "ses" if option.startswith("systemd") else None)
+    module_file.write_text(
+        "{ programs.ses = { enable = true; settings = {}; configFile = ./config.toml; }; }")
+    conflict = subprocess.run([*nix, *flags, f"path:{work / 'home-bar'}#homeConfigurations.demo.activationPackage.drvPath"],
+                              cwd=work, capture_output=True, text=True)
+    check(conflict.returncode and "settings and programs.ses.configFile cannot both be set" in conflict.stderr,
+          "Home Manager must reject conflicting settings and configFile")
     print(f"Passed {len(FLAKES)} consumer flakes and {len(evaluated)} distinct Nix snippets.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true", help="use cached Nix inputs")
-    parser.add_argument("--published", action="store_true", help="use the release tag instead of local Git")
+    parser.add_argument("--published", action="store_true", help="use the documented SES input instead of local Git")
+    parser.add_argument("--build", action="store_true", help="build test Home Manager generations without activation")
     parser.add_argument("--binary", type=Path, help="also check evaluated settings with this SES executable")
     options = parser.parse_args()
     if options.binary:

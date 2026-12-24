@@ -1,13 +1,13 @@
 {
   inputs = {
-    ses.url = "github:W-874/Serial-Experiments-Shell/v0.1.0";
+    ses.url = "github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability";
     nixpkgs.follows = "ses/nixpkgs";
     home-manager.url = "github:nix-community/home-manager/9119e111003c5f7bacaf5c51e554f93d8c32f1f1";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
   };
 
   outputs =
-    {
+    inputs@{
       nixpkgs,
       home-manager,
       ses,
@@ -21,7 +21,7 @@
       packages.${system}.home-manager = home-manager.packages.${system}.default;
       homeConfigurations.demo = home-manager.lib.homeManagerConfiguration {
         pkgs = nixpkgs.legacyPackages.${system};
-        extraSpecialArgs = { inherit ses; };
+        extraSpecialArgs = { inherit inputs ses; };
         modules = [
           {
             home.username = "demo";

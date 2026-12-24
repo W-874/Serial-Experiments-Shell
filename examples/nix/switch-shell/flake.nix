@@ -1,6 +1,6 @@
 {
   inputs = {
-    ses.url = "github:W-874/Serial-Experiments-Shell/v0.1.0";
+    ses.url = "github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability";
     nixpkgs.follows = "ses/nixpkgs";
     home-manager.url = "github:nix-community/home-manager/9119e111003c5f7bacaf5c51e554f93d8c32f1f1";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
@@ -27,7 +27,11 @@
               home.homeDirectory = "/home/demo";
               home.stateVersion = "26.11";
 
-              programs.ses = lib.mkIf useSes (import "${ses}/examples/nix/daily.nix" { inherit pkgs; });
+              programs.ses = lib.mkIf useSes {
+                enable = true;
+                systemd.enable = true;
+                settings = ses.presets.daily;
+              };
 
               # Keep all fallback policy here. Use the unit shipped by Dux Shell.
               home.packages = lib.optional (!useSes) pkgs.dux-shell;

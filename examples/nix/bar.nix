@@ -8,8 +8,9 @@
     noto-fonts-cjk-sans
   ];
   settings = {
+    version = 2;
     services.readOnly = true;
-    bar = {
+    layout = {
       left = [ "workspaces" ];
       center = [ "clock" ];
       right = [
@@ -18,18 +19,10 @@
       ];
       iconOnly = [ "audio" ];
     };
-    outputs."DP-1" = {
+    outputs."DP-1".layout = {
       height = 30;
       right = [ "audio" ];
       iconOnly = [ ];
-    };
-    modules = {
-      media = false;
-      calendar = false;
-      launcher = false;
-      notifications = false;
-      clipboard = false;
-      tray = false;
     };
   };
 }

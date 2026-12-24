@@ -1,8 +1,11 @@
-# Use only in a session that has chosen SES as its shell.
-{ pkgs, ... }:
-let
-  base = builtins.fromTOML (builtins.readFile ../daily.toml);
-in
+# Value for programs.ses. Use only in a session that has chosen SES as its shell.
+{
+  pkgs,
+  ses ? {
+    presets = import ../../nix/presets.nix;
+  },
+  ...
+}:
 {
   enable = true;
   systemd.enable = true;
@@ -12,13 +15,13 @@ in
     noto-fonts-cjk-sans
   ];
   extraPackages = [ pkgs.foot ];
-  settings = base // {
-    # Drop the legacy direct color overrides when switching presets.
-    theme = (builtins.removeAttrs base.theme [ "background" "accent" ]) // {
-      preset = "catppuccin-mocha";
-    };
+  settings = pkgs.lib.recursiveUpdate ses.presets.daily {
+    theme.preset = "catppuccin-mocha";
     compositor.adapter = "auto";
-    launcher = base.launcher // { terminal = [ "foot" "--" ]; };
-    clipboard = base.clipboard // { shortNumberFilter = "strict"; };
+    modules.launcher.terminal = [
+      "foot"
+      "--"
+    ];
+    modules.clipboard.shortNumberFilter = "strict";
   };
 }

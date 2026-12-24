@@ -14,41 +14,25 @@ let
   # Exercise the public TOML examples, merged options, paths and typed values.
   full = builtins.fromTOML (builtins.readFile ../examples/full.toml);
   monitors = builtins.fromTOML (builtins.readFile ../examples/multi-output.toml);
-  settings =
-    full
-    // monitors
-    // {
-      modules = full.modules // {
-        tray = true;
-        clipboard = false;
-        wallpaper = true;
-        osd = true;
+  settings = lib.recursiveUpdate (lib.recursiveUpdate full monitors) {
+    modules = {
+      tray = {
+        enable = true;
+        maxItems = 4;
       };
+      clipboard.enable = false;
       wallpaper = {
+        enable = true;
         mode = "solid";
         color = "#000000";
       };
       osd = {
+        enable = true;
         output = "active";
         position = "bottom";
         timeoutMs = 1500;
       };
-      outputs = monitors.outputs // {
-        "DP-1" = (monitors.outputs."DP-1" or { }) // {
-          wallpaper = {
-            mode = "fit";
-            image = ../tests/fixtures/screenshots/panels/hub.png;
-          };
-          osd = {
-            position = "top-left";
-            margin = 30;
-          };
-        };
-      };
-      services = {
-        readOnly = true;
-        volumeLimit = 70;
-      };
+      audio.volumeLimit = 70;
       launcher = {
         terminal = [
           "foot"
@@ -56,12 +40,23 @@ let
         ];
         history = false;
       };
-      tray.maxItems = 4;
-      extensions.nearby = {
-        enable = true;
-        snapshot = ../fixtures/nearby.json;
+    };
+    outputs."DP-1".modules = {
+      wallpaper = {
+        mode = "fit";
+        image = ../tests/fixtures/screenshots/panels/hub.png;
+      };
+      osd = {
+        position = "top-left";
+        margin = 30;
       };
     };
+    services.readOnly = true;
+    extensions.nearby = {
+      enable = true;
+      snapshot = ../fixtures/nearby.json;
+    };
+  };
   enabled = {
     inherit settings;
     enable = true;
@@ -139,31 +134,63 @@ let
   runtime = home {
     enable = true;
     settings = {
+      version = 2;
       layout.center = [ "clock" ];
-      modules.wallpaper.image = "/home/walker874/Pictures/wallpaper.jpg";
+      modules.wallpaper.image = "/mnt/pictures/wallpaper.jpg";
       outputs."DP-2".modules.wallpaper.image = ../tests/fixtures/screenshots/panels/hub.png;
       outputs."DP-3".modules.wallpaper.image = "${../tests/fixtures/screenshots/panels/hub.png}";
     };
   };
-  importFile = home { enable = true; configFile = ../examples/daily.toml; };
-  empty = home { enable = true; settings = { }; };
-  noFile = home { enable = true; systemd.enable = true; };
-  conflicts = builtins.tryEval (home {
+  importFile = home {
+    enable = true;
+    configFile = ../examples/daily.toml;
+  };
+  empty = home {
     enable = true;
     settings = { };
-    configFile = ../examples/daily.toml;
-  }).xdg.configFile."ses/config.toml".source.drvPath;
+  };
+  autoStartOnly = {
+    enable = true;
+    systemd.enable = true;
+  };
+  noFile = home autoStartOnly;
+  systemNoFile = os autoStartOnly;
+  conflicts =
+    builtins.tryEval
+      (home {
+        enable = true;
+        settings = { };
+        configFile = ../examples/daily.toml;
+      }).xdg.configFile."ses/config.toml".source.drvPath;
   daily = home {
     enable = true;
-    settings = builtins.fromTOML (builtins.readFile ../examples/daily.toml);
+    settings = self.presets.daily;
   };
   dailyFile = daily.xdg.configFile."ses/config.toml".source;
+  presetFile =
+    settings:
+    (home {
+      enable = true;
+      inherit settings;
+    }).xdg.configFile."ses/config.toml".source;
+  # Lists are replaced as a unit, including an explicitly empty region.
+  overrides = lib.recursiveUpdate self.presets.daily {
+    layout = {
+      height = 26;
+      center = [ "workspaces" ];
+      right = lib.optionals false [ "audio" ];
+    };
+    modules = lib.optionalAttrs true { bluetooth.enable = false; };
+  };
   # Both module front ends must produce the same checked file and respect
   # the profile's opt-in service setting. Do not start a user session.
   profile =
     path:
     let
-      opts = import path { inherit pkgs; };
+      opts = import path {
+        inherit pkgs;
+        ses = self;
+      };
       hm = home opts;
       systemConfig = os opts;
       source = hm.xdg.configFile."ses/config.toml".source;
@@ -223,6 +250,25 @@ assert !(disabled.systemd.user.services ? ses);
 assert !(manual.xdg.configFile ? "ses/config.toml");
 assert empty.xdg.configFile ? "ses/config.toml";
 assert !conflicts.success;
+assert !(noFile.xdg.configFile ? "ses/config.toml");
+assert !(systemNoFile.environment.etc ? "xdg/ses/config.toml");
+assert !(systemNoFile.systemd.user.services.ses.unitConfig ? ConditionPathExists);
+assert systemNoFile.systemd.user.services.ses.serviceConfig.ExecStart == "${exe} daemon";
+assert
+  builtins.attrNames self.presets == [
+    "clock"
+    "daily"
+    "default"
+    "lowMemory"
+    "minimal"
+    "multiMonitor"
+    "standalone"
+  ];
+assert lib.all (preset: preset.version == 2) (builtins.attrValues self.presets);
+assert overrides.layout.right == [ ] && overrides.layout.center == [ "workspaces" ];
+assert overrides.layout.left == self.presets.daily.layout.left;
+assert overrides.modules.wallpaper == self.presets.daily.modules.wallpaper;
+assert !overrides.modules.bluetooth.enable;
 assert lib.toList noFile.systemd.user.services.ses.Service.ExecStart == [ "${exe} daemon" ];
 assert !(manual.systemd.user.services ? ses);
 assert !(standalone.systemd.user.services ? ses);
@@ -251,10 +297,13 @@ assert machineUnit.serviceConfig.ExecReload == userUnit.Service.ExecReload;
 pkgs.runCommand "ses-nix-modules"
   {
     expected = builtins.toJSON settings;
+    presetFiles = builtins.toJSON (builtins.mapAttrs (_: presetFile) self.presets);
+    overrideFile = presetFile overrides;
+    ses = exe;
     nativeBuildInputs = [ pkgs.python3 ];
   }
   ''
-    grep -F /home/walker874/Pictures/wallpaper.jpg ${runtime.xdg.configFile."ses/config.toml".source}
+    grep -F /mnt/pictures/wallpaper.jpg ${runtime.xdg.configFile."ses/config.toml".source}
     grep -F /nix/store/ ${runtime.xdg.configFile."ses/config.toml".source}
     cmp ${importFile.xdg.configFile."ses/config.toml".source} ${../examples/daily.toml}
     ${exe} check-config --schema-only --config ${empty.xdg.configFile."ses/config.toml".source}
@@ -270,7 +319,26 @@ pkgs.runCommand "ses-nix-modules"
     grep -F '[colors-dark]' ${foot}
     if grep -F '{{' ${foot}; then exit 1; fi
     python3 -I - ${file} ${dailyFile} ${../examples/daily.toml} <<'PY'
-    import json, os, sys, tomllib
+    import json, os, subprocess, sys, tomllib
+    def read(path):
+        with open(path, "rb") as stream:
+            return tomllib.load(stream)
+    def run(*args):
+        return subprocess.check_output([os.environ["ses"], "config", *args], text=True)
+    for name, path in json.loads(os.environ["presetFiles"]).items():
+        args = ("defaults", "--preset", name, "--format")
+        settings = read(path)
+        source = run(*args, "toml")
+        assert settings == tomllib.loads(source), name
+        assert settings == json.loads(run(*args, "json")), name
+        with open("cli.toml", "w") as exported:
+            exported.write(source)
+        effective = tomllib.loads(run("show", "--config", path))
+        assert effective == tomllib.loads(run("show", "--config", "cli.toml")), name
+    actual = tomllib.loads(run("show", "--config", os.environ["overrideFile"]))
+    assert actual["layout"]["right"] == []
+    assert actual["layout"]["center"] == ["workspaces"]
+    assert not actual["modules"]["bluetooth"]["enable"]
     with open(sys.argv[1], "rb") as config:
         assert tomllib.load(config) == json.loads(os.environ["expected"])
     with open(sys.argv[2], "rb") as generated, open(sys.argv[3], "rb") as original:

@@ -1,6 +1,11 @@
 # Start the daemon once, then call "ses toggle audio" from the compositor.
-{ ... }:
+{
+  ses ? {
+    presets = import ../../nix/presets.nix;
+  },
+  ...
+}:
 {
   enable = true;
-  settings = builtins.fromTOML (builtins.readFile ../standalone.toml);
+  settings = ses.presets.standalone;
 }

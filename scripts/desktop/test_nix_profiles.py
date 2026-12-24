@@ -10,15 +10,12 @@ import test_daily as daily
 def profiles(root):
     # Only these exact fixtures, never an arbitrary user's generated config.
     themed = tomllib.loads(daily.DAILY)
-    for key in ("background", "accent"):
-        del themed["theme"][key]
     themed["theme"]["preset"] = "catppuccin-mocha"
     themed["compositor"] = {"adapter": "auto"}
-    themed["launcher"]["terminal"] = ["foot", "--"]
-    themed["clipboard"]["shortNumberFilter"] = "strict"
+    themed["modules"]["launcher"]["terminal"] = ["foot", "--"]
+    themed["modules"]["clipboard"]["shortNumberFilter"] = "strict"
     expected = {
-        "minimal": {"bar": {"left": [], "center": ["clock"], "right": []},
-                    "modules": {"media": False, "calendar": False}},
+        "minimal": {"version": 2, "layout": {"center": ["clock"]}},
         "panels": tomllib.loads((daily.ROOT / "examples/standalone.toml").read_text()),
         "daily": themed,
     }

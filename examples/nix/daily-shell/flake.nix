@@ -1,13 +1,13 @@
 {
   inputs = {
-    ses.url = "github:W-874/Serial-Experiments-Shell/v0.1.0";
+    ses.url = "github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability";
     nixpkgs.follows = "ses/nixpkgs";
     home-manager.url = "github:nix-community/home-manager/9119e111003c5f7bacaf5c51e554f93d8c32f1f1";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
   };
 
   outputs =
-    {
+    inputs@{
       nixpkgs,
       home-manager,
       ses,
@@ -28,11 +28,13 @@
           {
             home-manager.useGlobalPkgs = true;
             home-manager.useUserPackages = true;
-            home-manager.users.demo = { pkgs, ... }: {
-              imports = [ ses.homeManagerModules.default ];
+            home-manager.extraSpecialArgs = { inherit inputs; };
+            home-manager.users.demo = {
+              imports = [
+                ses.homeManagerModules.default
+                ./ses.nix
+              ];
               home.stateVersion = "26.11";
-              # Includes a user service, device controls and clipboard history.
-              programs.ses = import "${ses}/examples/nix/daily.nix" { inherit pkgs; };
             };
           }
         ];
