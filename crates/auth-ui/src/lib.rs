@@ -187,6 +187,7 @@ impl View {
         if !active || !(self.field.shown || c.input.always_visible || self.error || self.busy) {
             return s;
         }
+        s.mark_private();
         s.fill(r, if self.busy { t.border } else { t.accent });
         s.fill(Rect::new(r.x + 1, r.y + 1, r.w - 2, r.h - 2), t.surface);
         let empty = self.field.empty();
@@ -234,9 +235,9 @@ impl View {
 pub fn renderer(t: &Theme) -> Option<ses::render::Renderer> {
     let mut t = t.clone();
     t.media_cover = None;
-    ses::render::Renderer::new(&t, false)
-        .or_else(|_| ses::render::Renderer::new(&Theme::default(), false))
-        .ok()
+    ses::render::Renderer::new(&t, false).ok().or_else(|| {
+        ses::render::Renderer::embedded(include_bytes!("../fonts/JetBrainsMono-Regular.ttf"))
+    })
 }
 #[cfg(test)]
 mod tests {

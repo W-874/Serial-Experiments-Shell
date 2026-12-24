@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <pwd.h>
+#include <signal.h>
 #include <stdint.h>
 #include <security/pam_appl.h>
 #include <stdlib.h>
@@ -64,6 +65,10 @@ int ses_pam_worker(void) {
     struct rlimit zero = {0,0};
     if (getuid() == 0 || getuid() != geteuid() ||
         setrlimit(RLIMIT_CORE, &zero) || prctl(PR_SET_DUMPABLE, 0)) return 2;
+    if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() == 1) return 2;
+    // Do not silently inherit an unconfigured system's PAM "other" stack.
+    if (access("/etc/pam.d/ses-lock", F_OK) &&
+        access("/usr/lib/pam.d/ses-lock", F_OK)) return 2;
     struct passwd entry, *found = NULL;
     char buf[65536];
     if (getpwuid_r(getuid(), &entry, buf, sizeof(buf), &found) ||

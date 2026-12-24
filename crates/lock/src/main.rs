@@ -3,10 +3,6 @@ use ses_auth_ui::{Action, Attempt, Client, Dialog, Event, Key, Mode, Ping, View,
 use std::{
     io::{Read, Write},
     process::{Command, ExitCode, Stdio},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
     time::Duration,
 };
 unsafe extern "C" {
@@ -85,7 +81,7 @@ fn authenticate(d: &Dialog) -> Event {
 #[derive(Default)]
 struct Lock {
     current: Option<Attempt>,
-    running: Arc<AtomicBool>,
+    running: ses_auth_ui::Workers,
 }
 impl Client for Lock {
     fn input(&mut self, action: Action<'_>, view: &mut View, wake: Ping) {
@@ -96,18 +92,13 @@ impl Client for Lock {
             return;
         }
         if self.current.is_none() {
-            if self.running.swap(true, Ordering::AcqRel) {
+            view.reset();
+            view.prompt = "Password".into();
+            self.current = self.running.begin(wake, authenticate);
+            if self.current.is_none() {
                 view.failure("Please wait");
                 return;
             }
-            view.reset();
-            view.prompt = "Password".into();
-            let running = self.running.clone();
-            self.current = Some(Attempt::start(wake, move |d| {
-                let result = authenticate(d);
-                running.store(false, Ordering::Release);
-                result
-            }));
         }
         if matches!(action, Action::Key(Key::Submit)) {
             if let Some(a) = &mut self.current {

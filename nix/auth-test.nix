@@ -31,6 +31,7 @@ pkgs.testers.runNixOSTest {
       users.users.alice.isNormalUser = true;
       users.users.bob.isNormalUser = true;
       programs.ses.lock.enable = true;
+      environment.etc."xdg/ses/config.toml".text = "version = 2\nauthentication.input.timeout = 5\n";
       services.ses.greeter = {
         enable = true;
         defaultSession = "sway";
@@ -72,6 +73,7 @@ pkgs.testers.runNixOSTest {
     a, b = set_account("alice"), set_account("bob")
     greeter()
     machine.screenshot("login-clock")
+    machine.succeed("ses-greeter --config /etc/ses/greeter.toml --check")
     profile("ses-greeter")
     machine.send_key("tab")
     time.sleep(.4)
@@ -96,6 +98,9 @@ pkgs.testers.runNixOSTest {
         machine.send_key(char, log=False)
     time.sleep(.4)
     machine.screenshot("masked")
+    time.sleep(5.6)
+    machine.screenshot("cleared")
+    machine.succeed("pgrep -x ses-lock")
     machine.send_key("esc")
     time.sleep(.5)
     profile("ses-lock")

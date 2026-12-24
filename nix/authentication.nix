@@ -93,6 +93,17 @@ in
   config = lib.mkMerge [
     (lib.mkIf lock.enable {
       security.pam.services.ses-lock = { };
+      systemd.user.services.ses-lock = {
+        description = "Secure Wayland session lock";
+        partOf = [ "graphical-session.target" ];
+        unitConfig.ConditionEnvironment = "WAYLAND_DISPLAY";
+        path = [ pkgs.fontconfig ];
+        serviceConfig = {
+          Type = "notify";
+          TimeoutStartSec = "infinity";
+          ExecStart = lib.getExe' lock.package "ses-lock";
+        };
+      };
       environment.systemPackages = [
         lock.package
         pkgs.fontconfig

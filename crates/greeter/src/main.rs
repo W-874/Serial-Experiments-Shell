@@ -3,15 +3,7 @@ mod settings;
 
 use ses_auth_ui::{Action, Attempt, Client, Event, Key, Mode, Ping, View, edit, run};
 use settings::Policy;
-use std::{
-    os::unix::net::UnixStream,
-    path::PathBuf,
-    process::ExitCode,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-};
+use std::{os::unix::net::UnixStream, path::PathBuf, process::ExitCode};
 
 struct Login {
     policy: Policy,
@@ -20,7 +12,7 @@ struct Login {
     selected: String,
     choosing: Option<usize>,
     current: Option<Attempt>,
-    running: Arc<AtomicBool>,
+    running: ses_auth_ui::Workers,
     committing: bool,
 }
 impl Login {
@@ -37,23 +29,24 @@ impl Login {
         let Some(user) = self.account.clone() else {
             return;
         };
-        if self.running.swap(true, Ordering::AcqRel) {
-            v.failure("Please wait");
-            return;
-        }
         self.prompt(v);
         v.field.shown = true;
         let socket = self.socket.clone();
         let command = self.policy.sessions[&self.selected].clone();
-        let running = self.running.clone();
-        self.current = Some(Attempt::start(wake, move |d| {
-            let result = match UnixStream::connect(socket) {
-                Ok(s) => protocol::login(d, s, user, command),
-                Err(_) => Event::Disconnected,
-            };
-            running.store(false, Ordering::Release);
-            result
-        }));
+        self.current = self
+            .running
+            .begin(wake, move |d| match UnixStream::connect(socket) {
+                Ok(s)
+                    if rustix::net::sockopt::socket_peercred(&s)
+                        .is_ok_and(|peer| peer.uid.is_root()) =>
+                {
+                    protocol::login(d, s, user, command)
+                }
+                _ => Event::Disconnected,
+            });
+        if self.current.is_none() {
+            v.failure("Please wait")
+        }
     }
 }
 impl Client for Login {
@@ -198,7 +191,7 @@ fn start() -> Result<(), String> {
         selected,
         choosing: None,
         current: None,
-        running: Arc::default(),
+        running: Default::default(),
         committing: false,
     };
     let mut v = View::default();

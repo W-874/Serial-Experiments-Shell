@@ -85,7 +85,8 @@ pub fn valid(s: &str) -> bool {
             .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '@'))
 }
 fn command(mut argv: Vec<String>) -> Option<Vec<String>> {
-    if argv.len() > 128
+    if argv.is_empty()
+        || argv.len() > 128
         || argv
             .iter()
             .any(|s| s.len() > 4096 || s.chars().any(char::is_control))
@@ -273,4 +274,16 @@ fn memory_only_accepts_private_regular_files() {
     save(&dir, "bob", "niri").unwrap();
     assert_eq!(load(&dir).unwrap().0, "bob");
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn command_is_always_quoted_and_never_sourced_from_the_account() {
+    assert!(!valid("alice;id"));
+    assert!(!valid("--help"));
+    assert!(command(vec![]).is_none());
+    assert!(command(vec!["../x".into()]).is_none());
+    // Nix build sandboxes may have no conventional system executable.
+    if let Some(cmd) = command(vec!["/bin/sh".into(), "a'b $PATH".into()]) {
+        assert_eq!(cmd[1], "'a'\"'\"'b $PATH'");
+    }
 }

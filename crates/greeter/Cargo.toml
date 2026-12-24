@@ -16,7 +16,7 @@ toml = {version="1",default-features=false,features=["std","parse","serde"]}
 greetd_ipc="0.10.3"
 zeroize="1.8"
 libc="0.2"
-rustix = {version="1",features=["process"]}
+rustix = {version="1",features=["process","net"]}
 
 [dev-dependencies]
 smithay-client-toolkit = "0.21.1"

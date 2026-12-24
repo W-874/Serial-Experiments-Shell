@@ -128,6 +128,14 @@ fn protect() -> Result<(), String> {
     if getuid() != geteuid() || getuid().is_root() {
         return Err("requires a non-root account without setuid".into());
     }
+    setrlimit(
+        Resource::Core,
+        Rlimit {
+            current: Some(0),
+            maximum: Some(0),
+        },
+    )
+    .map_err(|_| "cannot disable core dumps")?;
     set_dumpable_behavior(DumpableBehavior::NotDumpable)
         .map_err(|_| "cannot disable core dumps".into())
 }
@@ -270,6 +278,7 @@ impl Screen {
                 self.frame = true;
             }
         } else {
+            self.buffers = None;
             // First configure must never wait on fonts, images or authentication.
             let mut pool = SlotPool::new((size.w * size.h * 4) as usize, shm)
                 .map_err(|_| "cannot allocate cover")?;
@@ -504,6 +513,30 @@ impl PointerHandler for App {
 }
 sctk::delegate_registry!(App);
 sctk::delegate_dispatch2!(App);
+// Compatible with Type=notify. Ignore a missing supervisor in normal use.
+fn notify_ready() -> std::io::Result<()> {
+    use std::os::{
+        linux::net::SocketAddrExt,
+        unix::{
+            ffi::OsStrExt,
+            net::{SocketAddr, UnixDatagram},
+        },
+    };
+    let Some(path) = std::env::var_os("NOTIFY_SOCKET") else {
+        return Ok(());
+    };
+    let addr = if let Some(name) = path.as_bytes().strip_prefix(b"@") {
+        SocketAddr::from_abstract_name(name)?
+    } else if path.as_bytes().starts_with(b"/") {
+        SocketAddr::from_pathname(path)?
+    } else {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    };
+    let socket = UnixDatagram::unbound()?;
+    socket.set_nonblocking(true)?;
+    socket.send_to_addr(b"READY=1", &addr)?;
+    Ok(())
+}
 fn settings(path: Option<PathBuf>) -> Config {
     let Some(path) = path.or_else(Config::default_path) else {
         return Config::default();
@@ -627,6 +660,7 @@ pub fn run(mode: Mode, client: Box<dyn Client>, view: View) -> Result<(), String
     let mut loaded = false;
     let mut render = None;
     let mut last = String::new();
+    let mut last_date = String::new();
     let mut announced = false;
     let started = Instant::now();
     let mut delay = Duration::ZERO;
@@ -651,6 +685,9 @@ pub fn run(mode: Mode, client: Box<dyn Client>, view: View) -> Result<(), String
         }
         if !announced {
             announced = true;
+            if !greeter && notify_ready().is_err() {
+                eprintln!("ses-lock: failed to notify supervisor")
+            }
             if signal {
                 use std::io::Write;
                 let _ = writeln!(std::io::stdout().lock(), "locked");
@@ -659,7 +696,11 @@ pub fn run(mode: Mode, client: Box<dyn Client>, view: View) -> Result<(), String
         if let Ok(c) = config_rx.try_recv() {
             loaded = true;
             config = c;
-            a.timeout = Duration::from_secs(config.resolved.authentication.input.timeout.into());
+            let timeout = Duration::from_secs(config.resolved.authentication.input.timeout.into());
+            if let Some(t) = a.deadline.as_mut() {
+                *t = t.saturating_sub(a.timeout) + timeout
+            }
+            a.timeout = timeout;
             render = renderer(&config.theme);
             a.dirty = true;
         }
@@ -691,7 +732,8 @@ pub fn run(mode: Mode, client: Box<dyn Client>, view: View) -> Result<(), String
         let t = chrono::Local::now();
         let time = t.format(&clock.format).to_string();
         let date = t.format("%Y-%m-%d").to_string();
-        if time != last {
+        if time != last || (clock.show_date && date != last_date) {
+            last_date.clone_from(&date);
             last = time;
             a.dirty = true
         }

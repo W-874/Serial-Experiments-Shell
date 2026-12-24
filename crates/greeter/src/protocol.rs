@@ -218,3 +218,47 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[test]
+fn cancellation_sends_no_session_command() {
+    use ses_auth_ui::{Attempt, View};
+    let (s, mut server) = UnixStream::pair().unwrap();
+    let mut a = Attempt::start(
+        smithay_client_toolkit::reexports::calloop::ping::make_ping()
+            .unwrap()
+            .0,
+        move |d| login(d, s, "guest".into(), vec![]),
+    );
+    let read = |s: &mut UnixStream| {
+        let mut len = [0; 4];
+        s.read_exact(&mut len).unwrap();
+        let mut body = vec![0; u32::from_ne_bytes(len) as usize];
+        s.read_exact(&mut body).unwrap();
+        serde_json::from_slice::<Request>(&body).unwrap()
+    };
+    server
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    assert!(matches!(read(&mut server), Request::CreateSession { .. }));
+    let bytes = serde_json::to_vec(&Response::AuthMessage {
+        auth_message_type: Kind::Secret,
+        auth_message: "prompt".into(),
+    })
+    .unwrap();
+    server
+        .write_all(&(bytes.len() as u32).to_ne_bytes())
+        .unwrap();
+    server.write_all(&bytes).unwrap();
+    let mut v = View::default();
+    for _ in 0..100 {
+        a.poll(&mut v);
+        if v.field.shown {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(3));
+    }
+    assert!(v.field.shown);
+    drop(a);
+    assert!(matches!(read(&mut server), Request::CancelSession));
+}

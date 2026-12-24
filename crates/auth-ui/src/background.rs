@@ -66,7 +66,7 @@ pub fn prepare(p: &Pixmap, c: &Config) -> Option<Artwork> {
             pass(&tmp, out.data_mut(), h, w, radius);
         }
     }
-    for pixel in out.data_mut().chunks_exact_mut(4) {
+    for pixel in out.data_mut().as_chunks_mut::<4>().0 {
         for v in &mut pixel[..3] {
             *v = (u16::from(*v) * u16::from(100 - b.dim) / 100) as u8
         }

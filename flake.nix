@@ -87,6 +87,9 @@
             };
           } ''
             install -Dm755 ${auth}/bin/${name} "$out/bin/${name}"
+            install -Dm644 ${./crates/auth-ui/fonts/OFL.txt} "$out/share/licenses/${name}/OFL.txt"
+            install -Dm644 ${./LICENSE} "$out/share/licenses/${name}/COPYING"
+            install -Dm644 ${./src/config/theme/NOTICES.txt} "$out/share/licenses/${name}/palettes.txt"
           '';
           base = pkgs.rustPlatform.buildRustPackage {
             pname = "ses";

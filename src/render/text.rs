@@ -223,8 +223,20 @@ impl Fonts {
         } else {
             None
         };
+        Ok(Self::from_database(db, family, symbols))
+    }
+
+    pub(super) fn embedded(bytes: &'static [u8]) -> Option<Self> {
+        let mut db = fontdb::Database::new();
+        db.load_font_data(bytes.to_vec());
+        let family = db.faces().next()?.families.first()?.0.clone();
+        db.set_monospace_family(&family);
+        Some(Self::from_database(db, family, None))
+    }
+
+    fn from_database(db: fontdb::Database, family: String, symbols: Option<String>) -> Self {
         let system = FontSystem::new_with_locale_and_db("zh-CN".into(), db);
-        Ok(Self {
+        Self {
             system,
             masks: Masks {
                 scaler: SwashCache::new(),
@@ -233,7 +245,7 @@ impl Fonts {
             lines: Cache::new(512, 1024 * 1024),
             family,
             symbols,
-        })
+        }
     }
     // Payload only. Excludes font files, shaper internals and hash buckets.
     pub fn cache_bytes(&self) -> usize {

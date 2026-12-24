@@ -115,3 +115,9 @@ or shared libraries. The [dependency inventory](manual/development/dependencies.
 lists upstream declarations for all targets. Before distributing a binary or
 a Nix closure, check the [packaging guidance](manual/development/provenance.md)
 and supply the notices and source required for the components you distribute.
+
+## Authentication components
+
+The authentication clients include the unmodified Regular face from [JetBrains Mono 2.304](https://github.com/JetBrains/JetBrainsMono/tree/v2.304) as a fallback. Copyright 2020 The JetBrains Mono Project Authors. Keep the [SIL Open Font License 1.1](crates/auth-ui/fonts/OFL.txt) with distributions.
+
+The greeter links [greetd_ipc 0.10.3](https://docs.rs/greetd_ipc/0.10.3/) under GPL-3.0-only. SES source remains GPL-3.0-or-later. Distribute the combined greeter executable under GPL version 3.

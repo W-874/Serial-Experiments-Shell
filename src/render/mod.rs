@@ -120,6 +120,10 @@ impl Scene {
                 _ => false,
             }
     }
+    /// Avoid retaining visible authentication prompts in the normal line cache.
+    pub fn mark_private(&mut self) {
+        self.private = true;
+    }
     pub fn backdrop(&mut self, image: Artwork) {
         self.ops.insert(
             0,
@@ -423,6 +427,13 @@ impl Refresh {
 }
 
 impl Renderer {
+    pub fn embedded(bytes: &'static [u8]) -> Option<Self> {
+        let fonts = text::Fonts::embedded(bytes)?;
+        Some(Self {
+            text: TextMetrics(std::rc::Rc::new(std::cell::RefCell::new(fonts))),
+            cover: None,
+        })
+    }
     pub fn new(theme: &Theme, icons: bool) -> Result<Self, String> {
         Ok(Self {
             text: TextMetrics::new(theme, icons)?,
