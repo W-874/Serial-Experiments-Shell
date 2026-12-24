@@ -1,7 +1,7 @@
 """UPower and logind contract checks. Never send a write to a host bus.
 
-The backlight reader may see a physical sysfs device. This test intercepts
-SetBrightness at an authenticated private owner and never writes its level.
+The process sees a private, empty or synthetic sysfs tree. Every brightness
+write goes to an authenticated private logind owner.
 """
 import argparse
 import asyncio
@@ -196,13 +196,9 @@ async def test_battery(s, service, login, shots):
     print("UPower hotplug, composite, health, permission, resume and owner replacement OK")
 
 
-async def test_brightness(s, login):
-    st = await asyncio.to_thread(s.wait, lambda st: st["services"]["brightness"]["status"]
-                                 in ("unsupported", "ready"), "backlight discovery")
+async def test_brightness(s, login, shots):
+    st = await expect(s, "brightness", status="ready", percent=42, maximum=100)
     info = st["services"]["brightness"]
-    if info["status"] == "unsupported":
-        print("SKIP logind wire exercise. No backlight in this test environment")
-        return
     assert s.env["DBUS_SYSTEM_BUS_ADDRESS"] == address(s)
     assert (s.root / "test-system-bus").is_socket()
     assert login.bus.connected and not login.writes
@@ -217,6 +213,8 @@ async def test_brightness(s, login):
     login.deny = "SetBrightness"
     await asyncio.to_thread(s.click, x + 210, y)
     await expect(s, "brightness", feedback="denied", current=info["current"])
+    if shots:
+        s.shot(shots / "backlight-denied.png")
     login.deny = None
     login.hold = "SetBrightness"
     await asyncio.to_thread(s.click, x, y)
@@ -248,12 +246,40 @@ async def exercise(s, shots):
     daemon = private_system_bus(s)
     s.seat()
     s.swaymsg("seat seat0 cursor set 100 500")
-    s.start("--fixed-time", config=CONFIG)
+
+    def start(*devices):
+        s.config.write_text(CONFIG)
+        s.daemon = s.spawn("umockdev-run", *devices, "--", s.binary, "daemon",
+                           "--fixed-time", "--config", s.config)
+        s.socket("ses-*/v1.sock", s.daemon)
+        s.wait(lambda st: st["firstFrameUs"], "first bar")
+
+    start()
+    await expect(s, "battery", status="unavailable", feedback="noOwner")
+    await expect(s, "brightness", status="unsupported", percent=None, writable=False)
+    # Neither of the two configured controls may leave a phantom icon.
+    bar = s.root / "no-devices.png"
+
+    def empty():
+        s.run("grim", "-o", "HEADLESS-1", "-t", "png", bar)
+        with Image.open(bar) as image:
+            return image.crop((0, 0, image.width, 26)).convert("RGB").getbbox() is None
+
+    await asyncio.to_thread(until, empty, message="empty hardware bar")
+    s.stop()
+    device = s.root / "backlight.umockdev"
+    device.write_text("""P: /devices/virtual/backlight/synthetic
+E: SUBSYSTEM=backlight
+A: type=raw
+A: max_brightness=100
+A: brightness=42
+""")
+    start("--device", device)
     await expect(s, "battery", status="unavailable")
     service = await Battery().start(s)
     login = await Logind().start(s)
     await test_battery(s, service, login, shots)
-    await test_brightness(s, login)
+    await test_brightness(s, login, shots)
     log = next(log for child, log in s.children if child is s.daemon)
     assert MARKER not in log.read_text(errors="replace")
     await login.close()

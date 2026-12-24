@@ -106,6 +106,41 @@ async def snapshot(s, mode, active):
     assert MARKER not in json.dumps(result)
 
 
+async def control_center(s, shots):
+    # A control with no current service owner has no button, but must
+    # keep its owner-change subscription while the panel remains open.
+    await asyncio.to_thread(s.change, "version=2\nlayout.control-center=['power-profiles']")
+    await open_panel(s, "control-center")
+
+    async def controls(description, matches):
+        def visible(st):
+            panel = st["outputs"][0]["panel"]
+            return st["panel"] == "control-center" and panel and matches(panel["height"])
+        state = await asyncio.to_thread(s.wait, visible, description)
+        assert state["services"]["subscriptions"] == 1
+        assert state["services"]["battery"]["status"] == "disabled"
+        return state["outputs"][0]["panel"]["height"]
+
+    await expect(s, KEY, status="unavailable", feedback="noOwner")
+    empty = await controls("no available controls", lambda height: height == 56)
+    owner = await Profiles(NAME, MODES, "balanced").start(s)
+    await expect(s, KEY, status="ready", count=3)
+    row = await controls("profile picker available", lambda height: height > empty)
+    await asyncio.to_thread(s.key, "Home", "Return")
+    await controls("profile choices", lambda height: height > row)
+    if shots:
+        shots.mkdir(exist_ok=True, parents=True)
+        s.shot(shots / "profiles-from-controls.png")
+    await asyncio.to_thread(s.key, "Escape")
+    await controls("return to control center", lambda height: height == row)
+    assert not owner.requested
+    await owner.close()
+    await expect(s, KEY, status="unavailable", feedback="noOwner")
+    await controls("profile picker removed", lambda height: height == empty)
+    s.ses("close")
+    await expect(s, KEY, status="disabled")
+
+
 async def standalone(s, fixture, shots):
     await asyncio.to_thread(s.change, STANDALONE)
     await expect(s, "battery", status="disabled")
@@ -156,6 +191,7 @@ async def exercise(s, shots):
     await expect(s, KEY, status="disabled")
     s.ses("close")
     disabled(s)
+    await control_center(s, shots)
     await asyncio.to_thread(s.change, CONFIG)
     await expect(s, KEY, status="disabled")
     await open_panel(s, "battery")
