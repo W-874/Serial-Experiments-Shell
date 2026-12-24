@@ -8,6 +8,8 @@ pub struct Resolved {
     pub declarative: bool,
     pub off: bool,
     pub clock: Option<String>,
+    pub(crate) clock_seconds: bool,
+    pub(crate) sunday_first: bool,
     pub reasons: BTreeMap<Module, String>,
     pub warnings: Vec<String>,
     pub screens: BTreeMap<String, Config>,
@@ -526,17 +528,16 @@ fn scope_inner(mut raw: Table, suppressed: &[String]) -> Result<Config, String> 
             let format = value
                 .as_str()
                 .ok_or("modules.clock.format expects a string")?;
-            if format.is_empty()
-                || format.len() > 128
-                || format.chars().any(char::is_control)
-                || chrono::format::StrftimeItems::new(format)
-                    .any(|item| matches!(item, chrono::format::Item::Error))
-            {
-                return Err(
-                    "modules.clock.format expects a valid time format such as %H:%M".into(),
-                );
-            }
-            res.clock = Some(format.into());
+            res.set_clock(format)?;
+        }
+        if m == Calendar
+            && let Some(value) = settings.remove("weekStart")
+        {
+            res.sunday_first = match value.as_str() {
+                Some("monday") => false,
+                Some("sunday") => true,
+                _ => return Err("modules.calendar.weekStart expects monday or sunday".into()),
+            };
         }
         for (module, field, service) in [
             (Audio, "volumeLimit", "volumeLimit"),
@@ -560,7 +561,7 @@ fn scope_inner(mut raw: Table, suppressed: &[String]) -> Result<Config, String> 
         } else if let Some(k) = settings.keys().next() {
             return Err(unknown(
                 &format!("modules.{id}.{k}"),
-                ["enable", "format", "agent", "volumeLimit"].into_iter(),
+                ["enable", "format", "weekStart", "agent", "volumeLimit"].into_iter(),
             ));
         }
     }
