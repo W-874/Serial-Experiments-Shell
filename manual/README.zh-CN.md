@@ -2,6 +2,8 @@
 
 [English](README.md) · [安装](getting-started/README.zh-CN.md) · [快速开始](getting-started/tutorial.zh-CN.md) · [配置手册](configuration/README.zh-CN.md) · [全部字段](configuration/fields.zh-CN.md)
 
+[锁屏与登录](integration/authentication.zh-CN.md)
+
 SES 是一个模块化的 Wayland 桌面 Shell。顶栏显示工作区、当前窗口和常用的系统控件。点击时钟可以查看日历、控制媒体播放。习惯用别的顶栏也没关系，SES 的面板可以单独用快捷键打开。
 
 ![Sway 上的默认顶栏与日历](../assets/screenshots/live-calendar.png)

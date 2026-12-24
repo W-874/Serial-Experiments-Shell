@@ -2,6 +2,8 @@
 
 [简体中文](README.zh-CN.md) · [Manual](../README.md) · [All fields and defaults](fields.md) · [Configuration examples](cookbook.md) · [Modules](../modules/README.md)
 
+[Lock appearance](../../examples/configs/authentication.toml) · [Lock and login](../integration/authentication.md)
+
 Start with what you want to see. This whole file puts workspaces on the left, a clock in the middle and audio and battery on the right. The battery disappears when there is none.
 
 ```toml

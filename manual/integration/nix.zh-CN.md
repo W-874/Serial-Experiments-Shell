@@ -2,6 +2,8 @@
 
 [English](nix.md) · [手册首页](../README.zh-CN.md) · [安装](../getting-started/README.zh-CN.md) · [配置字段](../configuration/fields.zh-CN.md) · [自动启动](../getting-started/autostart.zh-CN.md)
 
+[单独安装锁屏或登录界面](authentication.zh-CN.md)
+
 以下是开发分支的配置。仍在使用稳定版 0.1.0 时，请继续按对应版本的说明操作。
 
 在 niri、Sway 等支持 layer-shell 的 Wayland 会话中直接运行下面的命令，就能试用 SES。点击时钟打开日历。想退出时，在另一个终端运行 `nix run github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability -- quit`。

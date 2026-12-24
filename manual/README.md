@@ -2,6 +2,8 @@
 
 [简体中文](README.zh-CN.md) · [Install](getting-started/README.md) · [Quick start](getting-started/tutorial.md) · [Configuration](configuration/README.md) · [All fields](configuration/fields.md)
 
+[Lock and login](integration/authentication.md)
+
 SES is a modular Wayland desktop shell. The bar shows your workspaces, active window and system controls. Click the clock for the calendar and media controls, or open a panel from a compositor shortcut. You can keep the panels even if you use another bar.
 
 ![The default bar and calendar on Sway](../assets/screenshots/live-calendar.png)

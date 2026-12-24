@@ -2,6 +2,8 @@
 
 [English](README.md) · [手册首页](../README.zh-CN.md) · [架构](architecture.zh-CN.md) · [测试与 Mock](testing.zh-CN.md) · [参与贡献](../../CONTRIBUTING.zh-CN.md)
 
+[认证安全边界](authentication.zh-CN.md) · 测试完整工作区还需要 PAM 开发文件。
+
 ## 从源码构建
 
 以下命令在 Linux 源码目录中用 Bash 运行。[Flake](../../flake.nix) 提供的 `nix develop` 适合日常开发。`test` 环境还包含 Python、Pillow、dbus-next、无头 Sway、嵌套 niri、D-Bus 和 PulseAudio 工具及参考字体。进入后在里面执行其余命令。不用 Nix 时跳过第一行，安装 Rust 1.92 及以上版本、Cargo、C 链接器、pkg-config，以及 libxkbcommon、libdbus 和 libpulse 的[开发文件](../getting-started/README.zh-CN.md)。

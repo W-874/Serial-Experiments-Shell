@@ -2,6 +2,8 @@
 
 [English](README.md) · [中文 Wiki](https://github.com/W-874/Serial-Experiments-Shell/wiki/Home-zh-CN) · [安装](manual/getting-started/README.zh-CN.md) · [快速开始](manual/getting-started/tutorial.zh-CN.md) · [配置手册](manual/configuration/README.zh-CN.md) · [下载](https://github.com/W-874/Serial-Experiments-Shell/releases)
 
+[可选的 Wayland 锁屏与 greetd 登录界面](manual/integration/authentication.zh-CN.md)
+
 Serial Experiments Shell（SES）是一个轻量、模块化的 Linux Wayland 桌面 Shell。你可以把它用作日常桌面 Shell，也可以在顶栏只留一个时钟，或继续用 Waybar，按快捷键调出 SES 的音量面板。窗口布局、显示器排列和全局快捷键仍由合成器管理。
 
 ![Sway 下的 SES，点击顶栏时钟后展开日历](assets/screenshots/live-calendar.png)

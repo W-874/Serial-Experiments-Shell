@@ -2,6 +2,8 @@
 
 [简体中文](README.zh-CN.md) · [Wiki](https://github.com/W-874/Serial-Experiments-Shell/wiki) · [Installation](manual/getting-started/README.md) · [Quick start](manual/getting-started/tutorial.md) · [Configuration](manual/configuration/README.md) · [Releases](https://github.com/W-874/Serial-Experiments-Shell/releases)
 
+[Optional Wayland lock and greetd login screen](manual/integration/authentication.md)
+
 Serial Experiments Shell (SES) is a lightweight, modular Wayland desktop shell for Linux. Use it as your daily shell, put just a clock on the bar, or keep Waybar and call up an audio panel from a shortcut. Your compositor still manages windows, monitors and global keybindings.
 
 ![SES on Sway with the calendar open under the clock](assets/screenshots/live-calendar.png)

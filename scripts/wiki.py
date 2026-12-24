@@ -55,6 +55,7 @@ SECTIONS = {
     ],
     "Integration · 集成": [
         ("integration/compositors", "Compositors", "Compositors & shortcuts", "合成器与快捷键"),
+        ("integration/authentication", "Lock-and-login", "Lock and login", "锁屏与登录"),
         ("integration/nix", "Nix", "NixOS & Home Manager", "Nix 配置"),
         ("integration/cli", "CLI-and-IPC", "Command line", "命令行"),
         ("integration/ipc", "IPC", "IPC & scripts", "IPC 与脚本"),
@@ -68,6 +69,7 @@ SECTIONS = {
     ],
     "Development · 开发": [
         ("development/README", "Development", "Build from source", "开发环境与构建"),
+        ("development/authentication", "Authentication-security", "Authentication security", "认证安全"),
         ("development/architecture", "Architecture", "Architecture", "架构"),
         ("development/testing", "Testing", "Testing", "测试与视觉回归"),
         ("performance/README", "Performance", "Performance", "性能"),

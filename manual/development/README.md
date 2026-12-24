@@ -2,6 +2,8 @@
 
 [简体中文](README.zh-CN.md) · [Manual](../README.md) · [Architecture](architecture.md) · [Testing and Mock](testing.md) · [Contributing](../../CONTRIBUTING.md)
 
+[Authentication boundaries](authentication.md) · Install PAM headers for workspace tests.
+
 ## Build from a checkout
 
 Use Bash at the root of a Linux checkout. The [flake](../../flake.nix) provides `nix develop` for everyday work. Its `test` shell also supplies Python with Pillow and dbus-next, headless Sway, nested niri, D-Bus and PulseAudio tools, and reference fonts. Run the rest of the commands inside that shell. Without Nix, skip the first line and install Rust 1.92 or later, Cargo, a C linker, pkg-config and [development files](../getting-started/README.md) for libxkbcommon, libdbus and libpulse.

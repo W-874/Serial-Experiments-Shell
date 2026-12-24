@@ -2,6 +2,8 @@
 
 [简体中文](nix.zh-CN.md) · [Manual](../README.md) · [Installation](../getting-started/README.md) · [Settings](../configuration/fields.md) · [Autostart](../getting-started/autostart.md)
 
+[Install the lock or greeter separately](authentication.md)
+
 These examples target the development branch. Keep the version 0.1.0 instructions if you use the stable package.
 
 In a Wayland session with layer-shell support, such as niri or Sway, try SES without editing your flake. Click the clock to open the calendar. Run `nix run github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability -- quit` in another terminal to exit.

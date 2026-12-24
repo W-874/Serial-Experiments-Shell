@@ -2,6 +2,8 @@
 
 [English](README.md) · [手册首页](../README.zh-CN.md) · [全部字段与默认值](fields.zh-CN.md) · [配置示例](cookbook.zh-CN.md) · [模块索引](../modules/README.zh-CN.md)
 
+[锁屏外观配置](../../examples/configs/authentication.toml) · [锁屏与登录](../integration/authentication.zh-CN.md)
+
 先写想看到的东西。下面就是一份完整配置，左边放工作区，中间放时钟，右边放音量和电池。没有电池时电量会自行隐藏。
 
 ```toml
