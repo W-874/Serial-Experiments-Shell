@@ -36,5 +36,6 @@ choose_font SES_ICON_FONT JetBrainsMonoNerdFont-Regular.ttf 'JetBrainsMono Nerd 
     1767e08e6b207eb57c114e833b817e26c6a7625bbcf474e3b4dd0f73c10e5bdc
 choose_font SES_CJK_FONT NotoSansCJK-VF.otf.ttc 'Noto Sans CJK SC' \
     d3d8256cdec8dbcb3552284bc6b20c734dd60c2ee9df83b5758e34807c4bac32
-export SES_VERIFY_GOLDENS=1
+# The checked-in calendar fixtures include localized weekday labels.
+export LC_ALL=C.UTF-8 SES_VERIFY_GOLDENS=1
 exec "$@"
