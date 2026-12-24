@@ -350,6 +350,11 @@ pub fn command(mut args: impl Iterator<Item = String>) -> Result<String, String>
                 .unwrap()
                 .remove("control-center");
         }
+        // An omitted calendar lets the clock open its local calendar.
+        // Writing an explicit false would disable that click action.
+        if target.clock_calendar() {
+            doc["modules"].as_table_mut().unwrap().remove(Calendar.id());
+        }
         if screen.is_none() {
             // An output-only opt-in must not acquire a global veto from the
             // expanded defaults. Neither its enable flag nor default settings

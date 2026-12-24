@@ -345,6 +345,15 @@ fn migrate_preserves_legacy_wallpaper_and_osd_targets() {
     let a = parse(&run(&["show", "--output", "A"]));
     assert!(!a.local(Wallpaper));
     assert!(!a.local(Display) && !a.local(Keyboard));
+    std::fs::write(&path, "layout.center=['clock']").unwrap();
+    let clock = parse(&run(&["show"]));
+    assert!(clock.clock_calendar() && !clock.local(Calendar));
+    std::fs::write(
+        &path,
+        "layout.center=['clock']\nmodules.calendar.enable=false",
+    )
+    .unwrap();
+    assert!(!parse(&run(&["show"])).clock_calendar());
     std::fs::write(&path, "layout.right=[]").unwrap();
     assert!(run(&["migrate"]).starts_with("version = 2\n"));
     std::fs::remove_file(path).unwrap();
