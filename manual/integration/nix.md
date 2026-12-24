@@ -4,22 +4,22 @@
 
 These examples target the development branch. Keep the version 0.1.0 instructions if you use the stable package.
 
-In a Wayland session with layer-shell support, such as niri or Sway, try SES without editing your flake. Click the clock to open the calendar. Run `nix run github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuration -- quit` in another terminal to exit.
+In a Wayland session with layer-shell support, such as niri or Sway, try SES without editing your flake. Click the clock to open the calendar. Run `nix run github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability -- quit` in another terminal to exit.
 
 ```sh
-nix run github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuration -- daemon
+nix run github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability -- daemon
 ```
 
 You need `nix-command` and `flakes`, and network access for any uncached inputs. Packages are available for `x86_64-linux` and `aarch64-linux`. The shell commands here work in sh, Bash, zsh and fish.
 
 ## Add SES to an existing flake
 
-Add `inputs.ses.url = "github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuration";` to `flake.nix`. Include `ses` in the argument set of `outputs`. Keep your current host, hardware, account and state versions.
+Add `inputs.ses.url = "github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability";` to `flake.nix`. Include `ses` in the argument set of `outputs`. Keep your current host, hardware, account and state versions.
 
 Choose how you want to edit the desktop.
 
 - **Edit TOML directly.** Add `ses.packages.${system}.default` to `home.packages` or `environment.systemPackages` where `ses` and `system` are in scope. You can also import `ses.nixosModules.default` in `nixosSystem.modules` and set just `programs.ses.enable = true;`. Start `ses daemon` and edit [config.toml](../configuration/README.md) at any time. This suits frequently changing pictures or themes.
-- **Manage one account.** With [standalone Home Manager](https://nix-community.github.io/home-manager/nix-flakes/standalone.html), add `ses.homeManagerModules.default` to the `modules` list in `home-manager.lib.homeManagerConfiguration`. With [Home Manager inside NixOS](https://nix-community.github.io/home-manager/nix-flakes/nixos.html), include `home-manager.nixosModules.home-manager` once and import the SES Home Manager module under `home-manager.users.<name>.imports`. A separate `home.nix` can receive `ses` via `extraSpecialArgs = { inherit ses; };` (under `home-manager` on NixOS).
+- **Manage one account.** With [standalone Home Manager](https://nix-community.github.io/home-manager/nix-flakes/standalone.html), add `ses.homeManagerModules.default` to the `modules` list in `home-manager.lib.homeManagerConfiguration`. With [Home Manager inside NixOS](https://nix-community.github.io/home-manager/nix-flakes/nixos.html), include `home-manager.nixosModules.home-manager` once and import the SES Home Manager module under `home-manager.users.<name>.imports`. For presets, pass `inputs` as shown in [A daily desktop](#a-daily-desktop).
 - **Set system defaults.** Add `ses.nixosModules.default` to the module list in `nixpkgs.lib.nixosSystem`. Put `programs.ses` in a system module. Users can supply their own file.
 
 `programs.ses.enable = true;` alone installs SES without writing a configuration file. Add `systemd.enable = true;` under `programs.ses` for a user service. Choose either `settings` for Nix or `configFile = ./config.toml;` for a complete TOML file. Setting both is an error. `settings = {};` deliberately creates an empty configuration with no bar.
@@ -33,6 +33,7 @@ With either SES module imported, add the following to your Nix configuration. If
   programs.ses = {
     enable = true;
     settings = {
+      version = 2;
       layout.left = [ ];
       layout.center = [ "clock" ];
       layout.right = [ "audio" ];
@@ -46,6 +47,8 @@ With either SES module imported, add the following to your Nix configuration. If
 Nix combines your settings and writes one TOML file. SES reads it the same way as a handwritten file. You can share defaults across hosts, install fonts and roll back a generation together. You only maintain the Nix version. Here is the equivalent TOML for comparison.
 
 ```toml
+version = 2
+
 [layout]
 left = []
 center = ["clock"]
@@ -58,9 +61,70 @@ height = 30
 readOnly = true
 ```
 
-### Apply your changes
+## Use a preset
 
-Home Manager writes `~/.config/ses/config.toml` only with `settings` or `configFile`. Back up a handwritten file before handing it over, or install SES alone to keep editing it yourself.
+Each preset is an ordinary Nix attribute set. It includes `version = 2`. Pick one as the value of `programs.ses.settings`.
+
+| Preset | What you get |
+| --- | --- |
+| [`default`](../../examples/nix/default.nix) | The same settings as starting SES with no configuration file |
+| `minimal` | Workspaces, a clock, audio and battery status |
+| [`clock`](../../examples/nix/clock.nix) | A clock with a local calendar, without device subscriptions |
+| [`standalone`](../../examples/nix/panels.nix) | Panels on demand alongside another bar. Try `ses toggle audio` |
+| [`daily`](../../examples/nix/daily-shell/ses.nix) | A full bar, notifications, system tray, launcher, media controls, OSD and wallpaper |
+| [`lowMemory`](../../examples/nix/low-memory.nix) | Workspaces, clock and battery, without artwork or clipboard history |
+| [`multiMonitor`](../../examples/configs/displays.toml) | Separate layouts and wallpapers. Replace `DP-1`, `HDMI-A-1` and `DP-2` with names from `ses stats`, or use this [two-screen module](../../examples/nix/outputs.nix) |
+
+### A daily desktop
+
+`daily` requests ownership of notifications and the tray. Stop other providers before using it. SES keeps clipboard history in memory, records launcher usage and can answer Bluetooth prompts during pairing. To skip clipboard capture, add `modules.clipboard.enable = false;` to the [override](../../examples/nix/override.nix) below.
+
+Bind the flake inputs by naming the argument set, e.g. `outputs = inputs@{ nixpkgs, home-manager, ses, ... }: ...`. In [standalone Home Manager](../../examples/nix/home-bar/flake.nix), pass `extraSpecialArgs = { inherit inputs; };` to `homeManagerConfiguration`. In [NixOS with Home Manager](../../examples/nix/daily-shell/flake.nix), set `home-manager.extraSpecialArgs = { inherit inputs; };`. Add `inputs.ses.homeManagerModules.default` and `./ses.nix` to the user's imports. Save this as `ses.nix`, then add the file to Git.
+
+```nix
+{ inputs, ... }:
+{
+  programs.ses = {
+    enable = true;
+    systemd.enable = true;
+    settings = inputs.ses.presets.daily;
+  };
+}
+```
+
+To change only a few values, replace the contents of `ses.nix` with the following. `lib.recursiveUpdate` keeps other fields, including the wallpaper fallback. Lists are replaced in full. Setting `layout.right = [ ];` clears that region. Explicitly disabling Bluetooth wins even if the inherited list names it.
+
+```nix
+{ inputs, lib, ... }:
+{
+  programs.ses = {
+    enable = true;
+    systemd.enable = true;
+    settings = lib.recursiveUpdate inputs.ses.presets.daily {
+      theme = {
+        preset = "ses";
+        accent = "#7dcfff";
+      };
+      layout.height = 26;
+      modules = {
+        bluetooth.enable = false;
+        wallpaper.enable = true;
+      };
+    };
+  };
+}
+```
+
+If you prefer an editable copy, run the first command to create a new module or the second for just the settings. Use an unused filename. The generated module assumes you have imported the SES Home Manager module and leaves autostart off. For the second form, set `programs.ses.settings = import ./ses-settings.nix;`.
+
+```sh
+ses config defaults --preset daily --format nix > ses.nix
+ses config defaults --preset daily --format nix --settings-only > ses-settings.nix
+```
+
+## Apply your changes
+
+Home Manager writes `~/.config/ses/config.toml` only with `settings` or `configFile`. Move a handwritten file to a backup location before handing it over, or install SES alone to keep editing it yourself.
 
 From your own flake directory, build and switch using the command pair for your setup. Substitute your output name for `alice` or `laptop`. Standalone Home Manager uses the first pair.
 
@@ -80,10 +144,11 @@ Run `ses daemon` from the desktop unless you enabled [autostart](#autostart). Af
 
 ## Image files
 
-For daily changes use `programs.ses.settings.modules.wallpaper.enable = true;` and run `ses wallpaper set ~/Pictures/lake.jpg`. To pin a file in Nix, add an image instead.
+The `daily` preset already supports `ses wallpaper set ~/Pictures/lake.jpg`. With a custom [wallpaper module](../../examples/nix/wallpaper.nix), use `programs.ses.settings.modules.wallpaper.enable = true;` and run `ses wallpaper set ~/Pictures/lake.jpg`. To pin a file in Nix, add an image instead.
 
 ```nix
 programs.ses.settings = {
+  version = 2;
   modules.wallpaper.image = ./wallpaper.png;
 };
 ```
@@ -96,6 +161,7 @@ Include `tray` in `layout.right`. SES asks for the tray watcher name when necess
 
 ```nix
 programs.ses.settings = {
+  version = 2;
   layout.right = [ "tray" "audio" ];
 };
 ```
@@ -115,7 +181,7 @@ systemctl --user start ses.service
 
 Home Manager installs a managed file under `$XDG_CONFIG_HOME/ses/config.toml`. NixOS uses `/etc/xdg/ses/config.toml`. Autostart alone creates neither file.
 
-A service with managed settings specifies the installed path. Otherwise it uses the [normal search order](../configuration/README.md#file-locations). The NixOS user unit skips accounts with their own configuration. Check `systemctl --user cat ses.service` for the exact arguments.
+A service with managed settings specifies the installed path. Otherwise it uses the [normal search order](../configuration/README.md#file-locations). The NixOS user unit skips accounts with their own configuration only when a managed system file is present. Check `systemctl --user cat ses.service` for the exact arguments.
 
 ## Module options
 
@@ -137,7 +203,7 @@ All names below are relative to `programs.ses`. See the [shared options](../../n
 
 Explicit NixOS settings take priority over the integration defaults. Enabling a button in the bar leaves system services alone. For audio, Wi-Fi agents, D-Bus and screen locking, see [runtime dependencies](../getting-started/README.md).
 
-The module checks the generated file with `ses check-config` when the builder can run the package. Otherwise run the check on the target machine. A failed build often points to an unknown field or an inaccessible image. Use `nix log` with the failing derivation or add `--show-trace` to `nix eval` to locate a missing module or input.
+The module checks the generated file with `ses check-config --schema-only` when the builder can run the package. Otherwise run the check on the target machine. An unknown field can fail the build. Missing runtime images are handled at login. Use `nix log` with the failing derivation or add `--show-trace` to `nix eval` to locate a missing module or input.
 
 ## Complete flake examples
 
@@ -146,7 +212,7 @@ Each example stands on its own. The two NixOS machines are sample VMs. Copy the 
 - [Minimal flake](../../examples/nix/minimal-flake/flake.nix) exposes the packages for both supported architectures. Run `nix build .#default` in its directory.
 - [Install only](../../examples/nix/install-only/flake.nix) adds SES to NixOS and leaves both configuration directories alone.
 - [Home bar](../../examples/nix/home-bar/flake.nix) and [home.nix](../../examples/nix/home-bar/home.nix) install a read-only bar and fonts. Replace [bar.nix](../../examples/nix/bar.nix) with [minimal.nix](../../examples/nix/minimal.nix) for a clock or [panels.nix](../../examples/nix/panels.nix) for panels with device controls.
-- [Daily shell](../../examples/nix/daily-shell/flake.nix) embeds Home Manager in NixOS. The [profile](../../examples/nix/daily.nix) adds a user service, Mocha colors, fonts and foot to [daily.toml](../../examples/daily.toml). It takes over notifications, tray, wallpaper and OSD, and records clipboard history in memory.
+- [Daily shell](../../examples/nix/daily-shell/flake.nix) embeds Home Manager in NixOS. It imports [ses.nix](../../examples/nix/daily-shell/ses.nix). An optional [customized profile](../../examples/nix/daily.nix) adds Mocha colors, fonts and foot.
 - [Multiple hosts](../../examples/nix/multi-host/flake.nix) shares a clock. A laptop adds battery charge and a taller internal bar. A workstation hides the HDMI bar. `lib.recursiveUpdate` preserves adjacent fields but replaces a list as a whole. Plain `//` replaces whole top-level tables.
 - [Switch shells](../../examples/nix/switch-shell/flake.nix) chooses one of two user services with `choose true` for SES or `choose false` for [Dux Shell](https://github.com/NixOS/nixpkgs/blob/278fc0985ac9e8660f513971a9192699f0b63dd1/pkgs/by-name/du/dux-shell/package.nix). The latter links the packaged [dms.service](https://github.com/duxlabs-dev/dux-shell/blob/v2.1.2/assets/systemd/dms.service). On this pin [`pkgs.dms`](https://github.com/NixOS/nixpkgs/blob/278fc0985ac9e8660f513971a9192699f0b63dd1/pkgs/by-name/dm/dms/package.nix) is a media server. Keep your current DMS setup as a fallback and check [other startup entries](../getting-started/migration.md) before switching.
 
@@ -161,7 +227,9 @@ nix build --no-link .#homeConfigurations.demo.activationPackage
 
 ### Import TOML and customize a build
 
-This alternative `home.nix` imports the [read-only configuration](../../examples/read-only.toml). For your own file, pass `./ses.toml` to `builtins.readFile`. The optional package override retains some [debug information](https://doc.rust-lang.org/cargo/reference/profiles.html).
+For the next two examples, pass `extraSpecialArgs = { inherit inputs ses; };` as in [home-bar](../../examples/nix/home-bar/flake.nix).
+
+This alternative `home.nix` imports the [read-only configuration](../../examples/read-only.toml). For your own file, use `configFile = ./ses.toml;`. The optional package override retains some [debug information](https://doc.rust-lang.org/cargo/reference/profiles.html).
 
 ```nix
 { pkgs, ses, ... }:
@@ -176,7 +244,7 @@ in
       CARGO_PROFILE_RELEASE_STRIP = "none";
       dontStrip = true;
     });
-    settings = builtins.fromTOML (builtins.readFile "${ses}/examples/read-only.toml");
+    configFile = "${ses}/examples/read-only.toml";
   };
 }
 ```
@@ -188,11 +256,12 @@ This example uses the daily profile with manual startup and generates `ses/palet
 ```nix
 { config, pkgs, ses, ... }:
 let
-  daily = import "${ses}/examples/nix/daily.nix" { inherit pkgs; };
+  daily = ses.presets.daily;
 in
 {
-  programs.ses = daily // {
-    systemd = daily.systemd // { enable = false; };
+  programs.ses = {
+    enable = true;
+    settings = daily;
   };
   xdg.configFile."ses/palette.css".source = ses.lib.exportTheme {
     inherit pkgs;

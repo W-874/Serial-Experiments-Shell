@@ -4,22 +4,22 @@
 
 以下是开发分支的配置。仍在使用稳定版 0.1.0 时，请继续按对应版本的说明操作。
 
-在 niri、Sway 等支持 layer-shell 的 Wayland 会话中直接运行下面的命令，就能试用 SES。点击时钟打开日历。想退出时，在另一个终端运行 `nix run github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuration -- quit`。
+在 niri、Sway 等支持 layer-shell 的 Wayland 会话中直接运行下面的命令，就能试用 SES。点击时钟打开日历。想退出时，在另一个终端运行 `nix run github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability -- quit`。
 
 ```sh
-nix run github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuration -- daemon
+nix run github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability -- daemon
 ```
 
 需要启用 `nix-command` 和 `flakes`。本地没有缓存时，Nix 会联网下载。软件包支持 `x86_64-linux` 和 `aarch64-linux`。本页命令适用于 sh、Bash、zsh 和 fish。
 
 ## 加入现有 flake
 
-在 `flake.nix` 中添加 `inputs.ses.url = "github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuration";`，并在 `outputs` 的参数列表里加上 `ses`。保留原来的主机、硬件、用户和状态版本设置。
+在 `flake.nix` 中添加 `inputs.ses.url = "github:W-874/Serial-Experiments-Shell/feat/m6-3-desktop-usability";`，并在 `outputs` 的参数列表里加上 `ses`。保留原来的主机、硬件、用户和状态版本设置。
 
 接下来按平时修改桌面的习惯选一种方式。
 
 - **直接编辑 TOML**。在能访问 `ses` 和 `system` 的地方，将 `ses.packages.${system}.default` 加到 `home.packages` 或 `environment.systemPackages`。也可以在 `nixosSystem` 的 `modules` 中导入 `ses.nixosModules.default`，只设置 `programs.ses.enable = true;`。安装后运行 `ses daemon`，随时都可以编辑 [config.toml](../configuration/README.zh-CN.md)。经常换壁纸或调颜色，用这种方式比较方便。
-- **用 Home Manager 管理一个用户**。[独立使用 Home Manager](https://nix-community.github.io/home-manager/nix-flakes/standalone.html) 时，将 `ses.homeManagerModules.default` 加入 `home-manager.lib.homeManagerConfiguration` 的 `modules` 列表。[随 NixOS 一起管理](https://nix-community.github.io/home-manager/nix-flakes/nixos.html) 时，系统里导入一次 `home-manager.nixosModules.home-manager`，在 `home-manager.users.<用户名>.imports` 下导入 SES 的 Home Manager 模块。如果单独的 `home.nix` 需要用到 `ses`，可以通过 `extraSpecialArgs = { inherit ses; };` 传入，嵌入 NixOS 时这个选项写在 `home-manager` 下。
+- **用 Home Manager 管理一个用户**。[独立使用 Home Manager](https://nix-community.github.io/home-manager/nix-flakes/standalone.html) 时，将 `ses.homeManagerModules.default` 加入 `home-manager.lib.homeManagerConfiguration` 的 `modules` 列表。[随 NixOS 一起管理](https://nix-community.github.io/home-manager/nix-flakes/nixos.html) 时，系统里导入一次 `home-manager.nixosModules.home-manager`，在 `home-manager.users.<用户名>.imports` 下导入 SES 的 Home Manager 模块。如需使用预设，请按[日用桌面](#日用桌面)的方式传入 `inputs`。
 - **给所有用户提供默认配置**。将 `ses.nixosModules.default` 加入 `nixpkgs.lib.nixosSystem` 的模块列表，在系统模块里配置 `programs.ses`。每个用户仍然可以单独配置。
 
 只写 `programs.ses.enable = true;` 会安装 SES，已有配置保持原样。想用用户服务自动启动，再在 `programs.ses` 下写 `systemd.enable = true;`。用 Nix 管理就写 `settings`，已有整份 TOML 可以用 `configFile = ./config.toml;`，两项同时指定会报错。显式写 `settings = {};` 会创建空配置，顶栏也会关闭。
@@ -33,6 +33,7 @@ nix run github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuratio
   programs.ses = {
     enable = true;
     settings = {
+      version = 2;
       layout.left = [ ];
       layout.center = [ "clock" ];
       layout.right = [ "audio" ];
@@ -46,6 +47,8 @@ nix run github:W-874/Serial-Experiments-Shell/feat/m6-2-declarative-configuratio
 Nix 会合并设置，生成一份 TOML。SES 读取它的方式和读取手写配置一样。用 Nix 可以让多台电脑共用配置、同时安装字体，也能一起回滚。平时只需要维护 Nix 文件。下面是对应的 TOML，方便对照。
 
 ```toml
+version = 2
+
 [layout]
 left = []
 center = ["clock"]
@@ -58,9 +61,70 @@ height = 30
 readOnly = true
 ```
 
-### 让配置生效
+## 选择预设
 
-只有显式提供了 `settings` 或 `configFile`，Home Manager 才会管理 `~/.config/ses/config.toml`。已有手写文件时，先备份再切换，或只安装 SES 并继续使用原文件。
+预设是普通的 Nix 属性集，已经包含 `version = 2;`。选一份赋给 `programs.ses.settings` 即可。
+
+| 预设 | 内容 |
+| --- | --- |
+| [`default`](../../examples/nix/default.nix) | 与找不到配置文件时的内置设置一致 |
+| `minimal` | 工作区、时钟、音量和电量 |
+| [`clock`](../../examples/nix/clock.nix) | 仅显示时钟，点击可看本地日历，不订阅设备状态 |
+| [`standalone`](../../examples/nix/panels.nix) | 保留原有顶栏，按需打开面板，例如 `ses toggle audio` |
+| [`daily`](../../examples/nix/daily-shell/ses.nix) | 日用顶栏、通知、托盘、启动器、媒体控制、屏幕提示和壁纸 |
+| [`lowMemory`](../../examples/nix/low-memory.nix) | 仅保留工作区、时钟和电量，无封面和剪贴板历史 |
+| [`multiMonitor`](../../examples/configs/displays.toml) | 按显示器设置布局和壁纸。把 `DP-1`、`HDMI-A-1` 和 `DP-2` 换成 `ses stats` 中的名称，或参考[双屏模块](../../examples/nix/outputs.nix) |
+
+### 日用桌面
+
+`daily` 会接管通知和托盘，请先退出其他提供这些功能的程序。SES 会在内存中保留剪贴板历史，记录应用启动历史，并在配对时处理蓝牙确认请求。不想记录剪贴板时，在下面的[覆盖示例](../../examples/nix/override.nix)里加上 `modules.clipboard.enable = false;`。
+
+给 flake 的 `outputs` 参数加上 `inputs@`，例如 `outputs = inputs@{ nixpkgs, home-manager, ses, ... }: ...`。[独立使用 Home Manager](../../examples/nix/home-bar/flake.nix) 时，给 `homeManagerConfiguration` 传入 `extraSpecialArgs = { inherit inputs; };`。[在 NixOS 中使用 Home Manager](../../examples/nix/daily-shell/flake.nix) 时，设置 `home-manager.extraSpecialArgs = { inherit inputs; };`。在用户模块的 `imports` 中加入 `inputs.ses.homeManagerModules.default` 和 `./ses.nix`。将以下内容保存成 `ses.nix`，记得把新文件加入 Git。
+
+```nix
+{ inputs, ... }:
+{
+  programs.ses = {
+    enable = true;
+    systemd.enable = true;
+    settings = inputs.ses.presets.daily;
+  };
+}
+```
+
+只想改几个选项时，把 `ses.nix` 的内容换成下面这份。用 `lib.recursiveUpdate` 会保留其他设置，包括壁纸的回退颜色。列表会整份替换，写 `layout.right = [ ];` 就能清空右侧。即使继承的列表里有蓝牙，显式关闭后也不会启用。
+
+```nix
+{ inputs, lib, ... }:
+{
+  programs.ses = {
+    enable = true;
+    systemd.enable = true;
+    settings = lib.recursiveUpdate inputs.ses.presets.daily {
+      theme = {
+        preset = "ses";
+        accent = "#7dcfff";
+      };
+      layout.height = 26;
+      modules = {
+        bluetooth.enable = false;
+        wallpaper.enable = true;
+      };
+    };
+  };
+}
+```
+
+想直接修改整份配置时，可以用第一条命令导出独立模块，或用第二条只导出设置。请选用还不存在的文件名。导出的模块需要事先导入 SES 的 Home Manager 模块，默认不开自动启动。第二种写法配合 `programs.ses.settings = import ./ses-settings.nix;` 使用。
+
+```sh
+ses config defaults --preset daily --format nix > ses.nix
+ses config defaults --preset daily --format nix --settings-only > ses-settings.nix
+```
+
+## 让配置生效
+
+只有显式提供了 `settings` 或 `configFile`，Home Manager 才会管理 `~/.config/ses/config.toml`。已有手写文件时，请先将它移到其他位置备份再切换，或只安装 SES 并继续使用原文件。
 
 在自己的 flake 目录里运行与安装方式对应的一组命令。把 `alice` 或 `laptop` 换成自己的配置名称。独立使用 Home Manager 时运行这组命令。
 
@@ -80,10 +144,11 @@ sudo nixos-rebuild switch --flake '.#laptop'
 
 ## 图片文件
 
-日常换图只需在 Nix 里开启一次 `programs.ses.settings.modules.wallpaper.enable = true;`，以后执行 `ses wallpaper set ~/Pictures/lake.jpg`。想用 Nix 固定图片时才需要指定文件。
+用 `daily` 时可以直接运行 `ses wallpaper set ~/Pictures/lake.jpg`。[自己配置壁纸](../../examples/nix/wallpaper.nix)时只需在 Nix 里开启一次 `programs.ses.settings.modules.wallpaper.enable = true;`，以后执行 `ses wallpaper set ~/Pictures/lake.jpg`。想用 Nix 固定图片时才需要指定文件。
 
 ```nix
 programs.ses.settings = {
+  version = 2;
   modules.wallpaper.image = ./wallpaper.png;
 };
 ```
@@ -96,6 +161,7 @@ Nix 路径 `./wallpaper.png` 和插值 `"${./wallpaper.png}"` 都会建立 Store
 
 ```nix
 programs.ses.settings = {
+  version = 2;
   layout.right = [ "tray" "audio" ];
 };
 ```
@@ -115,7 +181,7 @@ systemctl --user start ses.service
 
 Home Manager 把托管文件放在 `$XDG_CONFIG_HOME/ses/config.toml`，NixOS 则放在 `/etc/xdg/ses/config.toml`。只开自动启动不会生成配置。
 
-启用托管配置后，服务会显式指定已安装的文件。没有托管配置时使用[常规查找顺序](../configuration/README.zh-CN.md#配置文件位置)。NixOS 的系统级用户服务会跳过已有个人配置的用户。用 `systemctl --user cat ses.service` 查看启动参数。
+启用托管配置后，服务会显式指定已安装的文件。没有托管配置时使用[常规查找顺序](../configuration/README.zh-CN.md#配置文件位置)。只有 NixOS 托管了系统配置时，系统级用户服务才会跳过已有个人配置的用户。用 `systemctl --user cat ses.service` 查看启动参数。
 
 ## 模块选项
 
@@ -137,7 +203,7 @@ Home Manager 把托管文件放在 `$XDG_CONFIG_HOME/ses/config.toml`，NixOS �
 
 明确写出的 NixOS 设置优先。往顶栏加按钮不会改动系统服务。音频、Wi-Fi 认证、D-Bus 和锁屏程序的要求见[运行依赖](../getting-started/README.zh-CN.md)。
 
-构建机能运行目标程序时，模块会用 `ses check-config` 检查生成的文件。否则需要在目标机器上运行这条命令。构建失败常见于字段拼错或图片不可读。可以用 `nix log` 查看失败的构建，找不到模块或输入时给 `nix eval` 加上 `--show-trace`。
+构建机能运行目标程序时，模块会用 `ses check-config --schema-only` 检查生成的文件。否则需要在目标机器上运行这条命令。字段拼错会导致构建失败，运行时图片暂时不可读则不会。可以用 `nix log` 查看失败的构建，找不到模块或输入时给 `nix eval` 加上 `--show-trace`。
 
 ## 完整 flake 示例
 
@@ -146,7 +212,7 @@ Home Manager 把托管文件放在 `$XDG_CONFIG_HOME/ses/config.toml`，NixOS �
 - [最小 flake](../../examples/nix/minimal-flake/flake.nix) 提供两种架构的软件包。在这个目录运行 `nix build .#default` 即可构建。
 - [仅安装](../../examples/nix/install-only/flake.nix)把 SES 加入 NixOS，保留原有的用户和系统配置目录。
 - [Home Manager 顶栏](../../examples/nix/home-bar/flake.nix)和 [home.nix](../../examples/nix/home-bar/home.nix) 安装只读顶栏和字体。可以将 [bar.nix](../../examples/nix/bar.nix) 换成只显示时钟的 [minimal.nix](../../examples/nix/minimal.nix)，或换成只用面板、允许操作设备的 [panels.nix](../../examples/nix/panels.nix)。
-- [日用桌面](../../examples/nix/daily-shell/flake.nix)使用嵌入 NixOS 的 Home Manager。[这份配置](../../examples/nix/daily.nix)在 [daily.toml](../../examples/daily.toml) 的基础上加了用户服务、Mocha 配色、字体和 foot。它接管通知、托盘、壁纸和屏幕提示，还会在内存中记录剪贴板历史。
+- [日用桌面](../../examples/nix/daily-shell/flake.nix)使用嵌入 NixOS 的 Home Manager。示例导入 [ses.nix](../../examples/nix/daily-shell/ses.nix)。需要 Mocha 配色、字体和 foot 时可参考[自定义配置](../../examples/nix/daily.nix)。
 - [多台主机](../../examples/nix/multi-host/flake.nix)共用一份时钟配置。笔记本加上电量，内屏顶栏更高。台式机隐藏 HDMI 屏幕上的顶栏。`lib.recursiveUpdate` 保留同一节中的其他字段，列表则整体替换。普通的 `//` 会替换整个顶层表。
 - [切换桌面 Shell](../../examples/nix/switch-shell/flake.nix) 通过 `choose true` 选 SES，`choose false` 选 [Dux Shell](https://github.com/NixOS/nixpkgs/blob/278fc0985ac9e8660f513971a9192699f0b63dd1/pkgs/by-name/du/dux-shell/package.nix)，后者会链接软件包里的 [dms.service](https://github.com/duxlabs-dev/dux-shell/blob/v2.1.2/assets/systemd/dms.service)。这个版本的 [`pkgs.dms`](https://github.com/NixOS/nixpkgs/blob/278fc0985ac9e8660f513971a9192699f0b63dd1/pkgs/by-name/dm/dms/package.nix) 是媒体服务器。建议保留原有的 DMS 配置，切换前看看[其他自动启动项](../getting-started/migration.zh-CN.md)。
 
@@ -161,7 +227,9 @@ nix build --no-link .#homeConfigurations.demo.activationPackage
 
 ### 导入 TOML 和定制构建
 
-这份 `home.nix` 直接读取[只读配置](../../examples/read-only.toml)。要换成自己的文件，给 `builtins.readFile` 传入 `./ses.toml`。示例中覆盖 `package` 的部分用于保留一些[调试信息](https://doc.rust-lang.org/cargo/reference/profiles.html)，可以省略。
+以下两个例子和 [home-bar](../../examples/nix/home-bar/flake.nix) 一样，用 `extraSpecialArgs = { inherit inputs ses; };` 传入两个参数。
+
+这份 `home.nix` 直接读取[只读配置](../../examples/read-only.toml)。要换成自己的文件，用 `configFile = ./ses.toml;`。示例中覆盖 `package` 的部分用于保留一些[调试信息](https://doc.rust-lang.org/cargo/reference/profiles.html)，可以省略。
 
 ```nix
 { pkgs, ses, ... }:
@@ -176,7 +244,7 @@ in
       CARGO_PROFILE_RELEASE_STRIP = "none";
       dontStrip = true;
     });
-    settings = builtins.fromTOML (builtins.readFile "${ses}/examples/read-only.toml");
+    configFile = "${ses}/examples/read-only.toml";
   };
 }
 ```
@@ -188,11 +256,12 @@ in
 ```nix
 { config, pkgs, ses, ... }:
 let
-  daily = import "${ses}/examples/nix/daily.nix" { inherit pkgs; };
+  daily = ses.presets.daily;
 in
 {
-  programs.ses = daily // {
-    systemd = daily.systemd // { enable = false; };
+  programs.ses = {
+    enable = true;
+    settings = daily;
   };
   xdg.configFile."ses/palette.css".source = ses.lib.exportTheme {
     inherit pkgs;
