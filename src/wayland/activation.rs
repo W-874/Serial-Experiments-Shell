@@ -11,7 +11,7 @@ use wayland_protocols::xdg::activation::v1::client::{
 
 pub(super) struct Activation {
     pub manager: Option<XdgActivationV1>,
-    pub pending: Option<(Instant, XdgActivationTokenV1, Command)>,
+    pub pending: Option<(Instant, XdgActivationTokenV1, Command, u64)>,
 }
 impl App {
     pub(super) fn activate_card(
@@ -20,7 +20,8 @@ impl App {
         serial: u32,
         seat: Option<WlSeat>,
     ) -> bool {
-        let Action::Device(cmd @ Command::InvokeNotice(..)) = action else {
+        let Action::Device(cmd @ (Command::InvokeNotice(..) | Command::OpenNoticeApp(_))) = action
+        else {
             return false;
         };
         let (Some(manager), Some(seat)) = (&self.activation.manager, seat) else {
@@ -32,16 +33,20 @@ impl App {
         let token = manager.get_activation_token(&self.wl.qh, Token);
         token.set_serial(serial, &seat);
         token.commit();
-        self.activation.pending = Some((Instant::now() + Duration::from_millis(250), token, *cmd));
+        self.activation.pending = Some((
+            Instant::now() + Duration::from_millis(250),
+            token,
+            *cmd,
+            self.shell.editor_epoch,
+        ));
         true
     }
     pub(super) fn complete_card(&mut self, value: Option<String>) {
-        if let Some((_, token, cmd)) = self.activation.pending.take() {
+        if let Some((_, token, cmd, epoch)) = self.activation.pending.take() {
             token.destroy();
-            if let Some(value) = value.filter(|v| !v.is_empty() && v.len() <= 4096) {
-                self.shell.invoke_notice(cmd, value)
-            } else {
-                self.shell.command(cmd)
+            if self.shell.editor_epoch == epoch {
+                self.shell
+                    .invoke_notice(cmd, value.filter(|v| !v.is_empty() && v.len() <= 4096));
             }
             self.dirty = true;
         }

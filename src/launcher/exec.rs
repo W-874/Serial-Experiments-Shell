@@ -202,18 +202,35 @@ impl Target {
         })
     }
 
-    pub(super) fn start(&self, settings: &Settings, id: &str) -> Result<(), &'static str> {
+    pub(super) fn graphical(&self) -> bool {
+        match self {
+            Self::Direct { terminal, args, .. } => {
+                !terminal && args.first().and_then(|s| resolve(s)).is_some()
+            }
+            Self::Bus { fallback, .. } => !matches!(
+                fallback.as_deref(),
+                Some(Self::Direct { terminal: true, .. })
+            ),
+        }
+    }
+
+    pub(super) fn start(
+        &self,
+        settings: &Settings,
+        id: &str,
+        token: Option<&str>,
+    ) -> Result<(), &'static str> {
         match self {
             Self::Bus {
                 destination,
                 action,
                 fallback,
-            } => match activate(destination, action.as_deref()) {
+            } => match activate(destination, action.as_deref(), token) {
                 Ok(()) => Ok(()),
                 Err(Activation::Unavailable) => fallback
                     .as_deref()
                     .ok_or("无法通过 D-Bus 连接应用，桌面条目缺少可用的 Exec")?
-                    .start(settings, id),
+                    .start(settings, id, token),
                 Err(Activation::Failed) => Err("D-Bus 启动请求被拒绝或未收到回复"),
             },
             Self::Direct {
@@ -235,7 +252,7 @@ impl Target {
                 if let Some(dir) = cwd {
                     cmd.current_dir(dir);
                 }
-                super::service::start(cmd.args(args), id)
+                super::service::start(cmd.args(args), id, token)
             }
         }
     }
@@ -262,7 +279,11 @@ fn activation_error(name: Option<&str>) -> Activation {
     }
 }
 
-fn activate(destination: &str, action: Option<&str>) -> Result<(), Activation> {
+fn activate(
+    destination: &str,
+    action: Option<&str>,
+    token: Option<&str>,
+) -> Result<(), Activation> {
     let address = env::var("DBUS_SESSION_BUS_ADDRESS")
         .ok()
         .or_else(|| {
@@ -290,7 +311,13 @@ fn activate(destination: &str, action: Option<&str>) -> Result<(), Activation> {
     };
     let msg = Message::new_method_call(destination, object, "org.freedesktop.Application", method)
         .map_err(|_| Activation::Failed)?;
-    let platform = PropMap::new();
+    let mut platform = PropMap::new();
+    if let Some(token) = token {
+        platform.insert(
+            "activation-token".into(),
+            Variant(Box::new(token.to_owned())),
+        );
+    }
     let msg = match action {
         Some(key) => msg.append3(key, Vec::<Variant<String>>::new(), platform),
         None => msg.append1(platform),

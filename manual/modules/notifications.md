@@ -17,7 +17,9 @@ Only one program can receive desktop notifications on a session bus, even if you
 
 Click the bell or run `ses open notifications`. A small square marks unread messages and a crossed-out bell indicates Do Not Disturb. Opening notification history or viewing notifications in the clock panel marks them as read and clears their popups. For a control center entry use `layout.control-center = ["notifications"]`. For a shortcut bind `ses toggle notifications`.
 
-New messages appear first. Click the body to run the app’s default action, such as opening a download. If the app supplied none, click to expand the message in place. The × removes just that message. The trash button clears the whole history.
+To return to a message, click its text or select it with Tab and press Enter. This runs the app’s default action, such as opening a conversation or a downloaded file. To read the full text, click the arrow beside the time. These controls work the same way in history, the clock panel and popups.
+
+If the notification identifies an installed graphical app, click the icon at the top left to open it. When the default action is missing or has expired, clicking the text also opens that app. The app decides which screen to show. With neither an action nor a matching app, clicking the text expands or collapses it. The × removes one message. The trash button clears the whole history.
 
 The app’s buttons appear below the message. Use **更多** to reach extra actions in a crowded popup. Most actions dismiss the message. An app can mark it `resident` to keep it in history. Buttons expire when the sender disconnects.
 
@@ -43,11 +45,11 @@ modules.notifications.popups = true
 
 For history alone, set `popups = false`. It defaults to `true`. Both settings suppress even critical popups. The history is still visible to anyone looking at the panel.
 
-`timeoutMs` defaults to 5000 milliseconds (500–60000). A popup lasts at most this long, or less if the message expires sooner. Changes apply to new messages. The application's requested lifetime determines how long actions stay available.
+`timeoutMs` defaults to 5000 milliseconds (500–60000). A popup lasts at most this long, or less if the message expires sooner. Changes apply to new messages. With the default lifetime, ordinary messages with actions remain clickable after the popup disappears. Actions stop working when the sender withdraws the message, disconnects or reaches its requested expiry time.
 
 | Requested lifetime | Expiry |
 | --- | --- |
-| `-1` | Use `timeoutMs` for ordinary entries. Critical and `resident` entries stay active. |
+| `-1` | Critical and `resident` entries stay active, as do non-transient messages with actions. Other messages expire after `timeoutMs`. |
 | `0` | Stay active until dismissed or withdrawn. |
 | Positive | Expire after that many milliseconds. |
 

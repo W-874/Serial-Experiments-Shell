@@ -16,6 +16,8 @@ pub enum Icon {
     Battery,
     Controls,
     Power,
+    Down,
+    Up,
     Left,
     Right,
     Check,
@@ -69,6 +71,8 @@ impl Icon {
             Self::Battery => ('\u{f240}', "%"),        // fa-battery_full
             Self::Controls => ('\u{eb52}', "="),       // cod-settings
             Self::Power => ('\u{f0425}', "P"),         // md-power
+            Self::Down => ('\u{eab4}', "v"),           // cod-chevron_down
+            Self::Up => ('\u{eab7}', "^"),             // cod-chevron_up
             Self::Left => ('\u{eab5}', "<"),           // cod-chevron_left
             Self::Right => ('\u{eab6}', ">"),          // cod-chevron_right
             Self::Check => ('\u{eab2}', "*"),          // cod-check

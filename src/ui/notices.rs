@@ -68,12 +68,25 @@ pub(crate) fn generation(action: &Action) -> Option<usize> {
     match action {
         Action::ShowNotice(k)
         | Action::MoreNotice(k, _)
-        | Action::Device(Command::InvokeNotice(k, _) | Command::Dismiss(k)) => Some(*k),
+        | Action::Device(
+            Command::InvokeNotice(k, _) | Command::OpenNoticeApp(k) | Command::Dismiss(k),
+        ) => Some(*k),
         _ => None,
     }
 }
 
+pub(super) fn body_action(n: &Notice) -> Action {
+    if n.active && n.default_action {
+        Action::Device(Command::InvokeNotice(n.generation, None))
+    } else if n.can_open_app {
+        Action::Device(Command::OpenNoticeApp(n.generation))
+    } else {
+        Action::ShowNotice(n.generation)
+    }
+}
+
 struct Card<'a> {
+    expanded: bool,
     lines: Vec<(&'a str, bool)>,
     buttons: Vec<(Rect, Option<usize>)>,
     height: i32,
@@ -88,7 +101,7 @@ impl<'a> Card<'a> {
                 continue;
             }
             if expanded {
-                for line in wrapped(text, w - 36, |part| {
+                for line in wrapped(text, w - 60, |part| {
                     shell.measure(part, if title { 14 } else { 13 })
                 }) {
                     lines.push((line, title));
@@ -138,6 +151,7 @@ impl<'a> Card<'a> {
         }
         let height = if buttons.is_empty() { base } else { y + 40 };
         Self {
+            expanded,
             lines,
             buttons,
             height,
@@ -178,11 +192,8 @@ impl View<'_> {
         let t = self.theme;
         let (title, body) = message_colors(n, t);
         let k = n.generation;
-        let action = if n.active && n.default_action {
-            Action::Device(Command::InvokeNotice(k, None))
-        } else {
-            Action::ShowNotice(k)
-        };
+        let action = body_action(n);
+        let separate_expand = !matches!(action, Action::ShowNotice(_));
         let body_h = 48 + 24 * card.lines.len() as i32;
         let focus = self.target(
             Rect::new(0, y, w - 42, body_h),
@@ -195,7 +206,35 @@ impl View<'_> {
             "移除",
         );
         self.frame.scene.fill(Rect::new(14, y, w - 28, 1), t.border);
-        let accent = self.color(focus, title);
+        // When the body already opens the app, its hit area includes the icon.
+        let app_focus = if n.can_open_app && n.active && n.default_action {
+            self.target(
+                Rect::new(6, y + 2, 40, 38),
+                Action::Device(Command::OpenNoticeApp(k)),
+                "打开应用",
+            )
+        } else {
+            false
+        };
+        let inset = if separate_expand {
+            let (icon, label) = if card.expanded {
+                (Icon::Up, "收起")
+            } else {
+                (Icon::Down, "展开")
+            };
+            let arrow = self.target(Rect::new(w - 80, y, 38, 42), Action::ShowNotice(k), label);
+            self.frame.scene.icon(
+                w - 61,
+                y + 22,
+                icon,
+                15,
+                self.color(arrow || focus, t.secondary),
+            );
+            38
+        } else {
+            0
+        };
+        let accent = self.color(focus || app_focus, title);
         if let Some(art) = &n.art {
             self.frame
                 .scene
@@ -211,14 +250,14 @@ impl View<'_> {
             self.color(close, t.secondary),
         );
         self.frame.scene.text(
-            Rect::new(47, y + 10, w - 154, 24),
+            Rect::new(47, y + 10, w - 154 - inset, 24),
             &n.app,
             14,
             self.color(focus, t.foreground),
             Align::Left,
         );
         self.frame.scene.text(
-            Rect::new(w - 100, y + 10, 54, 24),
+            Rect::new(w - 100 - inset, y + 10, 54, 24),
             &n.time,
             12,
             self.color(focus, t.secondary),
@@ -239,7 +278,7 @@ impl View<'_> {
                 .fill(Rect::new(18, y + body_h - 7, w - 36, 3), t.track);
             self.frame.scene.fill(
                 Rect::new(18, y + body_h - 7, (w - 36) * i32::from(progress) / 100, 3),
-                accent,
+                self.color(focus, title),
             );
         }
         for (mut rect, index) in card.buttons {

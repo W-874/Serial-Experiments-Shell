@@ -472,6 +472,7 @@ pub struct Notice {
     pub active: bool,
     pub actions: Vec<String>,
     pub default_action: bool,
+    pub can_open_app: bool,
 }
 
 impl Notice {

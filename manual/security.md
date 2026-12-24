@@ -48,7 +48,7 @@ Selecting a record [offers the original data](../src/clipboard/wayland.rs) to ot
 
 Do Not Disturb and `popups = false` hide popups while [notifications](modules/notifications.md) still arrive. To stop receiving them, disable `modules.notifications`. SES waits for `org.freedesktop.Notifications` to become free. Only messages delivered to SES enter its [in-memory list](../src/backend/native/notifications/store.rs), which keeps up to 50 expired messages by default. Losing the name or quitting clears it.
 
-Closing a popup can leave an active notice. Expired transient items disappear. Others can remain in history without actions until dismissed or cleared. Applications supply labels and icons. A notification action or [tray menu](modules/tray.md) can ask its owner to do something. Check the sender before acting.
+Closing a popup can leave an active notice. Expired transient items disappear. Others can remain in history without actions until dismissed or cleared. Senders can supply an application ID. Clicking a notification can launch the installed app matching that ID. SES never treats notification text, URLs or paths as commands. Applications supply labels and icons. A notification action or [tray menu](modules/tray.md) can ask its owner to do something. Check the sender before acting.
 
 ## Files and commands
 

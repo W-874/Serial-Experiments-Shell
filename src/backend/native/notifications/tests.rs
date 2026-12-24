@@ -29,6 +29,13 @@ fn example() -> Submission {
     }
 }
 
+fn timed() -> Submission {
+    Submission {
+        timeout: 1250,
+        ..example()
+    }
+}
+
 fn request(store: &Store, command: Command) -> Request {
     Request {
         ticket: 0,
@@ -40,6 +47,90 @@ fn request(store: &Store, command: Command) -> Request {
             c => c,
         },
         revision: store.revision,
+    }
+}
+
+#[test]
+fn popup_timeout_keeps_live_actions_only_for_non_transient_messages() {
+    let mut store = Store::new(config());
+    let now = Instant::now();
+    let actionable = store.notify(A.into(), example(), now).unwrap();
+    let open = request(&store, Command::InvokeNotice(0, None));
+    let plain = store
+        .notify(
+            A.into(),
+            Submission {
+                timeout: -1,
+                ..Default::default()
+            },
+            now,
+        )
+        .unwrap();
+    let temporary = store
+        .notify(
+            B.into(),
+            Submission {
+                transient: true,
+                ..example()
+            },
+            now,
+        )
+        .unwrap();
+    store.expire(now + Duration::from_secs(2));
+    let snapshot = store.snapshot();
+    assert!(snapshot.popups.is_empty());
+    assert_eq!(snapshot.items.len(), 2);
+    assert!(!snapshot.items[0].active);
+    assert!(snapshot.items[1].default_action);
+    assert_eq!(store.deadline(), None);
+    store.command(open).unwrap();
+    assert_eq!(
+        store.events,
+        [
+            (A.into(), plain, Event::Closed(Reason::Expired)),
+            (B.into(), temporary, Event::Closed(Reason::Expired)),
+            (A.into(), actionable, Event::Action("default".into())),
+            (A.into(), actionable, Event::Closed(Reason::Dismissed)),
+        ]
+    );
+}
+
+#[test]
+fn disconnect_retires_the_default_lifetime_and_invalidates_pending_clicks() {
+    let mut store = Store::new(config());
+    let now = Instant::now();
+    store.notify(A.into(), example(), now).unwrap();
+    let pending = request(&store, Command::InvokeNotice(0, None));
+    assert!(store.departed(A));
+    assert_eq!(store.command(pending), Err(Feedback::Stale));
+    store.expire(Instant::now() + Duration::from_secs(2));
+    assert!(!store.snapshot().items[0].active);
+}
+
+#[test]
+fn notification_desktop_ids_are_names_only() {
+    use crate::launcher::NoticeApp;
+    for hint in ["org.example.Test-2", "org.example.Test-2.desktop"] {
+        assert_eq!(
+            NoticeApp::id(hint).as_deref(),
+            Some("org.example.Test-2.desktop")
+        );
+    }
+    for hint in [
+        "",
+        ".desktop",
+        "../demo",
+        "a..b",
+        "a/b",
+        "/tmp/demo",
+        "demo --arg",
+        "a;b",
+        "a\\b",
+        "file:///app",
+        "-option",
+        &"x".repeat(248),
+    ] {
+        assert!(NoticeApp::id(hint).is_none());
     }
 }
 
@@ -92,7 +183,7 @@ fn replacement_changes_urgency_and_expiry_preserves_the_last_tint() {
     let revised = Submission {
         replace: id,
         urgency: NoticeUrgency::Low,
-        ..example()
+        ..timed()
     };
     assert_eq!(store.notify(A.into(), revised, now), Some(id));
     store.expire(now + Duration::from_secs(2));
@@ -107,7 +198,7 @@ fn replacement_changes_urgency_and_expiry_preserves_the_last_tint() {
 fn expiry_keeps_only_inert_history_and_never_repeats_a_signal() {
     let now = Instant::now();
     let mut store = Store::new(config());
-    let first = store.notify(A.into(), example(), now).unwrap();
+    let first = store.notify(A.into(), timed(), now).unwrap();
     let second = store
         .notify(
             B.into(),
@@ -243,8 +334,8 @@ fn history_limit_only_retires_expired_rows_and_live_actions_survive_reload() {
         )
         .unwrap();
     let action = request(&store, Command::InvokeNotice(0, Some(0)));
-    let first = store.notify(B.into(), example(), now).unwrap();
-    let second = store.notify(B.into(), example(), now).unwrap();
+    let first = store.notify(B.into(), timed(), now).unwrap();
+    let second = store.notify(B.into(), timed(), now).unwrap();
     store.expire(now + Duration::from_secs(2));
     let view = store.snapshot();
     assert_eq!(view.items.len(), 3);
@@ -280,7 +371,7 @@ fn a_burst_of_nonexpiring_requests_cannot_grow_without_bound() {
         ..config()
     });
     let oldest = store.notify(A.into(), Submission::default(), now).unwrap();
-    let expired = store.notify(A.into(), example(), now).unwrap();
+    let expired = store.notify(A.into(), timed(), now).unwrap();
     store.expire(now + Duration::from_secs(2));
     for _ in 0..MAX_ENTRIES - 1 {
         store.notify(B.into(), Submission::default(), now).unwrap();

@@ -117,6 +117,9 @@ impl Submission {
                 return None;
             }
             match key {
+                "desktop-entry" => {
+                    input.desktop_id = value.get::<&str>().and_then(crate::launcher::NoticeApp::id);
+                }
                 "value" => {
                     input.progress = value
                         .get::<i32>()

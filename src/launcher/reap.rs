@@ -26,7 +26,7 @@ fn queue() -> MutexGuard<'static, Option<Queue>> {
     QUEUE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub(super) fn spawn(program: &mut Command) -> io::Result<()> {
+pub(super) fn spawn(program: &mut Command, token: Option<&str>) -> io::Result<()> {
     {
         let mut state = queue();
         if state.is_none() {
@@ -48,6 +48,10 @@ pub(super) fn spawn(program: &mut Command) -> io::Result<()> {
         }
         current.count += 1;
     }
+    program.env_remove("XDG_ACTIVATION_TOKEN");
+    if let Some(token) = token {
+        program.env("XDG_ACTIVATION_TOKEN", token);
+    }
     let child = program
         .process_group(0)
         .stdin(Stdio::null())
@@ -61,7 +65,6 @@ pub(super) fn spawn(program: &mut Command) -> io::Result<()> {
         .env_remove("LISTEN_PID")
         .env_remove("WAYLAND_SOCKET")
         .env_remove("DESKTOP_STARTUP_ID")
-        .env_remove("XDG_ACTIVATION_TOKEN")
         .spawn();
     let mut state = queue();
     let current = state.as_mut().unwrap();

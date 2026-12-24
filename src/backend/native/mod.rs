@@ -270,6 +270,9 @@ impl Inbox {
         pending.epochs[kind as usize] = epoch;
         pending.updates[kind as usize] = None;
         pending.replies[kind as usize] = None;
+        if kind == Provider::Notifications {
+            pending.activation = None;
+        }
         if kind == Provider::Media {
             pending.artwork = None;
         }
@@ -575,25 +578,31 @@ impl Backend for Native {
     fn invoke_notice(
         &mut self,
         command: Command,
-        token: String,
-    ) -> std::result::Result<(), &'static str> {
+        token: Option<String>,
+    ) -> std::result::Result<u64, &'static str> {
         let kind = Provider::Notifications;
-        if !matches!(command, Command::InvokeNotice(..))
-            || self.state.read_only()
+        if !matches!(
+            command,
+            Command::InvokeNotice(..) | Command::OpenNoticeApp(_)
+        ) || self.state.read_only()
             || self.state.health(kind).status != Status::Ready
         {
             return Err("通知已失效");
         }
         let ticket = revision();
-        self.inbox.lock().activation = Some((ticket, token));
-        self.dispatch(
+        self.inbox.lock().activation = token.map(|token| (ticket, token));
+        let result = self.dispatch(
             kind,
             Request {
                 ticket,
                 command,
                 revision: self.state.health(kind).revision,
             },
-        )
+        );
+        if result.is_err() {
+            self.inbox.lock().activation = None;
+        }
+        result.map(|()| ticket)
     }
     fn send(&mut self, mut command: Command) -> std::result::Result<(), &'static str> {
         let kind = provider(command).ok_or("未接入此操作")?;

@@ -309,6 +309,11 @@ async def inline(s, client, shots):
     print("Inline actions, image, progress, wrapping, default, close and single dispatch OK")
 
 
+async def closed(s):
+    await asyncio.to_thread(s.wait, lambda st: not st["panel"] and not st["keyboardFocus"],
+                            "activation released panel and keyboard")
+
+
 async def interactions(s, client, shots):
     await open_hub(s)
     await keys(s, "Home", "Return")
@@ -341,7 +346,7 @@ async def interactions(s, client, shots):
     await client.event("ActionInvoked", normal, "default")
     await client.event("NotificationClosed", normal, 2)
     await status(s, count=1, active=1)
-    s.ses("close")
+    await closed(s)
     await open_hub(s)
     await keys(s, "Home", "Tab", "Tab", "Tab", "Return")
     await client.event("NotificationClosed", resident, 2)
@@ -390,11 +395,124 @@ async def reading(s, client):
     s.click(panel["x"]+43, panel["y"]+83)
     await client.event("ActionInvoked", first, "default")
     await client.event("NotificationClosed", first, 2)
-    await status(s, count=1, unread=0)
+    await closed(s)
+    await status(s, count=1, unread=1)
     await rpc(client.bus, "CloseNotification", "u", [second])
     await client.event("NotificationClosed", second, 3)
     await status(s, count=0)
     s.ses("close")
+
+
+async def navigation(s, client, other, shots):
+    # Only this disposable bus and XDG directory can handle the application.
+    name = "org.example.SesInbox"
+    hints = {"desktop-entry": Variant("s", name)}
+    calls = asyncio.Queue()
+
+    def activate(msg):
+        if msg.message_type == MessageType.METHOD_CALL and msg.destination == name:
+            calls.put_nowait(msg)
+            return Message.new_method_return(msg)
+
+    async def activated():
+        msg = await asyncio.wait_for(calls.get(), 4)
+        assert msg.interface == "org.freedesktop.Application" and msg.member == "Activate"
+        assert msg.path == "/org/example/SesInbox" and msg.signature == "a{sv}"
+        assert set(msg.body[0]) <= {"activation-token"}
+        await closed(s)
+        assert client.events.empty() and calls.empty()
+
+    assert await other.bus.request_name(name) == RequestNameReply.PRIMARY_OWNER
+    other.bus.add_message_handler(activate)
+    apps = Path(s.env["XDG_DATA_HOME"]) / "applications"
+    apps.mkdir(parents=True, exist_ok=True)
+    entry = apps / (name + ".desktop")
+    entry.write_text("[Desktop Entry]\nType=Application\nName=Inbox\nDBusActivatable=true\n")
+    s.swaymsg("seat seat0 cursor set 100 600")
+    notice = await client.notify(timeout=-1, actions=["default", "打开", SECRET, "归档"],
+                                 hints=hints, body="A long message for the reader. " * 12)
+    await status(s, count=1, active=1, popup=True)
+    await status(s, count=1, active=1, popup=False)
+    await open_hub(s)
+    await asyncio.sleep(.12)
+    panel = s.ses("stats")["outputs"][0]["panel"]
+    s.click(panel["x"] + panel["width"] - 61, panel["y"] + 73)
+    await asyncio.to_thread(s.wait, lambda st: st["outputs"][0]["panel"]["height"] > panel["height"],
+                            "independent expand arrow")
+    shot(s, shots, "notification-expanded-action")
+    assert client.events.empty() and calls.empty()
+    s.click(panel["x"] + 90, panel["y"] + 103)
+    await client.event("ActionInvoked", notice, "default")
+    await client.event("NotificationClosed", notice, 2)
+    await closed(s)
+    assert calls.empty()
+
+    # The icon selects the app even when the body has a different action.
+    notice = await client.notify(actions=["default", "打开"], hints=hints)
+    await open_hub(s)
+    await asyncio.sleep(.16)
+    panel = s.ses("stats")["outputs"][0]["panel"]
+    s.click(panel["x"] + 26, panel["y"] + 73)
+    await activated()
+    await rpc(client.bus, "CloseNotification", "u", [notice])
+    await client.event("NotificationClosed", notice, 3)
+
+    # Only the app can be activated after an explicit expiry. Never replay
+    # the old action or assume the first named button is the default.
+    notice = await client.notify(timeout=160, actions=["default", "打开"], hints=hints)
+    await client.event("NotificationClosed", notice, 1)
+    await status(s, active=0, count=1)
+    await open_hub(s, "hub")
+    await keys(s, "End", "Home")
+    panel = s.ses("stats")["outputs"][0]["panel"]
+    s.click(panel["x"] + 90, panel["y"] + 103)
+    await activated()
+    notice = await client.notify(actions=[SECRET, "归档"], hints=hints)
+    await open_hub(s)
+    await keys(s, "Home", "Tab", "Tab", "Return")
+    await activated()
+    await rpc(client.bus, "CloseNotification", "u", [notice])
+    await client.event("NotificationClosed", notice, 3)
+
+    sender = await Client.connect(s)
+    await sender.notify(timeout=-1, actions=["default", "打开"], hints=hints)
+    await sender.close()
+    await open_hub(s)
+    await keys(s, "Home", "Tab", "Tab", "Return")
+    await activated()
+    # Launch through a private stand-in for systemd-run. It records the
+    # request but cannot start any program. Only the desktop file supplies argv.
+    direct = apps / "ses-test-local.desktop"
+    direct.write_text(f"[Desktop Entry]\nType=Application\nName=Local\nExec={sys.executable} --local\n")
+    local = {"desktop-entry": Variant("s", direct.name)}
+    notice = await client.notify(hints=local, body=MARKER)
+    await open_hub(s)
+    await keys(s, "Home", "Tab", "Tab", "Return")
+    await closed(s)
+    recorded = s.root / "test-launch"
+    argv, inherited, exposed = json.loads(recorded.read_text())
+    assert argv == [sys.executable, "--local"] and not inherited and not exposed
+    assert client.events.empty() and calls.empty()
+    await rpc(client.bus, "CloseNotification", "u", [notice])
+    await client.event("NotificationClosed", notice, 3)
+    recorded.unlink()
+    direct.write_text(direct.read_text() + "Hidden=true\n")
+    for hint in ("../applications/" + name, name + " --flag", "file://" + str(entry), direct.name):
+        notice = await client.notify(hints={"desktop-entry": Variant("s", hint)})
+        await open_hub(s)
+        await keys(s, "Home", "Tab", "Tab", "Return")
+        assert s.ses("stats")["panel"] == "notifications" and calls.empty()
+        assert not recorded.exists()
+        await rpc(client.bus, "CloseNotification", "u", [notice])
+        await client.event("NotificationClosed", notice, 3)
+        s.ses("close")
+    await open_hub(s)
+    await keys(s, "Home", "Tab", "Return")
+    await status(s, count=0)
+    s.ses("close")
+    other.bus.remove_message_handler(activate)
+    await other.bus.release_name(name)
+    print("History actions, expansion, app icon, expiry, sender exit and unsafe hints OK")
 
 
 async def lifecycle(s, client, other, shots):
@@ -435,6 +553,19 @@ async def lifecycle(s, client, other, shots):
 
 
 async def exercise(s, shots):
+    runner = s.root / "test-runner"
+    runner.write_text(f"""#!{sys.executable}
+import json, os, sys
+from pathlib import Path
+token = os.getenv("XDG_ACTIVATION_TOKEN")
+args = sys.argv[sys.argv.index("--") + 1:]
+Path("test-launch").write_text(json.dumps([args, token == "old-session",
+    bool(token and any(token in arg for arg in sys.argv))]))
+""")
+    runner.chmod(0o700)
+    s.env["SES_SYSTEMD_RUN"] = str(runner)
+    s.env["XDG_ACTIVATION_TOKEN"] = "old-session"
+    s.env["XDG_DATA_DIRS"] = str(s.root / "empty-data")
     s.seat()
     s.swaymsg("seat seat0 cursor set 100 600")
     daemon = private_session_bus(s)
@@ -448,6 +579,7 @@ async def exercise(s, shots):
         await interactions(s, client, shots)
         await independent_entries(s, client, shots)
         await reading(s, client)
+        await navigation(s, client, other, shots)
         await lifecycle(s, client, other, shots)
     finally:
         await other.close()

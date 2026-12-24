@@ -52,6 +52,8 @@ pub struct Shell {
     pub(super) search: super::search::Search,
     pub(super) clips: super::clips::Clips,
     pub(crate) editor_epoch: u64,
+    // Only a successful activation from the same open panel may dismiss it.
+    notice_pending: Option<(u64, u64)>,
     devices: Box<dyn Backend>,
 }
 
@@ -83,6 +85,7 @@ impl Shell {
             search: Default::default(),
             clips: Default::default(),
             editor_epoch: 0,
+            notice_pending: None,
             metrics: Default::default(),
         }
     }
@@ -269,6 +272,26 @@ impl Shell {
             && !Provider::ALL
                 .into_iter()
                 .any(|p| p != Provider::Tray && replaced(p));
+        if let Some((ticket, epoch)) = self.notice_pending {
+            let result = self.devices.result(Provider::Notifications, ticket);
+            if result.is_some() || after[Provider::Notifications as usize].status != Status::Ready {
+                self.notice_pending = None;
+            }
+            if self.editor_epoch == epoch && self.viewing_notices() {
+                match result {
+                    Some(Feedback::Success) => {
+                        self.close();
+                        invalidated = true;
+                    }
+                    Some(Feedback::Failed) => {
+                        if let Some(p) = &mut self.panel {
+                            p.error = Some("无法打开应用");
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
         Some(Invalidated {
             bar: resized || !same_items || (invalidated && !menu_only),
             panel: invalidated,
@@ -458,6 +481,7 @@ impl Shell {
         true
     }
     pub fn close(&mut self) {
+        self.notice_pending = None;
         self.reject_approval();
         self.devices.revoke_approval();
         if let Some(programs) = self.programs.take() {
@@ -501,6 +525,10 @@ impl Shell {
         }
     }
     pub fn command(&mut self, cmd: Command) {
+        if matches!(cmd, Command::InvokeNotice(..) | Command::OpenNoticeApp(_)) {
+            self.invoke_notice(cmd, None);
+            return;
+        }
         // Targeted writes can enter dispatch only through a live confirmation.
         if matches!(
             cmd,
@@ -545,12 +573,33 @@ impl Shell {
         }
         self.dispatch(cmd);
     }
-    pub(crate) fn invoke_notice(&mut self, cmd: Command, token: String) {
-        if self.available(Notifications)
-            && let Err(e) = self.devices.invoke_notice(cmd, token)
-            && let Some(p) = &mut self.panel
+    fn viewing_notices(&self) -> bool {
+        self.panel
+            .as_ref()
+            .is_some_and(|p| matches!(p.location.page, Page::Main(Notifications | Clock)))
+    }
+    pub(crate) fn invoke_notice(&mut self, cmd: Command, token: Option<String>) {
+        if !self.available(Notifications)
+            || self.state().read_only()
+            || self.state().is_mock()
+            || self.notice_pending.is_some()
         {
-            p.error = Some(e);
+            return;
+        }
+        let navigate = matches!(
+            cmd,
+            Command::InvokeNotice(_, None) | Command::OpenNoticeApp(_)
+        );
+        match self.devices.invoke_notice(cmd, token) {
+            Ok(ticket) if navigate && self.viewing_notices() => {
+                self.notice_pending = Some((ticket, self.editor_epoch));
+            }
+            Err(e) if self.viewing_notices() => {
+                if let Some(p) = &mut self.panel {
+                    p.error = Some(e);
+                }
+            }
+            _ => {}
         }
     }
     fn dispatch(&mut self, cmd: Command) {
@@ -1006,13 +1055,7 @@ impl Shell {
                         .iter()
                         .position(|n| n.generation == k)
                         .and_then(|i| rows.get(i.saturating_add_signed(delta as isize)))
-                        .map(|n| {
-                            if n.default_action {
-                                Action::Device(Command::InvokeNotice(n.generation, None))
-                            } else {
-                                Action::ShowNotice(n.generation)
-                            }
-                        });
+                        .map(super::notices::body_action);
                 }
             } else if frame.max_scroll > 0 {
                 self.scroll(frame, delta, None);

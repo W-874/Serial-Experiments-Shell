@@ -129,28 +129,18 @@ impl<'a> Lease<'a> {
     ) -> Result<()> {
         let mut feedback = Feedback::Idle;
         let mut publish = true;
+        let mut reply = None;
+        // Keep the bus responsive while the application handles activation.
+        let (opened, mut results) = mpsc::channel(1);
+        let mut opening = false;
         // One bounded lookup at a time. Theme misses never stall the bus.
         let (tx, mut rx) = mpsc::channel(1);
         let mut resolving = false;
-        let mut attempted = std::collections::VecDeque::new();
         loop {
             protocol::flush(&mut self.state, &self.bus.connection);
             if publish {
                 let snapshot = self.state.snapshot();
-                if !resolving
-                    && let Some(n) = snapshot.items.iter().find(|n| {
-                        (!n.icon_name.is_empty() || !n.action_icons.is_empty())
-                            && !attempted.contains(&n.generation)
-                    })
-                {
-                    let key = n.generation;
-                    attempted.push_back(key);
-                    if attempted.len() > store::MAX_ENTRIES {
-                        attempted.pop_front();
-                    }
-                    let names = std::iter::once(n.icon_name.clone())
-                        .chain(n.action_icons.iter().cloned())
-                        .collect::<Vec<_>>();
+                if !resolving && let Some((key, names, desktop_id)) = self.state.next_lookup() {
                     let send = tx.clone();
                     resolving = true;
                     tokio::task::spawn_blocking(move || {
@@ -158,12 +148,19 @@ impl<'a> Lease<'a> {
                             .iter()
                             .map(|name| crate::icons::resolve(name, 32))
                             .collect();
-                        let _ = send.blocking_send((key, images));
+                        let app = desktop_id
+                            .as_deref()
+                            .and_then(crate::launcher::NoticeApp::resolve);
+                        let _ = send.blocking_send((key, images, app));
                     });
                 }
-                service
-                    .tx
-                    .publish(self.state.revision, Status::Ready, snapshot, feedback);
+                service.tx.publish_reply(
+                    self.state.revision,
+                    Status::Ready,
+                    snapshot,
+                    feedback,
+                    reply.take(),
+                );
             }
             publish = true;
             feedback = Feedback::Idle;
@@ -204,16 +201,43 @@ impl<'a> Lease<'a> {
                     // Apply already-delivered withdrawals and replacements
                     // before checking the revision of an indexed UI action.
                     self.process_pending(self.calls.len());
-                    let token=service.tx.inbox.lock().activation.take_if(|(ticket,_)|*ticket==request.ticket);
-                    let i=self.state.events.len();
-                    feedback = self.state.command(request).err().unwrap_or(Feedback::Success);
-                    if let Some((_,token))=token && let Some((sender,id,store::Event::Action(_)))=self.state.events.get(i){
-                        self.state.events.insert(i,(sender.clone(),*id,store::Event::Activation(token)));
+                    self.state.expire(Instant::now());
+                    let ticket = request.ticket;
+                    let token = service.tx.inbox.lock().activation.take_if(|(t,_)| *t == ticket).map(|(_,v)| v);
+                    if let Command::OpenNoticeApp(key) = request.command {
+                        if !opening && let Some(app) = self.state.app(key) {
+                            opening = true;
+                            let done = opened.clone();
+                            tokio::task::spawn_blocking(move || {
+                                let ok = app.open(token.as_deref());
+                                let _ = done.blocking_send((ticket, key, ok));
+                            });
+                        } else {
+                            feedback = Feedback::Stale;
+                            reply = Some((ticket, feedback));
+                        }
+                    } else {
+                        let i = self.state.events.len();
+                        feedback = self.state.command(request).err().unwrap_or(Feedback::Success);
+                        if let Some(token) = token && let Some((sender,id,store::Event::Action(_))) = self.state.events.get(i) {
+                            self.state.events.insert(i,(sender.clone(),*id,store::Event::Activation(token)));
+                        }
+                        reply = Some((ticket, feedback));
                     }
                 }
-                Some((generation,images))=rx.recv()=>{
+                Some((ticket, key, ok)) = results.recv() => {
+                    opening = false;
+                    feedback = if ok {
+                        self.state.opened(key);
+                        Feedback::Success
+                    } else {
+                        Feedback::Failed
+                    };
+                    reply = Some((ticket, feedback));
+                }
+                Some((generation,images,app))=rx.recv()=>{
                     resolving=false;
-                    self.state.icons(generation,images);
+                    self.state.resolved(generation,images,app);
                 }
                 incoming = self.calls.recv() => {
                     let call = incoming.ok_or(Feedback::Stale)?;

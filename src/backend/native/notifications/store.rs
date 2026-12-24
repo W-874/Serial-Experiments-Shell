@@ -4,6 +4,8 @@ use super::{
     Command, Feedback, Notice, NoticeUrgency, NotificationConfig, NotificationsSnapshot, Request,
     Result, revision,
 };
+use crate::launcher::NoticeApp;
+use std::sync::Arc;
 use std::{
     collections::VecDeque,
     sync::atomic::{AtomicU32, Ordering},
@@ -14,6 +16,7 @@ use std::{
 pub(super) struct Submission {
     pub replace: u32,
     pub icon_name: String,
+    pub desktop_id: Option<String>,
     pub art: Option<crate::backend::Artwork>,
     pub progress: Option<u8>,
     pub action_icons: bool,
@@ -34,6 +37,10 @@ pub(super) const MAX_ENTRIES: usize = 200;
 
 struct Entry {
     view: Notice,
+    desktop_id: Option<String>,
+    app: Option<Arc<NoticeApp>>,
+    held_for_actions: bool,
+    resolved: bool,
     unread: bool,
     sender: String,
     keys: Vec<String>,
@@ -193,9 +200,21 @@ impl Store {
             input.replace
         };
         let default = Duration::from_millis(u64::from(self.config.timeout_ms));
+        // The popup deadline limits screen time. Keep a live action in
+        // history unless its sender requested expiry or a transient card.
+        let held_for_actions = input.timeout == -1
+            && !input.transient
+            && !input.resident
+            && input.urgency != NoticeUrgency::Critical
+            && (input.default_action || !input.actions.is_empty());
         let lifetime = match input.timeout {
             0 => None,
-            -1 if input.urgency == NoticeUrgency::Critical || input.resident => None,
+            -1 if input.urgency == NoticeUrgency::Critical
+                || input.resident
+                || held_for_actions =>
+            {
+                None
+            }
             -1 => Some(default),
             millis => Some(Duration::from_millis(millis as u64)),
         };
@@ -213,6 +232,10 @@ impl Store {
             position,
             Entry {
                 paused: None,
+                held_for_actions,
+                resolved: false,
+                desktop_id: input.desktop_id,
+                app: None,
                 unread: !self.viewing,
                 view: Notice {
                     art: input.art,
@@ -230,6 +253,7 @@ impl Store {
                     active: true,
                     actions,
                     default_action: input.default_action,
+                    can_open_app: false,
                 },
                 keys,
                 sender,
@@ -281,16 +305,61 @@ impl Store {
         }
     }
 
-    pub fn icons(
+    // Only one lookup runs at a time. A replacement or expiry while it
+    // runs changes generation, so the next pass can retry the new card.
+    pub fn next_lookup(&self) -> Option<(usize, Vec<String>, Option<String>)> {
+        let row = self.entries.iter().find(|r| {
+            !r.resolved
+                && (r.desktop_id.is_some()
+                    || !r.view.icon_name.is_empty()
+                    || !r.view.action_icons.is_empty())
+        })?;
+        let names = std::iter::once(row.view.icon_name.clone())
+            .chain(row.view.action_icons.iter().cloned())
+            .collect();
+        Some((row.view.generation, names, row.desktop_id.clone()))
+    }
+
+    pub fn app(&self, generation: usize) -> Option<Arc<NoticeApp>> {
+        self.entries
+            .iter()
+            .find(|r| r.view.generation == generation)?
+            .app
+            .clone()
+    }
+
+    pub fn opened(&mut self, generation: usize) {
+        if let Some(row) = self
+            .entries
+            .iter_mut()
+            .find(|r| r.view.generation == generation)
+        {
+            row.unread = false;
+            let id = row.view.id;
+            self.hide(id);
+            self.balance(Instant::now());
+        }
+    }
+
+    pub fn resolved(
         &mut self,
         generation: usize,
         images: Vec<Option<crate::backend::Artwork>>,
+        app: Option<NoticeApp>,
     ) -> bool {
         if let Some(row) = self
             .entries
             .iter_mut()
             .find(|r| r.view.generation == generation)
         {
+            row.resolved = true;
+            if row.desktop_id.take().is_some() {
+                row.app = app.map(Arc::new);
+                row.view.can_open_app = row.app.is_some();
+                if row.view.can_open_app {
+                    self.revision = revision();
+                }
+            }
             let mut icons = images.into_iter();
             if row.view.art.is_none() {
                 row.view.art = icons.next().flatten()
@@ -306,6 +375,11 @@ impl Store {
         let mut changed = false;
         for row in &mut self.entries {
             if row.sender == sender && (row.view.default_action || !row.keys.is_empty()) {
+                if row.held_for_actions {
+                    let timeout = Duration::from_millis(self.config.timeout_ms.into());
+                    row.deadline = Some((Instant::now() + timeout, SystemTime::now() + timeout));
+                    row.held_for_actions = false;
+                }
                 row.keys.clear();
                 row.view.default_action = false;
                 row.view.actions.clear();

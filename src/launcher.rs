@@ -71,6 +71,49 @@ pub struct Entry {
     terms: search::Terms,
 }
 
+// Keep both the command and its file identity private to the worker.
+// Only the primary target of an installed graphical application is eligible.
+pub(crate) struct NoticeApp {
+    id: String,
+    source: desktop::Source,
+    target: exec::Target,
+}
+
+impl NoticeApp {
+    pub(crate) fn id(hint: &str) -> Option<String> {
+        let stem = hint.strip_suffix(".desktop").unwrap_or(hint);
+        (stem.len() <= 247
+            && stem.as_bytes().first()?.is_ascii_alphanumeric()
+            && !stem.contains("..")
+            && !stem.ends_with('.')
+            && stem
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.')))
+        .then(|| format!("{stem}.desktop"))
+    }
+
+    pub(crate) fn resolve(id: &str) -> Option<Self> {
+        let id = Self::id(id)?;
+        let entry = desktop::by_id(&id)?;
+        entry.target.graphical().then_some(Self {
+            id,
+            source: entry.source,
+            target: entry.target,
+        })
+    }
+
+    pub(crate) fn open(&self, token: Option<&str>) -> bool {
+        let Some(_permit) = Permit::acquire() else {
+            return false;
+        };
+        self.source.unchanged()
+            && self
+                .target
+                .start(&Settings::default(), &self.id, token)
+                .is_ok()
+    }
+}
+
 pub struct Action {
     pub name: String,
     pub icon: Option<String>,
@@ -164,7 +207,7 @@ impl Index {
             .name("ses-launch".into())
             .spawn(move || {
                 let result = if source.unchanged() {
-                    target.start(&settings, &id)
+                    target.start(&settings, &id, None)
                 } else {
                     Err("应用文件已变化，请重新打开启动器")
                 };

@@ -71,13 +71,13 @@ fn session_key(key: &str) -> bool {
             || (key.starts_with("XDG_") && key != "XDG_ACTIVATION_TOKEN"))
 }
 
-pub(super) fn start(cmd: &mut Command, id: &str) -> Result<(), &'static str> {
+pub(super) fn start(cmd: &mut Command, id: &str, token: Option<&str>) -> Result<(), &'static str> {
     let runner = match env::var_os("SES_SYSTEMD_RUN") {
         Some(path) => PathBuf::from(path),
         None if fs::read_to_string("/proc/self/cgroup").is_ok_and(|s| user_service(&s)) => {
             resolve("systemd-run").ok_or("用户服务找不到 systemd-run")?
         }
-        None => return reap::spawn(cmd).map_err(|_| "应用启动失败，请检查程序和工作目录"),
+        None => return reap::spawn(cmd, token).map_err(|_| "应用启动失败，请检查程序和工作目录"),
     };
     if !runner.is_absolute() {
         return Err("systemd-run 需要绝对路径");
@@ -92,9 +92,18 @@ pub(super) fn start(cmd: &mut Command, id: &str) -> Result<(), &'static str> {
         "--description=SES application", "--service-type=exec", "--property=ExitType=cgroup",
         "--property=TimeoutStartSec=10s", "--property=StandardOutput=null",
         "--property=StandardError=null",
-        "--property=UnsetEnvironment=SES_SYSTEMD_RUN WAYLAND_SOCKET DESKTOP_STARTUP_ID XDG_ACTIVATION_TOKEN",
+        if token.is_some() {
+            "--property=UnsetEnvironment=SES_SYSTEMD_RUN WAYLAND_SOCKET DESKTOP_STARTUP_ID"
+        } else {
+            "--property=UnsetEnvironment=SES_SYSTEMD_RUN WAYLAND_SOCKET DESKTOP_STARTUP_ID XDG_ACTIVATION_TOKEN"
+        },
         "--expand-environment=no", "--same-dir",
     ]).arg(format!("--unit={}", unit_name(id, u64::from_ne_bytes(nonce))));
+    if let Some(token) = token {
+        launch
+            .env("XDG_ACTIVATION_TOKEN", token)
+            .arg("--setenv=XDG_ACTIVATION_TOKEN");
+    }
     if let Some(dir) = cmd.get_current_dir() {
         launch.current_dir(dir);
     }

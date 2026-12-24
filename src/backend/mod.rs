@@ -130,6 +130,7 @@ pub enum Command {
     Clear,
     Dismiss(usize),
     InvokeNotice(usize, Option<usize>),
+    OpenNoticeApp(usize),
     TrayActivate(u64),
     TraySecondary(u64),
     TrayMenu(u64),
@@ -161,7 +162,9 @@ pub(crate) fn provider(command: Command) -> Option<Provider> {
         | TraySelect(_)
         | TrayBack
         | TrayClose => Some(Provider::Tray),
-        Quiet | Clear | Dismiss(_) | InvokeNotice(_, _) => Some(Provider::Notifications),
+        Quiet | Clear | Dismiss(_) | InvokeNotice(_, _) | OpenNoticeApp(_) => {
+            Some(Provider::Notifications)
+        }
         Set(Slider::Brightness, _) => Some(Provider::Backlight),
         PlayPause | Skip(_) | Seek(_) | CyclePlayer | AutoPlayer => Some(Provider::Media),
         Wifi
@@ -200,8 +203,9 @@ pub struct Approval<'a> {
 pub trait Backend {
     fn state(&self) -> &State;
     fn send(&mut self, command: Command) -> Result<(), &'static str>;
-    fn invoke_notice(&mut self, cmd: Command, _token: String) -> Result<(), &'static str> {
-        self.send(cmd)
+    fn invoke_notice(&mut self, cmd: Command, _token: Option<String>) -> Result<u64, &'static str> {
+        self.send(cmd)?;
+        Ok(0)
     }
     /// A native adapter may complete asynchronously. Keep the consumer
     /// alive until it returns the corresponding ticket, even without a Bar.

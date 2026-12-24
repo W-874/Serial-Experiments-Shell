@@ -48,7 +48,7 @@ modules.audio.enable = true
 
 勿扰模式和 `popups = false` 只隐藏弹窗，[通知](modules/notifications.zh-CN.md)仍会进入列表。想停止接收就关闭 `modules.notifications`。SES 会等待 `org.freedesktop.Notifications` 名称空出。只有实际发给 SES 的通知会进入[内存列表](../src/backend/native/notifications/store.rs)，默认保留最多 50 条已过期的消息。失去总线名称或退出会清空列表。
 
-弹窗消失后，通知可能仍然有效。临时通知过期后会移除，其他通知可以留在历史中，操作按钮失效，直到手动移除或清空。文字和图标由应用提供，通知按钮和[托盘菜单](modules/tray.zh-CN.md)可能让对应程序执行操作。点击前留意来源。
+弹窗消失后，通知可能仍然有效。临时通知过期后会移除，其他通知可以留在历史中，操作按钮失效，直到手动移除或清空。发送方可以指定应用 ID。点击通知可能启动与该 ID 匹配的本机应用。SES 不会把通知里的文字、网址或路径当作启动命令。文字和图标由应用提供，通知按钮和[托盘菜单](modules/tray.zh-CN.md)可能让对应程序执行操作。点击前留意来源。
 
 ## 文件与命令
 

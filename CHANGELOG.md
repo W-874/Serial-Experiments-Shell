@@ -10,7 +10,7 @@ The bar adapts to missing batteries, backlights and Bluetooth adapters. Power pr
 
 Change backgrounds with `ses wallpaper set` and check what each screen displays with `ses wallpaper get --json`. The `daily` preset supports this without a rebuild. Home Manager can install SES without taking over a file. Clipboard history and open searches survive unrelated edits.
 
-Notification buttons now sit on the card. Panels leave clicks on other displays alone. Search fields support selection and clipboard editing. The tray accepts high-resolution icons. Volume above the limit steps down gradually.
+Click notification text to run the original action or open the matching app. Use the arrow beside the time to expand the message separately. Panels leave clicks on other displays alone. Search fields support selection and clipboard editing. The tray accepts high-resolution icons. Volume above the limit steps down gradually.
 
 The [quick start](manual/getting-started/tutorial.md) now begins with a real desktop session. New guides cover autostart, Nix image paths, keyboard shortcuts and scripting. The handbook also includes new desktop screenshots, a glossary and a symptom-based troubleshooting guide.
 

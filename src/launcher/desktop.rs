@@ -75,13 +75,13 @@ struct Scan {
     commands: usize,
 }
 
-pub(super) fn load() -> (Vec<Entry>, Option<Changes>) {
+fn new_scan(changes: Option<Changes>) -> Scan {
     let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .into_iter()
         .find_map(|k| env::var(k).ok().filter(|s| !s.is_empty()))
         .unwrap_or_default();
-    let mut scan = Scan {
-        changes: Changes::new(),
+    Scan {
+        changes,
         locales: locales(&locale),
         desktops: env::var("XDG_CURRENT_DESKTOP")
             .unwrap_or_default()
@@ -96,7 +96,25 @@ pub(super) fn load() -> (Vec<Entry>, Option<Changes>) {
         paths: MAX_PATHS,
         input: INPUT_LIMIT,
         commands: COMMAND_LIMIT,
-    };
+    }
+}
+
+// A notification can name one desktop ID, never a path, query or command.
+// The first existing file masks lower-priority copies even if it is hidden.
+pub(super) fn by_id(id: &str) -> Option<Entry> {
+    for dir in crate::data_dirs() {
+        let path = dir.join("applications").join(id);
+        match fs::symlink_metadata(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return None,
+            Ok(_) => return new_scan(None).read(&path, &fs::metadata(&path).ok()?, id.to_owned()),
+        }
+    }
+    None
+}
+
+pub(super) fn load() -> (Vec<Entry>, Option<Changes>) {
+    let mut scan = new_scan(Changes::new());
     for dir in crate::data_dirs() {
         let root = dir.join("applications");
         scan.walk(&root, &root, 0);
