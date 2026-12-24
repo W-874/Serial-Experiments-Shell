@@ -94,10 +94,10 @@ def shot(s, shots, name):
         s.shot(shots / f"private-{name}.png")
 
 
-def wheel_up(s, x):
+def wheel_up(s, x, y=12):
     # Sway turns both press and release of button4 into a full axis event.
     # Exactly one event should produce one two-point adjustment.
-    s.swaymsg(f"seat seat0 cursor set {x} 12")
+    s.swaymsg(f"seat seat0 cursor set {x} {y}")
     s.swaymsg("seat seat0 cursor press button4")
 
 
@@ -151,6 +151,12 @@ def exercise(s, shots):
     add_devices(s)
     expect(s, outputs=2, inputs=2, volume=50, micOn=True, micVolume=41)
     shot(s, shots, "audio-devices")
+    controls = panel(s, "control-center")
+    wheel_up(s, controls["x"] + controls["width"] // 2, controls["y"] + 36)
+    expect(s, micVolume=43, micOn=True, muted=False, volume=50)
+    assert "43%" in ctl(s, "get-source-volume", "in_a")
+    assert "no" in ctl(s, "get-source-mute", "in_a").lower()
+    assert "50%" in ctl(s, "get-sink-volume", "out_a")
     s.ses("close")
     before = expect(s, muted=False)
     wheel_up(s, 1300)
