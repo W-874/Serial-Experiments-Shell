@@ -38,6 +38,7 @@ in
       default = null;
       example = lib.literalExpression ''
         {
+          version = 2;
           modules.tray.enable = true;
           layout.right = [ "tray" "audio" ];
           outputs."DP-1".layout.height = 30;
@@ -48,7 +49,8 @@ in
         }
       '';
       description = ''
-        Native SES settings. A null value leaves the file unmanaged.
+        Native SES settings, for example inputs.ses.presets.daily.
+        Leave both settings and configFile null to keep a handwritten file.
         An empty set enables no optional modules. Runtime relative paths
         start in the installed configuration directory.
         Use Nix paths for public assets. Never include credentials or

@@ -43,8 +43,9 @@ in
       partOf = [ cfg.systemd.target ];
       unitConfig = {
         ConditionEnvironment = "WAYLAND_DISPLAY";
-        # Defer to a user's own configuration and session management.
-        ConditionPathExists = "!%E/ses/config.toml";
+        # Without managed settings SES itself loads the user's XDG file.
+        # An explicit system path must never override a personal file.
+        ConditionPathExists = lib.mkIf common.managed "!%E/ses/config.toml";
       };
       enableDefaultPath = false;
       reloadTriggers = lib.optional common.managed common.configFile;
