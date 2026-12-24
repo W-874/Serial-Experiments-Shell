@@ -175,6 +175,7 @@ pub struct Panel {
     pub output: String,
     pub root: Module,
     pub(crate) keyboard_open: bool,
+    tray_all: bool,
     pub location: Location,
     pub month: NaiveDate,
     pub notification_offset: usize,

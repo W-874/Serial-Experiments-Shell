@@ -403,6 +403,7 @@ impl Shell {
             output: output.into(),
             root: module,
             keyboard_open: false,
+            tray_all: false,
             location: Location::new(page),
             month: self.now.date().with_day(1).unwrap(),
             notification_offset: 0,

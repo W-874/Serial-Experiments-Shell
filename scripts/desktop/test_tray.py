@@ -506,14 +506,25 @@ async def local(s, app, other, shots):
     await status(s, entries=1, menu=True)
     await asyncio.to_thread(s.click, 1352, 12)
     await asyncio.to_thread(s.wait, lambda st: st["panel"] is None, "same app closes")
+    # The shortcut lists both applications even when both fit the bar.
+    # Do not send AboutToShow to an arbitrary application on open.
+    requests = [item.calls["AboutToShow"] for item in (peer, other)]
     await open_panel(s, "tray")
+    listed = await status(s, menu=False, entries=0)
+    assert listed["outputs"][0]["panel"]["height"] == 139
+    assert [item.calls["AboutToShow"] for item in (peer, other)] == requests
+    await keys(s, "Home", "Return")
     await status(s, menu=True, entries=4)
     await keys(s, "Page_Down")
     await status(s, menu=True, entries=1)
     await keys(s, "Page_Up")
     await status(s, menu=True, entries=4)
     await keys(s, "Left")
-    await asyncio.to_thread(s.wait, lambda st: st["panel"] is None, "keyboard direct menu closed")
+    await status(s, menu=False, entries=0)
+    await asyncio.to_thread(s.wait, lambda st: (st["outputs"][0]["panel"] or {}).get("height") == 139,
+                            "back to all tray applications")
+    await keys(s, "Escape")
+    await asyncio.to_thread(s.wait, lambda st: st["panel"] is None, "keyboard tray list closed")
     await status(s, menu=False, entries=0, icons=2)
     reads = peer.calls["GetLayout"]
     peer.layout()

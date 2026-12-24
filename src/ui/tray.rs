@@ -1,5 +1,5 @@
-//! A visible item leads straight to its DBusMenu. Only the part of the tray
-//! that did not fit on this output needs an application list.
+//! Bar icons open individual menus and the arrow lists folded items.
+//! The control center and keyboard shortcut can also list all applications.
 use super::{Action, Key, Page, Shell, View};
 use crate::{
     backend::{Command, Provider, State, Status, TrayItem},
@@ -24,6 +24,12 @@ pub(super) struct Pick {
 }
 
 impl Shell {
+    fn all_tray_items(&self) -> bool {
+        self.panel
+            .as_ref()
+            .is_some_and(|p| p.root != Tray || p.tray_all)
+    }
+
     pub(crate) fn tray_item(&mut self, output: &str, token: u64, context: bool) {
         let Some(item) = self
             .state()
@@ -71,21 +77,22 @@ impl Shell {
     }
 
     pub(super) fn tray_overflow(&mut self, output: &str) {
-        if self.tray_pick.is_some()
-            && self
-                .panel
-                .as_ref()
-                .is_some_and(|p| p.output == output && p.root == Tray)
+        if let Some(p) = &mut self.panel
+            && p.output == output
+            && p.root == Tray
+            && (self.tray_pick.is_some() || p.tray_all)
         {
-            self.return_to_overflow();
+            p.tray_all = false;
+            self.return_to_list();
         } else {
             self.open(output, Tray, true);
         }
     }
 
-    fn return_to_overflow(&mut self) {
-        self.tray_pick = None;
-        self.command(Command::TrayClose);
+    fn return_to_list(&mut self) {
+        if self.tray_pick.take().is_some() {
+            self.command(Command::TrayClose);
+        }
         self.reset_tray_focus();
     }
 
@@ -102,8 +109,8 @@ impl Shell {
         {
             self.command(Command::TrayBack);
             self.reset_tray_focus();
-        } else if pick.folded {
-            self.return_to_overflow();
+        } else if pick.folded || self.all_tray_items() {
+            self.return_to_list();
         } else {
             self.close();
         }
@@ -111,33 +118,36 @@ impl Shell {
     }
 
     pub(crate) fn open_tray(&mut self, output: &str, layout: &Layout, toggle: bool) -> bool {
-        if !self.available(Tray) {
+        if !self.available(Tray) || !self.cfg.on_output(output, Tray) {
             return false;
         }
-        if self
+        let same = self
             .panel
             .as_ref()
-            .is_some_and(|p| p.root == Tray && p.output == output)
-        {
-            if toggle {
-                self.close();
+            .is_some_and(|p| p.root == Tray && p.output == output);
+        if same && toggle {
+            self.close();
+            return true;
+        }
+        let items = &self.state().tray.items;
+        if items.is_empty() {
+            return false;
+        }
+        // Preserve the existing shortcut for a single visible application.
+        // Opening a multi-item tray must never send a menu request by itself.
+        if items.len() == 1 && layout.tray_visible == 1 {
+            if !same {
+                self.tray_item(output, items[0].token, true);
             }
             return true;
         }
-        let sys = self.state();
-        if sys.tray.items.len() > layout.tray_visible {
-            return self.open(output, Tray, false);
-        }
-        let Some(item) = sys
-            .tray
-            .items
-            .iter()
-            .find(|it| it.has_menu)
-            .or_else(|| sys.tray.items.first())
-        else {
+        if !self.open(output, Tray, false) {
             return false;
-        };
-        self.tray_item(output, item.token, true);
+        }
+        if let Some(p) = &mut self.panel {
+            p.tray_all = true;
+        }
+        self.return_to_list();
         true
     }
 
@@ -194,7 +204,12 @@ impl Shell {
         let sys = self.state();
         let data = &sys.tray;
         let Some(mut pick) = self.tray_pick else {
-            if data.items.len() <= layout.tray_visible {
+            let empty = data.items.is_empty()
+                || (!self.all_tray_items() && data.items.len() <= layout.tray_visible);
+            if empty
+                && let Some(panel) = &mut self.panel
+                && !panel.pop()
+            {
                 self.close();
             }
             return;
@@ -242,11 +257,19 @@ impl View<'_> {
                     self.theme.foreground
                 },
             );
-            for left in [x - 7, x + 1] {
-                for top in [y - 7, y + 1] {
-                    self.frame.scene.fill(Rect::new(left, top, 6, 6), color);
-                }
-            }
+            // An unavailable icon should still be distinguishable by title.
+            let letter = item
+                .title
+                .chars()
+                .find(|c| !c.is_whitespace())
+                .unwrap_or('?');
+            self.frame.scene.text(
+                Rect::new(x - 10, y - 10, 20, 20),
+                letter.to_string(),
+                14,
+                color,
+                Align::Center,
+            );
         }
         if item.attention {
             self.frame.scene.fill(
@@ -296,9 +319,14 @@ impl View<'_> {
         let feedback = sys.health(Provider::Tray).feedback;
         let w = self.w();
         let Some(pick) = shell.tray_pick else {
-            self.heading("更多应用", None, None);
+            let all = shell.all_tray_items();
+            self.heading(if all { "系统托盘" } else { "更多应用" }, None, None);
             let mut y = 46;
-            for item in data.items.iter().skip(layout.tray_visible) {
+            for item in data
+                .items
+                .iter()
+                .skip(if all { 0 } else { layout.tray_visible })
+            {
                 let active = self.target(
                     Rect::new(0, y, w, 43),
                     Action::TrayItem(item.token),
@@ -333,7 +361,7 @@ impl View<'_> {
             self.message(27, note);
             return 55;
         };
-        let mut y = if data.can_back || pick.folded {
+        let mut y = if data.can_back || pick.folded || shell.all_tray_items() {
             self.back_heading(&current.title);
             46
         } else {
