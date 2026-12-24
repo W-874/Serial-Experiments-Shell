@@ -87,6 +87,8 @@ pub struct Layout {
 #[derive(Clone, Debug, Default)]
 pub struct Capabilities {
     pub clock_width: i32,
+    pub title_width: Option<i32>,
+    pub media_width: Option<i32>,
     pub workspaces: usize,
     pub tray_items: usize,
     /// Indexed by Module. None means the icon has no accompanying text.
@@ -176,15 +178,6 @@ fn right_slots(
         })
         .collect::<Vec<_>>();
     let mut need = right.iter().map(|slot| slot.rect.w).sum::<i32>();
-    // Take only the necessary whole cells from the tray. Its last remaining
-    // cell becomes the overflow button if not all applications fit.
-    if need > limit
-        && let Some(tray) = right.iter_mut().find(|s| s.module == Tray)
-    {
-        let cells = ((need - limit + TRAY_CELL - 1) / TRAY_CELL).min(tray.rect.w / TRAY_CELL - 1);
-        need -= cells * TRAY_CELL;
-        tray.rect.w -= cells * TRAY_CELL;
-    }
     // Shrink values before dropping entire actions. Keep connection and panel
     // navigation reachable for as long as the physical space permits.
     for slot in right.iter_mut().filter(|s| s.value) {
@@ -194,6 +187,14 @@ fn right_slots(
         need -= slot.rect.w - STATUS_CELL;
         slot.rect.w = STATUS_CELL;
         slot.value = false;
+    }
+    // Preserve whole tray cells. The last remaining cell becomes overflow.
+    if need > limit
+        && let Some(tray) = right.iter_mut().find(|s| s.module == Tray)
+    {
+        let cells = ((need - limit + TRAY_CELL - 1) / TRAY_CELL).min(tray.rect.w / TRAY_CELL - 1);
+        need -= cells * TRAY_CELL;
+        tray.rect.w -= cells * TRAY_CELL;
     }
     for m in [
         Nearby, Mic, Night, Display, Keyboard, Lock, Tray, Clipboard, Bluetooth, Brightness,
@@ -244,7 +245,25 @@ impl Layout {
         let height = if bar.enable { bar.height as i32 } else { 0 };
         let clock = bar.enable && bar.center.contains(&Clock) && caps.allows(cfg, Clock);
         let center_width = if clock { 64.min(total) } else { 0 };
-        let left_limit = (total - center_width) / 2;
+        let left_limit = if clock {
+            (total - center_width) / 2
+        } else {
+            // Without a center group the title may use any remaining space.
+            // Measure controls first so variable text cannot displace them.
+            let reserved = bar
+                .left
+                .iter()
+                .filter(|&&m| caps.allows(cfg, m))
+                .map(|m| match m {
+                    Launcher => 37,
+                    Workspaces => 32,
+                    _ => 0,
+                })
+                .sum::<i32>()
+                .min(total);
+            let right = right_slots(&bar, cfg, caps, total, total - reserved, true);
+            right.first().map_or(total, |s| s.rect.x)
+        };
         let mut slots = Vec::new();
         let mut x = 0;
         if bar.enable {
@@ -335,8 +354,14 @@ impl Layout {
                     Module::PERCENTAGES.contains(&module) && !bar.icon_only.contains(&module)
                 });
                 let width = match module {
-                    Title => (total / 3).clamp(48, 480),
-                    Media => (total / 6).clamp(44, 220),
+                    Title => caps
+                        .title_width
+                        .unwrap_or(480)
+                        .clamp(48, (total / 3).clamp(48, 480)),
+                    Media => caps
+                        .media_width
+                        .map_or(STATUS_CELL, |w| w.clamp(70, (total / 6).clamp(70, 220))),
+                    Controls if collection.is_empty() => 0,
                     Clock => caps.clock_width.max(64),
                     Workspaces => 32 * caps.workspaces.min(32) as i32,
                     Launcher => 37,
@@ -356,22 +381,30 @@ impl Layout {
                 regions.push(region);
             }
         }
-        let sum = |slots: &[Slot]| slots.iter().map(|s| s.rect.w).sum::<i32>();
-        let mut excess = sum(&slots) - total;
-        for (m, min, unit) in [
-            (Title, 48, 1),
-            (Media, STATUS_CELL, 1),
-            (Tray, TRAY_CELL, TRAY_CELL),
-            (Workspaces, 32, 32),
-            (Clock, 64, 1),
-            (Title, 0, 1),
-        ] {
-            if excess <= 0 {
-                break;
-            }
-            if let Some(s) = slots.iter_mut().find(|s| s.module == m) {
-                let diff = ((excess + unit - 1) / unit * unit).min((s.rect.w - min).max(0));
+        // Short labels should not reserve the maximum label width. Where
+        // possible, condense longer labels before shifting the center group.
+        let mut widths = [0; 3];
+        for (s, &i) in slots.iter().zip(&regions) {
+            widths[i] += s.rect.w;
+        }
+        let mut excess = widths.iter().sum::<i32>() - total;
+        for (module, min) in [(Title, 48), (Media, STATUS_CELL)] {
+            if let Some((s, &region)) = slots
+                .iter_mut()
+                .zip(&regions)
+                .find(|(s, _)| s.module == module)
+            {
+                let drift = if region != 1 && widths[1] > 0 {
+                    widths[region] - (total - widths[1]) / 2
+                } else {
+                    0
+                };
+                let mut diff = excess.max(drift).max(0).min(s.rect.w - min);
+                if module == Media && s.rect.w - diff < 70 {
+                    diff = s.rect.w - STATUS_CELL;
+                }
                 s.rect.w -= diff;
+                widths[region] -= diff;
                 excess -= diff;
             }
         }
@@ -383,34 +416,71 @@ impl Layout {
             s.rect.w = STATUS_CELL;
             s.value = false;
         }
-        if excess > 0 && !slots.iter().any(|s| s.module == Controls) && cfg.local(Controls) {
-            slots.push(Slot {
-                module: Controls,
-                rect: Rect::new(0, 0, STATUS_CELL, h),
-                value: false,
-            });
-            regions.push(2);
-            excess += STATUS_CELL;
-        }
-        for s in slots
-            .iter_mut()
-            .rev()
-            .filter(|s| s.module != Controls && s.module != Tray)
-        {
+        for (m, min, unit) in [
+            (Tray, TRAY_CELL, TRAY_CELL),
+            (Workspaces, 32, 32),
+            (Clock, 64, 1),
+        ] {
             if excess <= 0 {
                 break;
             }
-            if s.module.control_item() && !collection.pinned.contains(&s.module) {
-                collection.automatic.insert(0, s.module);
+            if let Some(s) = slots.iter_mut().find(|s| s.module == m) {
+                let diff = ((excess + unit - 1) / unit * unit).min((s.rect.w - min).max(0));
+                s.rect.w -= diff;
+                excess -= diff;
             }
-            excess -= s.rect.w;
-            s.rect.w = 0;
+        }
+        // A hidden control center, or an explicitly empty right group, must
+        // stay hidden. Only make room for a button in a configured location.
+        let controls = slots.iter().position(|s| s.module == Controls);
+        if excess > 0 {
+            for module in [
+                Title,
+                Nearby,
+                Night,
+                Mic,
+                Lock,
+                Calendar,
+                PowerProfiles,
+                Clipboard,
+                Media,
+                Bluetooth,
+                Brightness,
+                Battery,
+                Notifications,
+                Power,
+                Network,
+                Audio,
+                Launcher,
+                Workspaces,
+                Clock,
+                Tray,
+                Controls,
+            ] {
+                if excess <= 0 {
+                    break;
+                }
+                if let Some(s) = slots.iter_mut().find(|s| s.module == module) {
+                    excess -= s.rect.w;
+                    s.rect.w = 0;
+                    if module.control_item()
+                        && cfg.control_center.auto_collect
+                        && cfg.local(Controls)
+                        && !collection.pinned.contains(&module)
+                    {
+                        collection.automatic.push(module);
+                        if let Some(i) = controls
+                            && slots[i].rect.w == 0
+                        {
+                            slots[i].rect.w = STATUS_CELL;
+                            excess += STATUS_CELL;
+                        }
+                    }
+                }
+            }
         }
         let mut widths = [0; 3];
-        for (s, &i) in slots.iter_mut().zip(&regions) {
-            if s.module == Controls && collection.is_empty() {
-                s.rect.w = 0;
-            }
+        for (s, &i) in slots.iter().zip(&regions) {
             widths[i] += s.rect.w;
         }
         let [left, center, right] = widths;
@@ -500,7 +570,7 @@ mod tests {
         );
         assert_eq!(l.collection.pinned, [Mic, Night, Display, Keyboard, Lock]);
         assert!(l.collection.automatic.is_empty());
-        let mut c = Config::parse(include_str!("../example.toml")).unwrap();
+        let mut c = Config::parse(include_str!("../fixtures/legacy/example.toml")).unwrap();
         assert_eq!(
             measure(&c, 1366).collection.automatic,
             [Bluetooth, Brightness]
@@ -628,6 +698,86 @@ mod tests {
             assert!(compact.slots[i + 1..].iter().all(|s| s.value));
             limit -= full.slot(module).unwrap().w - 35;
         }
+    }
+
+    #[test]
+    fn variable_text_yields_before_actions_and_percentages_before_tray() {
+        let cfg = Config::parse(
+            "version=2\nlayout.left=['window-title','media']\n\
+             layout.center=['clock']\nlayout.right=['tray','audio']",
+        )
+        .unwrap();
+        let mut caps = Capabilities {
+            title_width: Some(2_000),
+            media_width: Some(2_000),
+            tray_items: 6,
+            ..Default::default()
+        };
+        caps.percentages[Audio as usize] = Some(50);
+        let at = |caps: &Capabilities, w| Layout::measure(&cfg, caps, "A", w);
+        for width in [1024, 1280, 1366, 1920] {
+            let l = at(&caps, width);
+            assert_eq!(l.slot(Clock).unwrap().cx(), width / 2);
+            assert_eq!(l.tray_visible, 6);
+        }
+        let exact = 48 + STATUS_CELL + 64 + 6 * TRAY_CELL + STATUS_CELL;
+        let l = at(&caps, exact);
+        assert_eq!(l.slot(Title).unwrap().w, 48);
+        assert_eq!(l.slot(Media).unwrap().w, STATUS_CELL);
+        assert_eq!(l.slot(Audio).unwrap().w, STATUS_CELL);
+        assert_eq!(l.tray_visible, 6);
+        assert_eq!(at(&caps, exact - 1).tray_visible, 4);
+        caps.media_width = None;
+        caps.title_width = Some(60);
+        let short = at(&caps, 1280);
+        assert_eq!(short.slot(Media).unwrap().w, STATUS_CELL);
+        assert_eq!(short.slot(Title).unwrap().w, 60);
+    }
+
+    #[test]
+    fn narrow_groups_never_overlap_or_reinsert_a_hidden_control_center() {
+        let caps = Capabilities {
+            tray_items: 48,
+            workspaces: 20,
+            ..Default::default()
+        };
+        let config = "version=2\nlayout.left=['launcher','workspaces','control-center']\n\
+                      layout.center=['clock']\nlayout.right=['audio','network','tray','power']";
+        let cfg = Config::parse(config).unwrap();
+        for width in 1..=1920 {
+            let layout = Layout::measure(&cfg, &caps, "A", width);
+            let mut end = 0;
+            for slot in layout.slots {
+                assert!(slot.rect.x >= end, "overlap at {width}");
+                end = slot.rect.x + slot.rect.w;
+                assert!(end <= width);
+            }
+        }
+        let narrow = Layout::measure(&cfg, &caps, "A", 180);
+        assert!(narrow.slot(Controls).is_some());
+        assert!(narrow.collection.automatic.contains(&Power));
+        let empty = Config::parse(&format!("{config}\nlayout.control-center=[]")).unwrap();
+        let layout = Layout::measure(&empty, &caps, "A", 180);
+        assert!(layout.collection.is_empty());
+        assert!(layout.slot(Controls).is_none());
+        let cfg = Config::parse(
+            "version=2\nlayout.left=['launcher','workspaces','audio','network','power','clock','tray']\n\
+             layout.right=[]\nlayout.hidden=['control-center']\nmodules.control-center.enable=true"
+        ).unwrap();
+        assert!(
+            Layout::measure(&cfg, &caps, "A", 180)
+                .slot(Controls)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn legacy_bar_without_center_reserves_only_real_actions() {
+        let cfg =
+            Config::parse("[bar]\nleft=['window-title']\ncenter=[]\nright=['power']").unwrap();
+        let l = measure(&cfg, 1024);
+        assert_eq!(l.slot(Title).unwrap().w, 1024 - STATUS_CELL);
+        assert_eq!(l.slot(Power).unwrap().x, 1024 - STATUS_CELL);
     }
 
     #[test]
