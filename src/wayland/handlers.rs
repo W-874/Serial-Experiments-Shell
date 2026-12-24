@@ -154,6 +154,8 @@ impl OutputHandler for App {
         let Some((w, h)) = size.filter(|&(w, h)| w > 0 && h > 0) else {
             return;
         };
+        // A newly connected output may be the only clock showing seconds.
+        self.next_minute = None;
         self.feed.update_output(&output, &name);
         if let Some(screen) = self.screens.iter_mut().find(|s| s.output == output) {
             if screen.name != name {
@@ -199,6 +201,7 @@ impl OutputHandler for App {
         self.dirty = true;
     }
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, output: WlOutput) {
+        self.next_minute = None;
         self.feed.remove_output(&output);
         self.screens.retain(|s| s.output != output);
         self.last_output = self

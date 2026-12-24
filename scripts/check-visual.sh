@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Keep localized weekday labels deterministic across build hosts.
+export LC_ALL=C.UTF-8
 binary=${1:-target/release/ses}
 ref=tests/fixtures/screenshots
 if (( $# > 1 )); then
