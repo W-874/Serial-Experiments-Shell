@@ -432,7 +432,7 @@ impl App {
                     let module = match slider {
                         Slider::Volume => Module::Audio,
                         Slider::Brightness => Module::Brightness,
-                        Slider::App(_) => return,
+                        Slider::App(_) | Slider::Microphone => return,
                     };
                     if self
                         .shell
@@ -526,6 +526,7 @@ impl PointerHandler for App {
                 continue;
             }
             if matches!(ev.kind, Leave { .. }) {
+                self.wheel = Wheel::default();
                 if self.hover.take().is_some() {
                     self.dirty = true;
                 }
@@ -643,30 +644,47 @@ impl PointerHandler for App {
                         self.dirty = true;
                     }
                 }
-                Axis { vertical, .. } => {
-                    let delta = if vertical.value120 != 0 {
-                        vertical.value120.signum()
-                    } else if vertical.discrete != 0 {
-                        vertical.discrete.signum()
-                    } else if vertical.absolute != 0. {
-                        vertical.absolute.signum() as i32
-                    } else {
-                        continue;
-                    };
-                    if let Some(Action::TrayItem(i)) = target.map(|t| &t.action) {
-                        self.shell.command(Command::TrayScroll(*i, -delta * 120));
-                    } else if role == Role::Bar {
-                        match target.map(|t| &t.action) {
-                            Some(Action::Entry(Module::Audio)) => {
-                                self.shell.adjust(Slider::Volume, -delta * 2)
-                            }
-                            Some(Action::Entry(Module::Brightness)) => {
-                                self.shell.adjust(Slider::Brightness, -delta * 2)
-                            }
-                            _ => continue,
+                Axis {
+                    vertical,
+                    source,
+                    time,
+                    ..
+                } => {
+                    let action = target.map(|t| &t.action);
+                    let control = match action {
+                        Some(Action::TrayItem(token)) => Control::Tray(*token),
+                        Some(Action::Entry(Module::Mic) | Action::Device(Command::Mic)) => {
+                            Control::Level(Slider::Microphone)
                         }
-                    } else {
-                        self.shell.scroll(&frame, delta, Some((x, y)));
+                        Some(
+                            Action::Entry(Module::Audio) | Action::Page(Page::Main(Module::Audio)),
+                        ) => Control::Level(Slider::Volume),
+                        Some(
+                            Action::Entry(Module::Brightness)
+                            | Action::Page(Page::Main(Module::Brightness)),
+                        ) => Control::Level(Slider::Brightness),
+                        Some(Action::Adjust(slider)) => Control::Level(*slider),
+                        _ if role == Role::Bar => {
+                            self.wheel = Wheel::default();
+                            continue;
+                        }
+                        _ if frame.notification_area.is_some_and(|r| r.contains(x, y)) => {
+                            Control::Notices
+                        }
+                        _ => Control::List,
+                    };
+                    let delta = self
+                        .wheel
+                        .steps((index, role, control, source), time, vertical);
+                    if delta == 0 {
+                        continue;
+                    }
+                    match control {
+                        Control::Tray(i) => {
+                            self.shell.command(Command::TrayScroll(i, -delta * 120))
+                        }
+                        Control::Level(slider) => self.shell.adjust(slider, -delta * 2),
+                        _ => self.shell.scroll(&frame, delta, Some((x, y))),
                     }
                     self.hover = None;
                     self.dirty = true;
@@ -674,5 +692,149 @@ impl PointerHandler for App {
                 _ => {}
             }
         }
+    }
+}
+
+use smithay_client_toolkit::seat::pointer::AxisScroll;
+use wayland_client::protocol::wl_pointer::AxisSource;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Control {
+    Tray(u64),
+    Level(Slider),
+    Notices,
+    List,
+}
+
+type Destination = (usize, Role, Control, Option<AxisSource>);
+
+#[derive(Default)]
+pub(super) struct Wheel {
+    target: Option<Destination>,
+    time: u32,
+    remainder: f64,
+}
+
+impl Wheel {
+    fn steps(&mut self, target: Destination, time: u32, axis: AxisScroll) -> i32 {
+        // SCTK already merges the components of one axis frame. Never add
+        // the pixel fallback on top of either wheel representation.
+        if self.target != Some(target) || time.wrapping_sub(self.time) > 400 {
+            self.remainder = 0.;
+        }
+        self.target = Some(target);
+        self.time = time;
+        // Some legacy wheel bridges report one discrete tick in value120
+        // alongside a full pixel step. A genuine 1/120 tick is subpixel.
+        let distance = if matches!(target.3, Some(AxisSource::Wheel | AxisSource::WheelTilt))
+            && axis.value120.unsigned_abs() == 1
+            && axis.absolute.abs() >= 10.
+        {
+            f64::from(axis.value120)
+        } else if axis.value120 != 0 {
+            f64::from(axis.value120) / 120.
+        } else if axis.discrete != 0 {
+            f64::from(axis.discrete)
+        } else {
+            let pixels = match target.3 {
+                Some(AxisSource::Wheel | AxisSource::WheelTilt) => 10.,
+                _ if matches!(target.2, Control::Level(_)) => 24.,
+                _ => 16.,
+            };
+            axis.absolute / pixels
+        };
+        let mut total = self.remainder + distance;
+        if (total - total.round()).abs() < 1e-12 {
+            total = total.round();
+        }
+        self.remainder = if axis.stop { 0. } else { total.fract() };
+        (total as i32).clamp(-8, 8)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn scroll_uses_one_representation_and_separates_controls_and_gestures() {
+        let mut wheel = Wheel::default();
+        let volume = (
+            0,
+            Role::Panel,
+            Control::Level(Slider::Volume),
+            Some(AxisSource::Finger),
+        );
+        let mic = (
+            0,
+            Role::Panel,
+            Control::Level(Slider::Microphone),
+            Some(AxisSource::Finger),
+        );
+        let pixels = |absolute| AxisScroll {
+            absolute,
+            ..Default::default()
+        };
+        for i in 0..23 {
+            assert_eq!(wheel.steps(volume, i, pixels(1.)), 0);
+        }
+        assert_eq!(wheel.steps(mic, 24, pixels(1.)), 0);
+        assert_eq!(wheel.steps(mic, 25, pixels(23.)), 1);
+        assert_eq!(
+            wheel.steps(
+                mic,
+                27,
+                AxisScroll {
+                    stop: true,
+                    ..pixels(20.)
+                }
+            ),
+            0
+        );
+        assert_eq!(wheel.steps(mic, 28, pixels(9.)), 0);
+        assert_eq!(wheel.steps(mic, 550, pixels(18.)), 0);
+        let tray = (0, Role::Bar, Control::Tray(1), Some(AxisSource::Wheel));
+        assert_eq!(
+            wheel.steps(
+                tray,
+                0,
+                AxisScroll {
+                    value120: -1,
+                    ..pixels(-15.)
+                }
+            ),
+            -1
+        );
+        for t in 0..120 {
+            assert_eq!(
+                wheel.steps(
+                    tray,
+                    t,
+                    AxisScroll {
+                        value120: 1,
+                        ..pixels(0.125)
+                    }
+                ),
+                i32::from(t == 119)
+            );
+        }
+        let fine = AxisScroll {
+            value120: -30,
+            discrete: -1,
+            ..pixels(-10.)
+        };
+        for expected in [0, 0, 0, -1] {
+            assert_eq!(wheel.steps(tray, 551, fine), expected);
+        }
+        assert_eq!(
+            wheel.steps(
+                tray,
+                552,
+                AxisScroll {
+                    discrete: 2,
+                    ..pixels(20.)
+                }
+            ),
+            2
+        );
     }
 }

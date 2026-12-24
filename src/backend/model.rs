@@ -51,6 +51,8 @@ pub enum Feedback {
     ServiceConnectionFailed,
     Stale,
     AgentRequired,
+    // The bus is online, but no daemon currently owns the requested name.
+    NoOwner,
 }
 
 impl Feedback {
@@ -72,6 +74,7 @@ impl Feedback {
             Self::ServiceConnectionFailed => "已配对 · 服务连接失败",
             Self::Stale => "设备已变化，请重新选择",
             Self::AgentRequired => "请使用系统认证代理",
+            Self::NoOwner => "系统服务未启动或未安装",
         }
     }
     pub fn busy(self) -> bool {
@@ -95,6 +98,7 @@ impl Feedback {
                 | Self::ServiceConnectionFailed
                 | Self::Stale
                 | Self::AgentRequired
+                | Self::NoOwner
         )
     }
 }
@@ -213,6 +217,8 @@ pub struct BatterySnapshot {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BacklightSnapshot {
+    /// Local-only name of the selected system backlight, never an output ID.
+    pub device: String,
     pub current: u32,
     pub maximum: u32,
     pub actual: Option<u32>,
@@ -253,8 +259,40 @@ pub struct NetworkDetails {
     pub removable: Vec<usize>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LinkType {
+    #[default]
+    Unknown,
+    Offline,
+    Ethernet,
+    Wifi,
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Connectivity {
+    #[default]
+    Unknown,
+    None,
+    Portal,
+    Limited,
+    Full,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkInfo {
+    pub name: String,
+    pub interface: String,
+    pub mbps: Option<u32>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NetworkSnapshot {
+    pub primary: LinkType,
+    pub connectivity: Connectivity,
+    pub link: Option<LinkInfo>,
     pub network_details: NetworkDetails,
     pub wifi_available: bool,
     pub wifi_on: bool,
@@ -283,9 +321,18 @@ pub struct BluetoothSnapshot {
     pub devices: Vec<Device>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaEmpty {
+    NoPlayer,
+    Idle,
+    Exited,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MediaSnapshot {
     pub track: Option<Track>,
+    pub pinned: bool,
+    pub empty: Option<MediaEmpty>,
     pub player: String,
     pub players: usize,
     pub album: String,
@@ -440,6 +487,7 @@ impl Notice {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NotificationsSnapshot {
     pub items: Vec<Notice>,
+    pub unread: usize,
     pub quiet: bool,
     pub popups: Vec<u32>,
 }
@@ -531,6 +579,32 @@ impl State {
     pub fn read_only(&self) -> bool {
         self.read_only
     }
+    /// Filter entry points only. Keep subscriptions independent of visibility
+    /// so that a USB adapter or a restarted service can reveal its controls.
+    pub(crate) fn hidden_hardware(&self) -> impl Iterator<Item = Module> + '_ {
+        use Module::*;
+        [Battery, Brightness, Bluetooth, Mic, PowerProfiles]
+            .into_iter()
+            .filter(|&module| {
+                if module == Mic {
+                    return self.ready(module) && self.audio.inputs.is_empty();
+                }
+                let health = self.health(Provider::of(module).unwrap());
+                health.status == Status::Unsupported || health.feedback == Feedback::NoOwner
+            })
+    }
+
+    pub(crate) fn media_status(&self) -> &'static str {
+        let health = self.health(Provider::Media);
+        match (health.status, self.media.empty) {
+            (Status::Unavailable, Some(MediaEmpty::NoPlayer)) => "暂无媒体播放器",
+            (Status::Unavailable, Some(MediaEmpty::Exited)) => "播放器已退出",
+            (Status::Unavailable, Some(MediaEmpty::Idle)) => "暂无播放内容",
+            (Status::Ready, _) if self.media.track.is_none() => "暂无播放内容",
+            (Status::Unavailable, None) => "媒体服务暂不可用",
+            _ => health.label(),
+        }
+    }
     pub fn has_output(&self) -> bool {
         self.ready(Module::Audio)
             && self
@@ -558,6 +632,7 @@ impl State {
             return Some(value);
         }
         match slider {
+            Slider::Microphone => self.has_input().then_some(self.audio.mic_volume),
             Slider::Volume => self.has_output().then_some(self.audio.volume),
             Slider::Brightness if self.ready(Module::Brightness) => self.backlight.percent(),
             Slider::App(i) if self.ready(Module::Audio) => self.audio.apps.get(i).map(|a| a.1),
@@ -589,6 +664,7 @@ impl State {
                     "micOn":s.has_input().then_some(s.audio.mic_on), "micVolume":s.has_input().then_some(s.audio.mic_volume),
                 }),
                 Provider::Network => json!({
+                    "primary":s.wifi.primary, "connectivity":s.wifi.connectivity,
                     "count":s.wifi.networks.len(), "powered":s.wifi.wifi_on, "available":s.wifi.wifi_available,
                     "connected":s.network().is_some(), "online":s.wifi.online, "wired":s.wifi.wired,
                     "canDisconnect":s.wifi.network_details.can_disconnect && !s.read_only,
@@ -610,7 +686,7 @@ impl State {
                     "attention":s.tray.items.iter().filter(|item|item.attention).count(),
                 }),
                 Provider::Notifications => json!({
-                    "count":s.notices.items.len(),"quiet":s.notices.quiet,
+                    "count":s.notices.items.len(),"quiet":s.notices.quiet,"unread":s.notices.unread,
                     "active":s.notices.items.iter().filter(|n|n.active).count(),
                     "popup":!s.notices.popups.is_empty(),
                 }),
@@ -619,7 +695,7 @@ impl State {
                     "hibernate":s.session.hibernate,"reboot":s.session.reboot,"shutdown":s.session.shutdown,
                 }),
                 Provider::Media => json!({
-                    "count":s.media.players, "hasTrack":s.media.track.is_some(), "canSeek":s.media.can_seek,
+                    "count":s.media.players, "pinned":s.media.pinned, "hasTrack":s.media.track.is_some(), "canSeek":s.media.can_seek,
                     "hasArt":s.artwork.is_some(), "playing":s.media.track.as_ref().is_some_and(|t| t.playing),
                 }),
             };
@@ -692,6 +768,7 @@ pub struct Demand {
     pub approval: Option<Provider>,
     pub services: crate::config::Services,
     pub notifications: crate::config::NotificationConfig,
+    pub reading_notifications: bool,
     pub tray_limit: usize,
     pub modules: [Option<bool>; Provider::ALL.len()],
 }

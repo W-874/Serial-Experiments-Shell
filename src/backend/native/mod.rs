@@ -104,7 +104,10 @@ impl Settings {
                 settings.panel = panel;
                 settings.tray_limit = demand.tray_limit.min(64);
             }
-            Provider::Notifications => settings.notifications = demand.notifications,
+            Provider::Notifications => {
+                settings.notifications = demand.notifications;
+                settings.panel = demand.reading_notifications;
+            }
             Provider::Battery
             | Provider::Backlight
             | Provider::Session
@@ -443,6 +446,7 @@ impl Native {
             let actual = match slider {
                 Slider::Brightness => s.backlight.percent(),
                 Slider::Volume => Some(s.audio.volume),
+                Slider::Microphone => Some(s.audio.mic_volume),
                 Slider::App(i) => s.audio.apps.get(i).map(|app| app.1),
             };
             if previous.revision != health.revision
@@ -594,7 +598,8 @@ impl Backend for Native {
     fn send(&mut self, mut command: Command) -> std::result::Result<(), &'static str> {
         let kind = provider(command).ok_or("未接入此操作")?;
         let health = self.state.health(kind);
-        if self.state.read_only() && command != Command::CyclePlayer {
+        if self.state.read_only() && !matches!(command, Command::CyclePlayer | Command::AutoPlayer)
+        {
             return Err("只读模式");
         }
         if health.status != Status::Ready {

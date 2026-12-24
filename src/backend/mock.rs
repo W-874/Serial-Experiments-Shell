@@ -87,6 +87,7 @@ impl Default for Mock {
             external_agents: true,
             night: Some(false),
             wifi: NetworkSnapshot {
+                primary: LinkType::Wifi,
                 networks,
                 wifi_available: true,
                 wifi_on: true,
@@ -128,6 +129,7 @@ impl Default for Mock {
                 degraded: false,
             },
             backlight: BacklightSnapshot {
+                device: String::new(),
                 current: 80,
                 maximum: 100,
                 actual: None,
@@ -364,6 +366,7 @@ impl Backend for Mock {
                     s.audio.volume = value;
                     s.audio.muted = false;
                 }
+                Slider::Microphone => s.audio.mic_volume = value,
                 Slider::Brightness => s.backlight.current = value.into(),
                 Slider::App(i) => s.audio.apps.get_mut(i).ok_or("应用已关闭")?.1 = value,
             },

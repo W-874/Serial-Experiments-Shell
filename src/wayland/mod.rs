@@ -161,6 +161,7 @@ struct App {
     ime: Option<ime::Editor>,
     hover: Option<Hover>,
     drag: Option<Target>,
+    wheel: input::Wheel,
     shell: Shell,
     renderer: Renderer,
     reload: reload::Reload,
@@ -578,6 +579,7 @@ impl App {
         Some((Rect::new(x, y, width, 26), scene))
     }
     fn clear_input(&mut self) {
+        self.wheel = Default::default();
         self.hover = None;
         self.drag = None;
         self.selection.drag = false;
@@ -646,9 +648,11 @@ impl App {
                 if req.op == Op::Wallpaper {
                     self.wallpapers.schedule(None);
                 }
-                return Ok(
-                    json!({"policy":crate::wallpaper::policy(&self.shell.cfg,req.output.as_deref())}),
-                );
+                return Ok(self.wallpapers.info(
+                    &self.shell.cfg,
+                    &self.screens,
+                    req.output.as_deref(),
+                ));
             }
             Op::Stats => return Ok(self.diagnostics()),
             Op::Quit => self.quitting = true,
@@ -771,16 +775,12 @@ impl App {
             self.next_minute = None;
         } else if self.next_minute.is_none_or(|d| d <= now) {
             let time = Local::now().naive_local();
-            self.shell.now = time;
+            self.shell.update_clock(time);
             let seconds = self.screens.iter().any(|s| {
                 let scope = self.shell.cfg.screen(&s.name);
-                if !scope.bar.enable || !scope.bar.entries().any(|m| m == Module::Clock) {
-                    return false;
-                }
-                let fmt = scope.clock_format();
-                ["%S", "%T", "%s", "%X", "%r", "%+", "%f", "%c"]
-                    .iter()
-                    .any(|f| fmt.contains(f))
+                scope.resolved.clock_seconds
+                    && scope.bar.enable
+                    && scope.bar.entries().any(|m| m == Module::Clock)
             });
             let millis = (if seconds {
                 1000
@@ -951,6 +951,7 @@ pub fn run(options: Options) -> Result<()> {
         ime: None,
         hover: None,
         drag: None,
+        wheel: Default::default(),
         renderer,
         shell,
         feed: desktop::Feed::new(options.mock, cfg.compositor.adapter),

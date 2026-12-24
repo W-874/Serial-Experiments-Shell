@@ -41,6 +41,7 @@ pub struct Device {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slider {
     Volume,
+    Microphone,
     Brightness,
     App(usize),
 }
@@ -119,6 +120,7 @@ pub enum Command {
     SelectOutput(usize),
     SelectInput(usize),
     CyclePlayer,
+    AutoPlayer,
     Scan(Module),
     Cancel(Module),
     ConnectNew(usize),
@@ -149,7 +151,7 @@ pub(crate) fn provider(command: Command) -> Option<Provider> {
         | Mic
         | SelectOutput(_)
         | SelectInput(_)
-        | Set(Slider::Volume | Slider::App(_), _) => Some(Provider::Audio),
+        | Set(Slider::Volume | Slider::Microphone | Slider::App(_), _) => Some(Provider::Audio),
         Session(_) => Some(Provider::Session),
         Profile(_) => Some(Provider::Profiles),
         TrayActivate(_)
@@ -161,7 +163,7 @@ pub(crate) fn provider(command: Command) -> Option<Provider> {
         | TrayClose => Some(Provider::Tray),
         Quiet | Clear | Dismiss(_) | InvokeNotice(_, _) => Some(Provider::Notifications),
         Set(Slider::Brightness, _) => Some(Provider::Backlight),
-        PlayPause | Skip(_) | Seek(_) | CyclePlayer => Some(Provider::Media),
+        PlayPause | Skip(_) | Seek(_) | CyclePlayer | AutoPlayer => Some(Provider::Media),
         Wifi
         | Connect(_)
         | ConnectNew(_)
