@@ -157,7 +157,13 @@ impl View<'_> {
     ) -> i32 {
         let rows = &shell.state().notices.items;
         let count = if media { 2 } else { 4 };
-        let max = rows.len().saturating_sub(count);
+        // An incoming item can move a focused or expanded card even in
+        // a short list. Keep the anchored first row at its current height
+        // and allow scrolling back to the new messages above it.
+        let max = rows
+            .len()
+            .saturating_sub(count)
+            .max(p.notification_offset.min(rows.len().saturating_sub(1)));
         self.frame.notification_limit = max;
         let mut y = start;
         for n in rows.iter().skip(p.notification_offset.min(max)).take(count) {

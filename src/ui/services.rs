@@ -5,7 +5,7 @@ use super::{
     components::{Leading, ROW, Row, device_icon},
 };
 use crate::{
-    backend::{Command as Cmd, Feedback, Provider, SessionAction, Slider, State, Status},
+    backend::{Command as Cmd, Feedback, LinkType, Provider, SessionAction, Slider, State, Status},
     config::Module::{self, *},
     render::Icon,
 };
@@ -117,7 +117,7 @@ impl View<'_> {
                 58
             }
             Page::Main(Tray) => self.tray(s, shell, layout),
-            Page::Main(Audio) => self.audio(s, shell.cfg.enabled(Mic)),
+            Page::Main(Audio) => self.audio(s, shell.cfg.on_output(&panel.output, Mic)),
             Page::Main(Mic) => {
                 let end = self.inputs(s, 29);
                 self.operation_note(s, Provider::Audio, end - 8)
@@ -133,6 +133,12 @@ impl View<'_> {
                     110
                 } else {
                     58
+                };
+                let height = if s.backlight.device.is_empty() {
+                    height
+                } else {
+                    self.message(height + 11, &format!("系统背光 · {}", s.backlight.device));
+                    height + 36
                 };
                 self.operation_note(s, Provider::Backlight, height)
             }
@@ -151,7 +157,7 @@ impl View<'_> {
                 } else {
                     self.message(29, "无法读取电量");
                 }
-                if shell.available(PowerProfiles) && s.ready(PowerProfiles) {
+                if shell.cfg.on_output(&panel.output, PowerProfiles) && s.ready(PowerProfiles) {
                     self.power_profiles(s, 77)
                 } else {
                     58
@@ -161,6 +167,15 @@ impl View<'_> {
             Page::Main(PowerProfiles) => self.power_profiles(s, 29),
             Page::Main(Network | Bluetooth) => self.radios(s, panel, module, kind),
             Page::Network(i) => self.network(s, i),
+            Page::Wired => {
+                self.back_heading("有线网络");
+                if s.wifi.primary != LinkType::Ethernet {
+                    self.message(67, "主要连接已变化");
+                    return Some(98);
+                }
+                self.message(67, super::bar::connectivity(s));
+                self.link_details(s, 101) - 3
+            }
             Page::Device(i) => self.device(s, i, shell.cfg.enabled(Audio)),
             Page::Disconnect(i, revision) => {
                 let Some(n) = s.network().filter(|_| {
@@ -452,16 +467,18 @@ impl View<'_> {
             error
         } else if feedback != Feedback::Idle {
             feedback.label()
-        } else if wifi && s.wifi.connecting {
-            "正在连接…"
-        } else if wifi && s.wifi.wired && s.wifi.vpn {
-            "有线 · VPN"
+        } else if wifi && s.wifi.primary == LinkType::Ethernet {
+            if s.wifi.vpn {
+                "有线 · VPN"
+            } else {
+                "有线网络"
+            }
+        } else if wifi && s.wifi.connectivity == crate::backend::Connectivity::Portal {
+            "需要登录"
         } else if wifi && s.wifi.vpn {
             "VPN"
-        } else if wifi && s.wifi.wired {
-            "有线网络"
-        } else if wifi && on && !s.wifi.online {
-            "未连接"
+        } else if wifi && !s.wifi.online && (on || s.wifi.primary != LinkType::Wifi) {
+            super::bar::connectivity(s)
         } else {
             ""
         };
@@ -485,24 +502,15 @@ impl View<'_> {
             (on && editable && !busy).then(|| power.clone()),
             end,
         );
-        if !available {
-            self.message(
-                67,
-                if s.wifi.wired {
-                    "有线网络已连接 · 无无线网卡"
-                } else {
-                    "未发现无线网卡"
-                },
-            );
-            return 98;
-        }
-        if !on {
-            if editable && !busy {
+        if !available || !on {
+            if !available {
+                self.message(67, "未发现无线网卡");
+            } else if editable && !busy {
                 self.choice(68, power, "已关闭 · 点击开启", false);
             } else {
                 self.message(67, "已关闭");
             }
-            return 98;
+            return self.wired_link(s, m, 98);
         }
         let count = if wifi {
             for (i, n) in s.wifi.networks.iter().enumerate() {
@@ -551,7 +559,20 @@ impl View<'_> {
                 },
             );
         }
-        52 + count.max(1) as i32 * ROW
+        self.wired_link(s, m, 52 + count.max(1) as i32 * ROW)
+    }
+
+    fn wired_link(&mut self, s: &State, m: Module, mut end: i32) -> i32 {
+        if m == Network && s.wifi.primary == LinkType::Ethernet {
+            self.row(
+                end + 15,
+                Row::new(Icon::Ethernet, "有线网络", Action::Page(Page::Wired))
+                    .detail(super::bar::connectivity(s))
+                    .checked(true),
+            );
+            end += ROW;
+        }
+        end
     }
 
     fn switch(&mut self, s: &State, m: Module, kind: Provider) -> i32 {
@@ -584,6 +605,36 @@ impl View<'_> {
         142
     }
 
+    fn link_details(&mut self, s: &State, mut y: i32) -> i32 {
+        self.frame.scene.private = true;
+        if let Some(link) = &s.wifi.link {
+            if !link.name.is_empty() {
+                self.message(y, &format!("连接    {}", link.name));
+                y += 30;
+            }
+            if !link.interface.is_empty() {
+                self.message(y, &format!("设备    {}", link.interface));
+                y += 30;
+            }
+            if let Some(rate) = link.mbps {
+                self.message(y, &format!("速率    {rate} Mb/s"));
+                y += 30;
+            }
+        }
+        let data = &s.wifi.network_details;
+        for (label, items) in [
+            ("IP", &data.addresses),
+            ("网关", &data.gateways),
+            ("DNS", &data.dns),
+        ] {
+            for value in items {
+                self.message(y, &format!("{label}    {value}"));
+                y += 30;
+            }
+        }
+        y
+    }
+
     fn network(&mut self, s: &State, i: usize) -> i32 {
         let Some(n) = s.wifi.networks.get(i) else {
             self.back_heading("网络已消失");
@@ -602,17 +653,8 @@ impl View<'_> {
         self.message(67, &format!("{kind}   {security}   信号 {}%", n.signal));
         let mut y = 101;
         let data = &s.wifi.network_details;
-        if connected {
-            for (label, items) in [
-                ("IP", &data.addresses),
-                ("网关", &data.gateways),
-                ("DNS", &data.dns),
-            ] {
-                for value in items {
-                    self.message(y, &format!("{label}    {value}"));
-                    y += 30;
-                }
-            }
+        if connected && s.wifi.primary == LinkType::Wifi {
+            y = self.link_details(s, y);
         }
         if !s.read_only && n.saved {
             let version = s.health(Provider::Network).revision;
@@ -842,7 +884,7 @@ impl Shell {
         }
         match (&panel.location.page, cmd) {
             (Page::Main(Battery | PowerProfiles), Cmd::Profile(mode)) => {
-                self.cfg.enabled(PowerProfiles) && s.profiles.modes.contains(&mode)
+                self.cfg.on_output(&panel.output, PowerProfiles) && s.profiles.modes.contains(&mode)
             }
             (Page::Confirm(a), Cmd::Session(b)) => {
                 *a == b

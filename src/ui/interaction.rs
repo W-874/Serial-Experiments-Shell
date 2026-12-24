@@ -47,6 +47,7 @@ pub struct Shell {
     pub(super) tray_pick: Option<super::tray::Pick>,
     pub(crate) wake: Option<smithay_client_toolkit::reexports::calloop::ping::Ping>,
     pub(super) programs: Option<super::search::Programs>,
+    pub(super) catalog: super::search::Catalog,
     pub(super) search: super::search::Search,
     pub(super) clips: super::clips::Clips,
     pub(crate) editor_epoch: u64,
@@ -76,6 +77,7 @@ impl Shell {
             tray_pick: None,
             wake: None,
             programs: None,
+            catalog: Default::default(),
             search: Default::default(),
             clips: Default::default(),
             editor_epoch: 0,
@@ -113,6 +115,17 @@ impl Shell {
         if matches!(panel.section(), Network | Bluetooth) {
             demand.approval = Provider::of(panel.section());
         }
+        demand.reading_notifications =
+            matches!(panel.location.page, Page::Main(Notifications | Clock))
+                && self.cfg.on_output(&panel.output, Notifications)
+                && panel.notification_offset == 0
+                && panel.location.scroll == 0
+                && self.approval().is_none()
+                && self.expanded.is_none()
+                && panel
+                    .focused()
+                    .and_then(super::notices::generation)
+                    .is_none();
         match panel.section() {
             Clock if self.cfg.on_output(&panel.output, Media) => demand.request(Media, true),
             Mic => demand.request(Mic, false),
@@ -121,6 +134,21 @@ impl Shell {
                 demand.request(PowerProfiles, true);
             }
             Controls => {
+                // An absent control is filtered out of the layout. Retiring
+                // its subscription here would reset the status to Disabled
+                // and immediately cause a fresh probe on every frame.
+                let cfg = self.cfg.screen(&panel.output);
+                let controls = &cfg.control_center;
+                for module in self.state().hidden_hardware() {
+                    if cfg.local(module)
+                        && (controls.pinned.contains(&module)
+                            || (controls.auto_collect
+                                && module.collectable()
+                                && !controls.exclude.contains(&module)))
+                    {
+                        demand.request(module, false);
+                    }
+                }
                 let items = &layout.collection;
                 for &module in items.automatic.iter().chain(&items.pinned) {
                     if !matches!(module, Power | Lock) {
@@ -144,10 +172,12 @@ impl Shell {
             .panel
             .as_ref()
             .and_then(|p| {
-                sys.notices
-                    .items
-                    .get(p.notification_offset)
-                    .filter(|row| p.notification_offset > 0 || self.expanded == Some(row.id))
+                sys.notices.items.get(p.notification_offset).filter(|_| {
+                    p.notification_offset > 0
+                        || p.location.scroll > 0
+                        || self.expanded.is_some()
+                        || p.focused().and_then(super::notices::generation).is_some()
+                })
             })
             .map(|row| row.id);
         if !self.devices.drain() {
@@ -158,8 +188,10 @@ impl Shell {
         let resized = widths != super::bar::status_widths(sys);
         let same_items = items == sys.tray.items_revision;
         let changed_form = token != self.approval().map(|v| v.token);
-        let replaced =
-            |kind: Provider| before[kind as usize].revision != after[kind as usize].revision;
+        let replaced = |kind: Provider| {
+            let (old, new) = (before[kind as usize], after[kind as usize]);
+            old.revision != new.revision || old.status != new.status
+        };
         if self
             .external
             .is_some_and(|kind| !after[kind as usize].feedback.busy())
@@ -183,6 +215,10 @@ impl Shell {
                 let notices = &self.devices.state().notices.items;
                 if let Some(i) = anchor.and_then(|id| notices.iter().position(|n| n.id == id)) {
                     panel.notification_offset = i;
+                } else {
+                    panel.notification_offset = panel
+                        .notification_offset
+                        .min(notices.len().saturating_sub(1));
                 }
                 if !notices.iter().any(|n| Some(n.id) == self.expanded) {
                     self.expanded = None;
@@ -316,6 +352,9 @@ impl Shell {
         {
             self.close();
         }
+        if !cfg.enabled(Launcher) || cfg.launcher.history != self.cfg.launcher.history {
+            self.catalog = Default::default();
+        }
         if !cfg.enabled(Clipboard) || cfg.services.read_only {
             self.reset_clips(cfg.enabled(Clipboard));
         } else if cfg.clipboard != self.cfg.clipboard {
@@ -389,6 +428,7 @@ impl Shell {
                     self.programs = Some(super::search::Programs::new(
                         self.cfg.screen(output).launcher.clone(),
                         wake,
+                        std::mem::take(&mut self.catalog),
                     ));
                 }
                 Page::Main(Launcher)
@@ -418,8 +458,11 @@ impl Shell {
     pub fn close(&mut self) {
         self.reject_approval();
         self.devices.revoke_approval();
-        self.programs = None;
+        if let Some(programs) = self.programs.take() {
+            self.catalog = programs.into_catalog();
+        }
         self.clips.confirm = false;
+        self.expanded = None;
         self.search = Default::default();
         self.editor_epoch = self.editor_epoch.wrapping_add(1);
         if self.tray_pick.take().is_some() {
@@ -477,6 +520,9 @@ impl Shell {
         }
         let module = match cmd {
             Command::Night => Some(Night),
+            Command::Set(Slider::Microphone, _) | Command::Lower(Slider::Microphone, _) => {
+                Some(Mic)
+            }
             Command::Mic | Command::SelectInput(_) => Some(Mic),
             Command::Session(SessionAction::Lock) => Some(Lock),
             _ => crate::backend::provider(cmd).map(Provider::module),
@@ -582,7 +628,9 @@ impl Shell {
     pub fn activate(&mut self, output: &str, action: Action, value: Option<u8>, now: Instant) {
         match action {
             Action::Entry(module) if self.available(module) => match module {
-                Mic => self.command(Command::Mic),
+                Mic if self.state().has_input() && !self.state().read_only() => {
+                    self.command(Command::Mic)
+                }
                 Night => self.command(Command::Night),
                 Tray => self.tray_overflow(output),
                 _ => {
@@ -1034,4 +1082,43 @@ impl Shell {
         };
         p.location.scroll = (p.location.scroll + delta).clamp(0, frame.max_scroll);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn absent_control_keeps_one_hotplug_listener_while_open() {
+    use crate::backend::{Mock, compositor::Desktop};
+    let cfg = Config::parse(
+        "version=2\nlayout.control-center=['bluetooth','brightness','battery','power-profiles']",
+    )
+    .unwrap();
+    let mut backend = Mock::default();
+    for kind in [
+        Provider::Bluetooth,
+        Provider::Backlight,
+        Provider::Battery,
+        Provider::Profiles,
+    ] {
+        backend.report(kind, Status::Unsupported, Feedback::Idle);
+    }
+    let mut shell = Shell::new(cfg, backend, crate::preview::time());
+    assert!(shell.open("DP-1", Controls, false));
+    let layout = shell.layout("DP-1", 1024, &Desktop::default());
+    assert!(layout.collection.is_empty());
+    let mut demand = Demand::default();
+    shell.panel_demand(&layout, &mut demand);
+    for kind in [
+        Provider::Bluetooth,
+        Provider::Backlight,
+        Provider::Battery,
+        Provider::Profiles,
+    ] {
+        assert_eq!(demand.modules[kind as usize], Some(false));
+    }
+    assert_eq!(demand.modules.iter().flatten().count(), 4);
+    assert!(demand.approval.is_none());
+    shell.close();
+    let mut detached = Demand::default();
+    shell.panel_demand(&layout, &mut detached);
+    assert_eq!(detached.modules.iter().flatten().count(), 0);
 }

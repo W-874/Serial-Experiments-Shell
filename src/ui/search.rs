@@ -111,8 +111,31 @@ enum Completion {
     Launched(Result<(), &'static str>),
 }
 
+// Only desktop data survives close. Pending launches belong to the old
+// picker and must never close a new one. Keep a pending *load* to avoid
+// spawning duplicate scans when the shortcut is pressed in quick succession.
+#[derive(Default)]
+pub(super) struct Catalog {
+    saved: Option<Index>,
+    loading: Option<Receiver<Completion>>,
+}
+
+impl Catalog {
+    fn receive(&mut self) {
+        if let Some(rx) = &self.loading {
+            match rx.try_recv() {
+                Ok(Completion::Loaded(index)) if index.cacheable() => self.saved = Some(index),
+                Err(TryRecvError::Empty) => return,
+                _ => {}
+            }
+            self.loading = None;
+        }
+    }
+}
+
 pub(super) struct Programs {
     index: Option<Index>,
+    reopen: Option<Settings>,
     matches: Vec<usize>,
     actions: Option<usize>,
     pending: Option<Receiver<Completion>>,
@@ -124,28 +147,52 @@ pub(super) struct Programs {
 type IconBatch = Vec<(String, Option<crate::backend::Artwork>)>;
 
 impl Programs {
-    pub(super) fn new(settings: Settings, wake: Ping) -> Self {
+    pub(super) fn into_catalog(self) -> Catalog {
+        let loading = if self.index.is_none() {
+            self.pending
+        } else {
+            None
+        };
+        Catalog {
+            saved: self.index.filter(Index::cacheable),
+            loading,
+        }
+    }
+
+    pub(super) fn new(settings: Settings, wake: Ping, mut catalog: Catalog) -> Self {
+        catalog.receive();
         let mut programs = Self {
             index: None,
+            reopen: None,
             matches: vec![],
             actions: None,
             pending: None,
             error: None,
-            wake: wake.clone(),
+            wake,
             icons: crate::cache::Cache::new(48, 512 * 1024),
             images: None,
         };
-        // A rapid open/close sequence cannot create unbounded concurrent walks.
+        if catalog.loading.is_some() {
+            programs.pending = catalog.loading;
+            programs.reopen = Some(settings);
+        } else {
+            programs.load(catalog.saved, settings);
+        }
+        programs
+    }
+    fn load(&mut self, saved: Option<Index>, settings: Settings) {
+        let wake = self.wake.clone();
+        // Bound workers even across a disable/re-enable configuration change.
         static ACTIVE: AtomicBool = AtomicBool::new(false);
         if ACTIVE.swap(true, Ordering::AcqRel) {
-            programs.error = Some("正在读取应用目录，请稍后重试");
-            return programs;
+            self.error = Some("正在读取应用目录，请稍后重试");
+            return;
         }
         let (tx, rx) = mpsc::sync_channel(1);
         if std::thread::Builder::new()
             .name("ses-apps".into())
             .spawn(move || {
-                let index = Index::load(&settings);
+                let index = Index::reopen(saved, &settings);
                 ACTIVE.store(false, Ordering::Release);
                 if tx.send(Completion::Loaded(index)).is_ok() {
                     wake.ping();
@@ -153,12 +200,11 @@ impl Programs {
             })
             .is_ok()
         {
-            programs.pending = Some(rx);
+            self.pending = Some(rx);
         } else {
             ACTIVE.store(false, Ordering::Release);
-            programs.error = Some("无法读取应用目录");
+            self.error = Some("无法读取应用目录");
         }
-        programs
     }
     fn filter(&mut self, query: &str) {
         if let Some(index) = &self.index {
@@ -266,6 +312,7 @@ impl Shell {
     }
     pub(crate) fn receive_background(&mut self) -> bool {
         let Some(programs) = &mut self.programs else {
+            self.catalog.receive();
             return false;
         };
         let mut updated = false;
@@ -290,6 +337,10 @@ impl Shell {
         programs.pending = None;
         match event {
             Ok(Completion::Loaded(index)) => {
+                if let Some(settings) = programs.reopen.take() {
+                    programs.load(Some(index), settings);
+                    return true;
+                }
                 programs.index = Some(index);
                 programs.filter(&self.search.line.query);
             }

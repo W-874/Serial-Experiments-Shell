@@ -1,6 +1,6 @@
 use super::{Action, Frame, Shell, View};
 use crate::{
-    backend::{Provider, Slider, State, Status, compositor::Desktop},
+    backend::{Connectivity, LinkType, Provider, Slider, State, Status, compositor::Desktop},
     config::{Color, Module, Module::*, Theme},
     layout::{Capabilities, Layout, Rect},
     render::{Align, Icon},
@@ -22,7 +22,7 @@ fn battery_color(s: &State, theme: &Theme) -> Color {
 // a percentage. A real 0% is distinct from an unavailable reading.
 fn percentage(module: Module, s: &State) -> Option<u8> {
     match module {
-        Network => s.network().map(|n| n.signal),
+        Network if s.wifi.primary == LinkType::Wifi => s.network().map(|n| n.signal),
         Audio => s.level(Slider::Volume),
         Brightness => s.level(Slider::Brightness),
         Battery if s.ready(Battery) => s.battery.percent,
@@ -36,12 +36,16 @@ pub(super) fn status_widths(s: &State) -> [i32; Module::PERCENTAGES.len()] {
 
 pub(super) fn icon(module: Module, s: &State) -> Icon {
     match module {
+        Notifications if s.notices.quiet => Icon::BellOff,
         Notifications => Icon::Bell,
         Media => Icon::Album,
         Calendar | Clock => Icon::Info,
         Launcher => Icon::Launcher,
         Bluetooth if !s.ready(Bluetooth) => Icon::Bluetooth,
-        Network if !s.ready(Network) => Icon::Wifi,
+        Network if !s.ready(Network) => Icon::Network,
+        Network if s.wifi.primary == LinkType::Ethernet => Icon::Ethernet,
+        Network if s.wifi.primary == LinkType::Offline => Icon::Offline,
+        Network if s.wifi.primary != LinkType::Wifi => Icon::Network,
         Battery if s.battery.ac == Some(true) => Icon::Bolt,
         Bluetooth if !s.bluetooth.bluetooth_on => Icon::BluetoothOff,
         Bluetooth => Icon::Bluetooth,
@@ -53,6 +57,7 @@ pub(super) fn icon(module: Module, s: &State) -> Icon {
         Battery => Icon::Battery,
         Controls => Icon::Controls,
         Power => Icon::Power,
+        PowerProfiles => Icon::Bolt,
         Mic if s.has_input() && !s.audio.mic_on => Icon::MicOff,
         Mic => Icon::Mic,
         Night => Icon::Moon,
@@ -61,7 +66,25 @@ pub(super) fn icon(module: Module, s: &State) -> Icon {
         Lock => Icon::Lock,
         Nearby => Icon::Share,
         Clipboard => Icon::Clipboard,
+        Tray => Icon::Tray,
         _ => Icon::Info,
+    }
+}
+
+pub(super) fn connectivity(s: &State) -> &'static str {
+    if s.wifi.connecting && !s.wifi.online {
+        return "正在连接…";
+    }
+    match s.wifi.primary {
+        LinkType::Offline => "离线",
+        LinkType::Unknown => "网络状态未知",
+        _ => match s.wifi.connectivity {
+            Connectivity::Full => "已联网",
+            Connectivity::Portal => "需要登录",
+            Connectivity::Limited => "网络受限",
+            Connectivity::None => "无互联网",
+            Connectivity::Unknown => "互联网状态未知",
+        },
     }
 }
 
@@ -75,17 +98,40 @@ impl Shell {
         caps.clock_width = if cfg.clock_format() == "%H:%M" {
             64
         } else {
-            (self.measure(&self.now.format(cfg.clock_format()).to_string(), 14) + 22).clamp(44, 320)
+            (self.measure(&cfg.clock_text(self.now), 14) + 22).clamp(44, 320)
         };
         caps.tray_items = self.state().tray.items.len();
+        if cfg.resolved.declarative && cfg.bar.enable {
+            for module in cfg.bar.entries() {
+                match module {
+                    // A trailing left title can use all spare width without
+                    // moving later controls or shaping its text twice.
+                    Title if cfg.bar.left.last() != Some(&Title) => {
+                        caps.title_width =
+                            desktop.title.as_deref().map(|t| self.measure(t, 13) + 16);
+                    }
+                    Media => {
+                        caps.media_width = self
+                            .state()
+                            .media
+                            .track
+                            .as_ref()
+                            .filter(|t| !t.name.trim().is_empty())
+                            .map(|t| self.measure(&t.name, 13) + 16);
+                    }
+                    _ => {}
+                }
+            }
+        }
         for module in Module::PERCENTAGES {
             caps.percentages[module as usize] = percentage(module, self.state());
         }
-        for module in [Clipboard, Tray, Night, Notifications, Lock, Nearby, Battery] {
+        for module in [Clipboard, Tray, Night, Notifications, Lock, Nearby] {
             if !self.available(module) {
                 caps.unavailable.insert(module);
             }
         }
+        caps.unavailable.extend(self.state().hidden_hardware());
         if desktop.title.is_none() {
             caps.unavailable.insert(Title);
         }
@@ -186,20 +232,51 @@ impl Shell {
             let value = percentage(m, s);
             let status = Provider::of(m).map(|kind| s.health(kind));
             let hint = match m {
+                Brightness if s.ready(m) && !s.backlight.device.is_empty() => {
+                    let detail = if s.health(Provider::Backlight).feedback.failed() {
+                        s.health(Provider::Backlight).label().to_owned()
+                    } else if s.read_only() {
+                        "只读模式".into()
+                    } else if !s.backlight.writable {
+                        "亮度控制服务不可用".into()
+                    } else {
+                        value.map_or_else(|| "暂无读数".into(), |n| format!("{n}%"))
+                    };
+                    format!("系统背光 · {} · {detail}", s.backlight.device)
+                }
+                PowerProfiles
+                    if s.ready(m)
+                        && let Some(mode) = s.profiles.active =>
+                {
+                    format!("电源模式 · {}", mode.label())
+                }
                 Power | Lock => m.label().to_owned(),
                 Launcher => m.label().to_owned(),
+                Media if s.media.track.is_none() => s.media_status().into(),
                 _ if status.is_some_and(|h| h.status != Status::Ready || h.feedback.failed()) => {
                     format!("{} · {}", m.label(), status.unwrap().label())
                 }
+                Notifications => {
+                    let mode = if s.notices.quiet { "勿扰" } else { m.label() };
+                    format!("{mode} · {} 条未读", s.notices.unread)
+                }
                 Audio if !s.has_output() => "没有音频输出".into(),
                 Mic if !s.has_input() => "没有默认音频输入".into(),
-                Network if s.wifi.wired && s.network().is_none() => "有线网络已连接".into(),
-                Network if !s.wifi.wifi_available => "未发现无线网卡".into(),
+                Network => {
+                    let status = connectivity(s);
+                    match s.wifi.primary {
+                        LinkType::Ethernet => format!("有线网络已连接 · {status}"),
+                        LinkType::Wifi if s.network().is_some() => {
+                            format!("{} · {status}", s.network().unwrap().name)
+                        }
+                        LinkType::Other => format!("网络已连接 · {status}"),
+                        _ => status.into(),
+                    }
+                }
                 Battery => value.map_or_else(
                     || "无法读取电量".into(),
                     |n| format!("{n}% · {}", s.battery.state.label()),
                 ),
-                Network if s.network().is_some() => s.network().unwrap().name.clone(),
                 Audio if s.audio.muted => format!("静音 · {}%", s.audio.volume),
                 _ => value.map_or_else(|| m.label().into(), |n| format!("{} {n}%", m.label())),
             };
@@ -224,7 +301,9 @@ impl Shell {
                     Bluetooth if s.bluetooth.bluetooth_on => t.accent,
                     Bluetooth | Network
                         if (m == Bluetooth && !s.bluetooth.bluetooth_on)
-                            || (m == Network && !s.wifi.wifi_on) =>
+                            || (m == Network
+                                && (s.wifi.primary == LinkType::Offline
+                                    || (s.wifi.primary == LinkType::Wifi && !s.wifi.wifi_on))) =>
                     {
                         t.disabled
                     }
@@ -237,9 +316,7 @@ impl Shell {
             if m == Clock {
                 v.frame.scene.text(
                     r,
-                    self.now
-                        .format(self.cfg.screen(output).clock_format())
-                        .to_string(),
+                    self.cfg.screen(output).clock_text(self.now),
                     14,
                     fg,
                     Align::Center,
@@ -266,6 +343,12 @@ impl Shell {
                     _ => 16,
                 };
                 v.frame.scene.icon(r.cx(), r.cy(), icon(m, s), size, fg);
+                if m == Notifications && s.notices.unread > 0 {
+                    let color = if selected { t.on_accent } else { t.accent };
+                    v.frame
+                        .scene
+                        .fill(Rect::new(r.cx() + 6, r.cy() - 9, 4, 4), color);
+                }
             }
         }
         v.frame

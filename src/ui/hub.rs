@@ -1,6 +1,6 @@
 use super::{Action, Panel, Shell, View};
 use crate::{
-    backend::{Command, Provider, State, Status, Track},
+    backend::{Command, Provider, State, Track},
     config::Module::*,
     layout::Rect,
     render::{Align, Icon},
@@ -9,6 +9,20 @@ use chrono::{Datelike, Months, NaiveDate};
 
 fn display_time(seconds: u32) -> String {
     format!("{:02}:{:02}", seconds / 60, seconds % 60)
+}
+
+impl Shell {
+    pub(crate) fn update_clock(&mut self, now: chrono::NaiveDateTime) {
+        // Follow a month rollover only when viewing the current month.
+        // Standalone calendars can also wake after weeks without a bar timer.
+        if now.date() != self.now.date()
+            && let Some(panel) = &mut self.panel
+            && Some(panel.month) == self.now.date().with_day(1)
+        {
+            panel.month = now.date().with_day(1).unwrap();
+        }
+        self.now = now;
+    }
 }
 
 impl View<'_> {
@@ -54,17 +68,12 @@ impl View<'_> {
                     .scene
                     .fill(Rect::new(18, h, w - 36, 1), self.theme.border);
             }
-            self.calendar(p.month, shell.now.date(), x, y, w);
+            self.calendar(cfg, p.month, shell.now.date(), x, y, w);
             h = h.max(y + 300);
         }
         if h == 0 {
             let message = if cfg.local(Media) {
-                let health = s.health(Provider::Media);
-                if matches!(health.status, Status::Ready | Status::Unavailable) {
-                    "暂无正在播放的媒体"
-                } else {
-                    health.label()
-                }
+                s.media_status()
             } else {
                 "暂无内容"
             };
@@ -90,7 +99,9 @@ impl View<'_> {
         let first = w - 114;
         let mut artist = track.artist.clone();
         let mut title_focus = false;
-        if !media.player.is_empty() || !media.album.is_empty() || media.players > 1 {
+        let mut auto_focus = false;
+        if !media.player.is_empty() || !media.album.is_empty() || media.players > 1 || media.pinned
+        {
             let m = media;
             artist = [track.artist.as_str(), m.album.as_str()]
                 .into_iter()
@@ -111,19 +122,32 @@ impl View<'_> {
             if track.duration > 0 {
                 hint.push_str(&format!(" · {}", display_time(track.duration)));
             }
+            let width = (first - start - 14).max(1);
             title_focus = self.target(
-                Rect::new(start - 4, 13, (first - start - 14).max(1), 53),
+                Rect::new(start - 4, 13, width, if m.pinned { 29 } else { 53 }),
                 action,
                 hint,
             );
+            if m.pinned {
+                auto_focus = self.target(
+                    Rect::new(start - 4, 42, width, 24),
+                    Action::Device(Command::AutoPlayer),
+                    "恢复自动选择播放器",
+                );
+                artist = "恢复自动选择".into();
+            }
             let feedback = state.health(Provider::Media).feedback;
-            if feedback.failed() {
+            if feedback.failed() && !m.pinned {
                 artist = feedback.label().to_owned();
             }
         }
         self.frame.scene.text(
             Rect::new(start, 17, first - start - 18, 28),
-            &track.name,
+            if media.pinned && state.health(Provider::Media).feedback.failed() {
+                state.health(Provider::Media).feedback.label()
+            } else {
+                &track.name
+            },
             17,
             self.color(title_focus, t.foreground),
             Align::Left,
@@ -132,7 +156,11 @@ impl View<'_> {
             Rect::new(start, 42, first - start - 18, 24),
             &artist,
             13,
-            self.color(title_focus, t.secondary),
+            if media.pinned {
+                self.color(auto_focus, t.accent)
+            } else {
+                self.color(title_focus, t.secondary)
+            },
             Align::Left,
         );
         for (i, (icon, cmd, hint)) in [
@@ -251,7 +279,15 @@ impl View<'_> {
         self.cards(shell, p, w, if media { 156 } else { y + 23 }, media)
     }
 
-    fn calendar(&mut self, month: NaiveDate, today: NaiveDate, x: i32, y: i32, w: i32) {
+    fn calendar(
+        &mut self,
+        cfg: &crate::config::Config,
+        month: NaiveDate,
+        today: NaiveDate,
+        x: i32,
+        y: i32,
+        w: i32,
+    ) {
         let t = self.theme;
         let header = self.target(
             Rect::new(x + 10, y + 8, w - 110, 36),
@@ -279,10 +315,7 @@ impl View<'_> {
             self.frame.scene.icon(cx, y + 26, icon, 11, fg);
         }
         let center = |i: i32| x + 16 + (w - 31) * (2 * i + 1) / 14;
-        for (i, day) in ["一", "二", "三", "四", "五", "六", "日"]
-            .into_iter()
-            .enumerate()
-        {
+        for (i, day) in cfg.weekdays().into_iter().enumerate() {
             self.frame.scene.text(
                 Rect::new(center(i as i32) - 12, y + 56, 24, 26),
                 day,
@@ -291,7 +324,7 @@ impl View<'_> {
                 Align::Center,
             );
         }
-        let leading = month.weekday().num_days_from_monday() as i32;
+        let leading = month.weekday().days_since(cfg.week_start()) as i32;
         let days = (month + Months::new(1) - month).num_days() as i32;
         let step = if leading + days > 35 { 33 } else { 40 };
         for n in 0..days {
@@ -310,7 +343,7 @@ impl View<'_> {
             }
             let color = if current {
                 t.on_accent
-            } else if cell % 7 >= 5 {
+            } else if (cell + cfg.week_start().num_days_from_monday() as i32) % 7 >= 5 {
                 t.secondary
             } else {
                 t.foreground
@@ -323,5 +356,25 @@ impl View<'_> {
                 Align::Center,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::*;
+    use crate::{backend::Mock, config::Config};
+    use std::time::Instant;
+
+    #[test]
+    fn rollover_follows_today_but_preserves_browsing() {
+        let cfg = Config::parse("version=2\nlayout.center=['clock']").unwrap();
+        let mut shell = Shell::new(cfg, Mock::default(), crate::preview::time());
+        assert!(shell.open("A", Clock, false));
+        shell.update_clock("2027-01-01T00:00:00".parse().unwrap());
+        let month = |s: &Shell| s.panel.as_ref().unwrap().month;
+        assert_eq!(month(&shell), NaiveDate::from_ymd_opt(2027, 1, 1).unwrap());
+        shell.activate("A", Action::Month(-1), None, Instant::now());
+        shell.update_clock("2027-02-01T00:00:00".parse().unwrap());
+        assert_eq!(month(&shell), NaiveDate::from_ymd_opt(2026, 12, 1).unwrap());
     }
 }

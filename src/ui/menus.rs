@@ -4,7 +4,7 @@ use super::{
     components::{Leading, ROW, Row},
 };
 use crate::{
-    backend::{Command as Cmd, Provider, SessionAction, Slider, Status},
+    backend::{Command as Cmd, LinkType, Provider, SessionAction, Slider, Status},
     config::{Module, Module::*},
     layout::{Collection, Layout, Rect},
     render::{Align, Icon},
@@ -74,9 +74,7 @@ impl Shell {
 
 fn toggle(m: Module) -> Action {
     match m {
-        Launcher | Clock | Calendar | Media | Notifications | PowerProfiles => {
-            Action::Entry(m)
-        }
+        Launcher | Clock | Calendar | Media | Notifications => Action::Entry(m),
         Mic => Action::Device(Cmd::Mic),
         Night => Action::Device(Cmd::Night),
         Lock => Action::Device(Cmd::Session(SessionAction::Lock)),
@@ -156,15 +154,30 @@ impl View<'_> {
             let missing =
                 condition.is_some_and(|h| h.status != Status::Ready || h.feedback.failed());
             if missing || (m == Audio && !s.has_output()) || (m == Mic && !s.has_input()) {
-                let note = condition
-                    .filter(|_| missing)
-                    .map_or("无设备", |health| health.label());
+                let note = condition.filter(|_| missing).map_or("无设备", |health| {
+                    if m == Media {
+                        s.media_status()
+                    } else {
+                        health.label()
+                    }
+                });
                 let row = Row::new(icon(m, s), m.label(), toggle(m)).detail(note);
                 self.row_with_height(cy, 41, if m == Mic { row.disabled() } else { row });
                 y += 41;
                 continue;
             }
             match m {
+                Brightness
+                    if !s.backlight.writable
+                        && !s.read_only()
+                        && s.backlight.percent().is_some() =>
+                {
+                    self.row_with_height(
+                        cy,
+                        41,
+                        Row::new(Icon::Sun, "系统背光", toggle(m)).detail("无法调节"),
+                    );
+                }
                 Audio | Brightness if s.read_only() => {
                     let slider = if m == Audio {
                         Slider::Volume
@@ -203,13 +216,19 @@ impl View<'_> {
                     );
                 }
                 Audio => self.slider(cy, Slider::Volume, Leading::Icon(icon(m, s)), s),
+                Brightness if !s.backlight.device.is_empty() => {
+                    self.slider(cy, Slider::Brightness, Leading::Name("系统背光"), s)
+                }
                 Brightness => self.slider(cy, Slider::Brightness, Leading::Icon(Icon::Sun), s),
                 Network => {
-                    let title = s.network().map_or(m.label(), |n| &n.name);
-                    let detail = if s.wifi.wired && s.network().is_none() {
-                        "有线网络".to_owned()
-                    } else if !s.wifi.wifi_available {
-                        "无无线网卡".to_owned()
+                    let wired = s.wifi.primary == LinkType::Ethernet;
+                    let title = if wired {
+                        "有线网络"
+                    } else {
+                        s.network().map_or("网络", |n| &n.name)
+                    };
+                    let detail = if s.wifi.primary != LinkType::Wifi {
+                        super::bar::connectivity(s).to_owned()
                     } else if s.wifi.wifi_on {
                         s.network()
                             .map(|n| format!("{}%", n.signal))
@@ -222,9 +241,15 @@ impl View<'_> {
                         41,
                         Row::new(icon(m, s), title, toggle(m))
                             .detail(detail)
-                            .checked(s.network().is_some()),
+                            .checked(wired || s.network().is_some()),
                     );
                 }
+                Notifications => self.row_with_height(
+                    cy,
+                    41,
+                    Row::new(icon(m, s), m.label(), toggle(m))
+                        .detail(format!("{} 条未读", s.notices.unread)),
+                ),
                 Battery => self.row_with_height(
                     cy,
                     41,
@@ -264,12 +289,18 @@ impl View<'_> {
                 let x = i as i32 * w / row.len() as i32;
                 let cell = Rect::new(x, y, (i + 1) as i32 * w / row.len() as i32 - x, row_h);
                 let enabled = m != Mic || !s.read_only() && s.has_input();
-                let focused = enabled && self.target(cell, toggle(m), m.label());
+                let name = if m == Brightness && !s.backlight.device.is_empty() {
+                    format!("系统背光 · {}", s.backlight.device)
+                } else {
+                    m.label().to_owned()
+                };
+                let focused = enabled && self.target(cell, toggle(m), name);
                 let on = match m {
                     Mic => s.audio.mic_on,
                     Night => s.night == Some(true),
+                    Notifications => s.notices.unread > 0,
                     Bluetooth => s.bluetooth.bluetooth_on,
-                    Network => s.wifi.wifi_on,
+                    Network => s.wifi.primary == LinkType::Ethernet || s.wifi.wifi_on,
                     Audio => s.has_output() && !s.audio.muted,
                     _ => false,
                 };
