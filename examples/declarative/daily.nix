@@ -1,47 +1,70 @@
+{ ... }:
+
 {
   programs.ses = {
     enable = true;
     settings = {
-      theme = {
-        preset = "ses";
-        accent = "#7dcfff";
-        radius = 0;
+      layout = {
+        center = [ "workspaces" "clock" ];
+        control-center = [ "microphone" "clipboard" "power-profiles" "lock" ];
+        height = 26;
+        hidden = [ "calendar" "media" ];
+        left = [ "launcher" "window-title" ];
+        right = [ "tray" "notifications" "bluetooth" "network" "audio" "brightness" "battery" "control-center" "power" ];
       };
       modules = {
-        clock = {
-          format = "%H:%M";
-        };
         audio = {
           volumeLimit = 100;
         };
-        wallpaper = {
-          enable = true;
-          mode = "fill";
+        bluetooth = {
+          agent = true;
         };
-        tray = {
+        calendar = {
           enable = true;
-        };
-        notifications = {
-          enable = true;
-          timeoutMs = 5000;
-          maxVisible = 3;
         };
         clipboard = {
           enable = true;
-          historyLimit = 100;
+          filterSensitive = true;
+          historyLimit = 50;
+          maxBytes = 16777216;
+          privacy = false;
+        };
+        launcher = {
+          history = true;
         };
         media = {
           enable = true;
         };
+        network = {
+          agent = false;
+        };
+        notifications = {
+          enable = true;
+          historyLimit = 50;
+          maxVisible = 3;
+          popups = true;
+          quiet = false;
+          timeoutMs = 5000;
+        };
+        osd = {
+          enable = true;
+        };
+        tray = {
+          enable = true;
+        };
+        wallpaper = {
+          color = "#000000";
+          enable = true;
+          mode = "fill";
+        };
       };
-      layout = {
-        height = 26;
-        left = [ "launcher" "workspaces" "window-title" ];
-        center = [ "clock" ];
-        right = [ "tray" "network" "audio" "brightness" "battery" "control-center" "power" ];
-        control-center = [ "microphone" "clipboard" "notifications" "power-profiles" ];
-        hidden = [ "media" ];
+      services = {
+        externalAgents = true;
       };
+      theme = {
+        preset = "ses";
+      };
+      version = 2;
     };
   };
 }

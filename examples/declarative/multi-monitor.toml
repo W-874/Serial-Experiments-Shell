@@ -1,3 +1,7 @@
+# Replace DP-1, HDMI-A-1 and DP-2 with names from ses stats.
+# Other displays get a clock and the managed wallpaper.
+version = 2
+
 [modules.wallpaper]
 enable = true
 
@@ -7,6 +11,9 @@ center = ["clock"]
 [outputs.DP-1.layout]
 left = ["launcher", "workspaces"]
 right = ["tray", "audio", "network"]
+
+[outputs.DP-1.modules.tray]
+enable = true
 
 [outputs.HDMI-A-1.layout]
 left = ["workspaces"]

@@ -1,2 +1,5 @@
+# Clicking the clock opens a local calendar.
+version = 2
+
 [layout]
 center = ["clock"]

@@ -1,14 +1,16 @@
+{ ... }:
+
 {
   programs.ses = {
     enable = true;
     settings = {
+      layout = {
+        center = [ "clock" ];
+      };
       modules = {
         wallpaper = {
           enable = true;
         };
-      };
-      layout = {
-        center = [ "clock" ];
       };
       outputs = {
         DP-1 = {
@@ -16,6 +18,14 @@
             left = [ "launcher" "workspaces" ];
             right = [ "tray" "audio" "network" ];
           };
+          modules = {
+            tray = {
+              enable = true;
+            };
+          };
+        };
+        DP-2 = {
+          enable = false;
         };
         HDMI-A-1 = {
           layout = {
@@ -28,10 +38,8 @@
             };
           };
         };
-        DP-2 = {
-          enable = false;
-        };
       };
+      version = 2;
     };
   };
 }

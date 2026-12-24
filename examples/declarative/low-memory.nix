@@ -1,12 +1,15 @@
+{ ... }:
+
 {
   programs.ses = {
     enable = true;
     settings = {
       layout = {
-        left = [ "workspaces" ];
         center = [ "clock" ];
+        left = [ "workspaces" ];
         right = [ "battery" ];
       };
+      version = 2;
     };
   };
 }

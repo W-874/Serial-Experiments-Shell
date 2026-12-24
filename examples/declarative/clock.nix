@@ -1,3 +1,5 @@
+{ ... }:
+
 {
   programs.ses = {
     enable = true;
@@ -5,6 +7,7 @@
       layout = {
         center = [ "clock" ];
       };
+      version = 2;
     };
   };
 }

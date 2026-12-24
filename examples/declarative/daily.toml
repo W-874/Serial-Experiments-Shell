@@ -1,37 +1,49 @@
-[theme]
-preset = "ses"
-accent = "#7dcfff"
-radius = 0
-
-[modules.clock]
-format = "%H:%M"
-
-[modules.audio]
-volumeLimit = 100
-
-[modules.wallpaper]
-enable = true
-mode = "fill"
-
-[modules.tray]
-enable = true
-
-[modules.notifications]
-enable = true
-timeoutMs = 5000
-maxVisible = 3
-
-[modules.clipboard]
-enable = true
-historyLimit = 100
-
-[modules.media]
-enable = true
+# SES handles notifications and the tray. Clipboard history stays in memory.
+# Set modules.clipboard.enable to false to turn off collection.
+version = 2
 
 [layout]
 height = 26
-left = ["launcher", "workspaces", "window-title"]
-center = ["clock"]
-right = ["tray", "network", "audio", "brightness", "battery", "control-center", "power"]
-control-center = ["microphone", "clipboard", "notifications", "power-profiles"]
-hidden = ["media"]
+left = ["launcher", "window-title"]
+center = ["workspaces", "clock"]
+right = ["tray", "notifications", "bluetooth", "network", "audio", "brightness", "battery", "control-center", "power"]
+control-center = ["microphone", "clipboard", "power-profiles", "lock"]
+hidden = ["calendar", "media"]
+
+[modules]
+calendar.enable = true
+media.enable = true
+tray.enable = true
+osd.enable = true
+audio.volumeLimit = 100
+launcher.history = true
+# Use the system Wi-Fi agent and a temporary BlueZ agent for explicit pairing.
+network.agent = false
+bluetooth.agent = true
+
+[modules.wallpaper]
+# Run ses wallpaper set IMAGE. The color is used until you choose an image.
+enable = true
+mode = "fill"
+color = "#000000"
+
+[modules.clipboard]
+enable = true
+historyLimit = 50
+maxBytes = 16777216
+filterSensitive = true
+privacy = false
+
+[modules.notifications]
+enable = true
+historyLimit = 50
+timeoutMs = 5000
+maxVisible = 3
+quiet = false
+popups = true
+
+[services]
+externalAgents = true
+
+[theme]
+preset = "ses"

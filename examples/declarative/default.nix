@@ -1,8 +1,9 @@
+{ ... }:
+
 {
   programs.ses = {
     enable = true;
     settings = {
-      version = 2;
       compositor = {
         adapter = "auto";
       };
@@ -17,7 +18,7 @@
         enable = true;
         height = 26;
         hidden = [ "calendar" "media" ];
-        iconOnly = [  ];
+        iconOnly = [ ];
         left = [ "launcher" "workspaces" "window-title" ];
         right = [ "bluetooth" "network" "audio" "brightness" "battery" "control-center" "power" ];
       };
@@ -63,7 +64,7 @@
         launcher = {
           enable = true;
           history = true;
-          terminal = [  ];
+          terminal = [ ];
         };
         lock = {
           enable = true;
@@ -130,23 +131,8 @@
         font = "JetBrains Mono";
         iconFont = "JetBrainsMono Nerd Font";
         preset = "ses";
-        radius = 0;
-        palette = {
-          accent = "#7dcfff";
-          background = "#000000";
-          border = "#323232";
-          danger = "#f7768e";
-          disabled = "#555555";
-          foreground = "#e5e5e5";
-          hover = "#161616";
-          onAccent = "#000000";
-          secondary = "#a2a2a2";
-          success = "#7dcfff";
-          surface = "#000000";
-          track = "#323232";
-          warning = "#f7768e";
-        };
       };
+      version = 2;
     };
   };
 }
