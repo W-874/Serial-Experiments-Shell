@@ -120,6 +120,16 @@ impl Scene {
                 _ => false,
             }
     }
+    pub fn backdrop(&mut self, image: Artwork) {
+        self.ops.insert(
+            0,
+            Primitive {
+                rect: self.bounds(),
+                color: self.background,
+                shape: Shape::Wallpaper(image, WallpaperMode::Fill),
+            },
+        );
+    }
     pub(crate) fn wallpaper(&mut self, image: Artwork, mode: WallpaperMode) {
         self.ops.push(Primitive {
             rect: self.bounds(),

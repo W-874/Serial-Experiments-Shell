@@ -172,21 +172,7 @@ impl Wallpapers {
         true
     }
     fn effective(&self, cfg: &Config, name: &str) -> Option<WallpaperConfig> {
-        let mut style = cfg.wallpaper_for(name)?;
-        if cfg.resolved.declarative && !cfg.screen(name).resolved.local_wall {
-            if let Some(p) = managed(Some(name)).filter(|p| self.existing.contains(p)) {
-                style.image = Some(p);
-                if style.mode == WallpaperMode::Solid {
-                    style.mode = WallpaperMode::Fill;
-                }
-            } else if !cfg.resolved.fixed_wall {
-                style.image = managed(None).filter(|p| self.existing.contains(p));
-            }
-        }
-        if style.mode == WallpaperMode::Solid {
-            style.image = None;
-        }
-        Some(style)
+        crate::wallpaper::effective(cfg, name, |p| self.existing.contains(p))
     }
     pub(super) fn reload(&mut self) {
         self.loaded.clear();

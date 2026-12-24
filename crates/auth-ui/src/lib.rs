@@ -1,5 +1,6 @@
 //! Presentation and input. There is deliberately no authentication provider here.
 #![forbid(unsafe_code)]
+pub mod background;
 pub use ses::config::{self, Config};
 use ses::{
     config::{Theme, authentication::Authentication},

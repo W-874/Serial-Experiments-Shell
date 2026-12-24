@@ -395,7 +395,7 @@ impl Drop for Pixels {
     }
 }
 impl Artwork {
-    pub(crate) fn new(image: tiny_skia::Pixmap) -> Self {
+    pub fn new(image: tiny_skia::Pixmap) -> Self {
         Self(Arc::new(Pixels {
             image,
             private: false,

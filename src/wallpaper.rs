@@ -227,3 +227,33 @@ A declared picture or solid color takes precedence at the same scope."
             .into(),
     })
 }
+
+/// Share precedence between watched shell paths and a new lock client.
+pub fn effective(
+    cfg: &Config,
+    name: &str,
+    exists: impl Fn(&Path) -> bool,
+) -> Option<crate::config::WallpaperConfig> {
+    use crate::config::WallpaperMode;
+    let mut style = cfg.wallpaper_for(name)?;
+    if cfg.resolved.declarative && !cfg.screen(name).resolved.local_wall {
+        if let Some(p) = managed(Some(name)).filter(|p| exists(p)) {
+            style.image = Some(p);
+            if style.mode == WallpaperMode::Solid {
+                style.mode = WallpaperMode::Fill;
+            }
+        } else if !cfg.resolved.fixed_wall {
+            style.image = managed(None).filter(|p| exists(p));
+        }
+    }
+    if style.mode == WallpaperMode::Solid {
+        style.image = None;
+    }
+    Some(style)
+}
+
+/// Bounded local decoder shared with the lock and login appearance worker.
+pub fn decode(path: &Path) -> Option<tiny_skia::Pixmap> {
+    let bytes = local_bytes(path, 32 * 1024 * 1024).ok()?;
+    crate::image::decode(&bytes, 8192, 20 * 1024 * 1024)
+}
