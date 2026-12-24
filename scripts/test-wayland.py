@@ -128,7 +128,7 @@ def hotplug(s):
 
 
 def config(s):
-    compact = Path("examples/compact.toml").read_text()
+    compact = Path("fixtures/legacy/compact.toml").read_text()
     s.change(compact)
     s.ses("toggle", "control-center")
     panel(s, "control-center", 156)
@@ -381,16 +381,19 @@ def xdg_configuration(s):
     panel(s, None)
     assert "disabled" in s.run(s.binary, "open", "audio", success=False)
     old = s.ses("stats")
-    s.config.write_text("[theme]\naccent='#000000'")
-    s.wait(lambda st: st["rejected"] > old["rejected"], "reject illegible accent")
-    assert "contrast" in s.run(s.binary, "reload", success=False)
+    changed = s.change("version=2\nlayout.height=32\nlayout.center=['clock']\n[theme]\naccent='#000000'")
+    assert changed["rejected"] == old["rejected"]
+    until(lambda: s.query("get_workspaces")[0]["rect"]["y"] == 32, message="accept low contrast")
+    s.config.write_text("[theme]\naccent='#zzzzzz'")
+    s.wait(lambda st: st["rejected"] > old["rejected"], "reject malformed accent")
+    assert "#RRGGBB" in s.run(s.binary, "reload", success=False)
     assert "disabled" in s.run(s.binary, "open", "audio", success=False)
     s.change("version=1")
     s.ses("open", "audio")
     panel(s, "audio")
     s.key("Escape")
     panel(s, None)
-    print("Late XDG config creation, panel invalidation, contrast rejection and recovery OK")
+    print("Late XDG config creation, panel invalidation, contrast override, invalid color rejection and recovery OK")
 
 
 def declarative_links(s):
