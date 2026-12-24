@@ -53,6 +53,7 @@ pub(super) async fn run(
                 return Err(Feedback::Denied);
             }
             let mut lease = Lease::install(bus, settings.notifications);
+            lease.state.viewing(settings.panel);
             // The guard covers cancellation even before the RequestName
             // response arrives. The bus processes our ReleaseName in order.
             let (code,): (u32,) = bus
@@ -144,7 +145,7 @@ impl<'a> Lease<'a> {
                 {
                     let key = n.generation;
                     attempted.push_back(key);
-                    if attempted.len() > 200 {
+                    if attempted.len() > store::MAX_ENTRIES {
                         attempted.pop_front();
                     }
                     let names = std::iter::once(n.icon_name.clone())
@@ -190,6 +191,7 @@ impl<'a> Lease<'a> {
                     if changed.is_err() { return Ok(()); }
                     let settings = *service.settings.borrow_and_update();
                     if settings.read_only { return Err(Feedback::Denied); }
+                    self.state.viewing(settings.panel);
                     self.state.configure(settings.notifications, settings.resume != resume);
                     resume = settings.resume;
                 }

@@ -28,8 +28,13 @@ pub(super) struct Submission {
     pub timeout: i32,
 }
 
+// Bound all retained data even if a sender never withdraws its requests.
+// A user's history limit separately bounds *expired* entries.
+pub(super) const MAX_ENTRIES: usize = 200;
+
 struct Entry {
     view: Notice,
+    unread: bool,
     sender: String,
     keys: Vec<String>,
     transient: bool,
@@ -57,6 +62,7 @@ pub(super) enum Event {
 pub(super) struct Store {
     config: NotificationConfig,
     quiet: bool,
+    viewing: bool,
     entries: VecDeque<Entry>,
     popups: VecDeque<(u32, Instant)>,
     pub revision: u64,
@@ -68,6 +74,7 @@ impl Store {
         Self {
             config,
             quiet: config.quiet,
+            viewing: false,
             entries: VecDeque::new(),
             popups: VecDeque::new(),
             revision: revision(),
@@ -79,12 +86,26 @@ impl Store {
         NotificationsSnapshot {
             items: self.entries.iter().map(|row| row.view.clone()).collect(),
             quiet: self.quiet,
+            unread: self.entries.iter().filter(|row| row.unread).count(),
             popups: self
                 .popups
                 .iter()
                 .take(self.config.max_visible)
                 .map(|p| p.0)
                 .collect(),
+        }
+    }
+
+    // A control-center button, an IPC reader and an actual history view
+    // all subscribe to notifications. Only the last one marks them read.
+    pub fn viewing(&mut self, viewing: bool) {
+        self.viewing = viewing;
+        if viewing {
+            self.popups.clear();
+            for row in &mut self.entries {
+                row.unread = false;
+            }
+            self.balance(Instant::now());
         }
     }
 
@@ -116,7 +137,22 @@ impl Store {
     }
 
     fn trim(&mut self, now: Instant) {
-        while self.entries.len() > self.config.history_limit {
+        let before = self.entries.len();
+        let mut remaining = self.config.history_limit;
+        self.entries.retain(|row| {
+            if row.view.active {
+                return true;
+            }
+            if remaining == 0 {
+                return false;
+            }
+            remaining -= 1;
+            true
+        });
+        if before != self.entries.len() {
+            self.revision = revision();
+        }
+        if self.entries.len() > MAX_ENTRIES {
             let index = self
                 .entries
                 .iter()
@@ -177,6 +213,7 @@ impl Store {
             position,
             Entry {
                 paused: None,
+                unread: !self.viewing,
                 view: Notice {
                     art: input.art,
                     action_art: vec![],
@@ -202,7 +239,7 @@ impl Store {
             },
         );
         // Popups are short-lived even for non-expiring notices in the hub.
-        if !self.quiet && self.config.popups {
+        if !self.viewing && !self.quiet && self.config.popups {
             let end = now + lifetime.map_or(default, |d| d.min(default));
             if let Some(p) = self.popups.iter_mut().find(|p| p.0 == id) {
                 p.1 = end
@@ -273,6 +310,7 @@ impl Store {
                 row.view.default_action = false;
                 row.view.actions.clear();
                 row.view.action_icons.clear();
+                row.view.action_art.clear();
                 row.view.generation = revision() as usize;
                 changed = true;
             }
@@ -299,6 +337,7 @@ impl Store {
                 row.view.active = false;
                 row.view.generation = revision() as usize;
                 row.view.action_icons.clear();
+                row.view.action_art.clear();
                 row.view.default_action = false;
                 row.view.actions.clear();
                 row.keys.clear();
@@ -356,7 +395,7 @@ impl Store {
                 self.remove(index, Reason::Expired);
             }
         }
-        self.balance(now);
+        self.trim(now);
     }
 
     pub fn command(&mut self, request: Request) -> Result<()> {

@@ -349,28 +349,77 @@ async def interactions(s, client, shots):
     s.ses("close")
 
 
+async def independent_entries(s, client, shots):
+    # The clock is deliberately absent. The two entry points should both
+    # open history and only the history itself should consume the badge.
+    for region in ("right", "control-center"):
+        s.change(f'version=2\nlayout.{region}=["notifications"]\n')
+        first = await client.notify(summary="下载完成")
+        await status(s, count=1, unread=1, popup=True)
+        await asyncio.sleep(.12)
+        if region == "right":
+            shot(s, shots, "unread")
+        s.click(1347, 12)
+        if region == "control-center":
+            controls = await asyncio.to_thread(s.wait, lambda st: st["outputs"][0]["panel"],
+                                               "standalone control center")
+            assert controls["services"]["notifications"]["unread"] == 1
+            panel = controls["outputs"][0]["panel"]
+            await asyncio.sleep(.1)
+            s.click(panel["x"] + panel["width"] // 2, panel["y"] + 33)
+        await asyncio.to_thread(s.wait, lambda st: st["panel"] == "notifications"
+                                and st["outputs"][0]["panel"], "standalone history")
+        await status(s, count=1, unread=0, popup=False)
+        s.ses("close")
+        await status(s, popup=False)
+        await rpc(client.bus, "CloseNotification", "u", [first])
+        await client.event("NotificationClosed", first, 3)
+    s.change(CONFIG)
+
+
+async def reading(s, client):
+    first = await client.notify(actions=["default", "打开"])
+    await open_hub(s)
+    await keys(s, "Home", "Tab", "Tab")
+    second = await client.notify(summary="其他任务")
+    await status(s, count=2, unread=1)
+    # While the reader has focus on the initial item, its original position
+    # must remain safe to click even though the new message also fits.
+    panel = s.ses("stats")["outputs"][0]["panel"]
+    await asyncio.sleep(.1)
+    s.click(panel["x"]+43, panel["y"]+83)
+    await client.event("ActionInvoked", first, "default")
+    await client.event("NotificationClosed", first, 2)
+    await status(s, count=1, unread=0)
+    await rpc(client.bus, "CloseNotification", "u", [second])
+    await client.event("NotificationClosed", second, 3)
+    await status(s, count=0)
+    s.ses("close")
+
+
 async def lifecycle(s, client, other, shots):
     notices = [await client.notify(summary=f"任务 {n}") for n in range(4)]
     assert len(set(notices)) == 4
-    await client.event("NotificationClosed", notices[0], 4)
-    await status(s, count=3, active=3)
+    await status(s, count=4, active=4, unread=4)
+    assert client.events.empty()
     await open_hub(s, "hub")
+    await status(s, count=4, active=4, unread=0, popup=False)
     shot(s, shots, "notification-history")
     await keys(s, "Home", "Tab", "Tab", "Delete")
     await client.event("NotificationClosed", notices[3], 2)
-    await status(s, count=2, active=2)
+    await status(s, count=3, active=3)
     before = await owners(client.bus)
     s.change(CONFIG.replace("popups=true", "popups=false").replace("historyLimit=3", "historyLimit=1"))
-    await client.event("NotificationClosed", notices[1], 4)
-    await status(s, count=1, active=1, popup=False)
+    await status(s, count=3, active=3, popup=False)
     assert await owners(client.bus) == before
     latest = await client.notify()
-    await client.event("NotificationClosed", notices[2], 4)
-    await status(s, count=1, active=1, popup=False)
+    await status(s, count=4, active=4, popup=False)
+    assert client.events.empty()
     await open_hub(s)
     await keys(s, "Home", "Tab", "Return")
-    await client.event("NotificationClosed", latest, 2)
-    await status(s, count=0)
+    for notice in [latest, *reversed(notices[:3])]:
+        await client.event("NotificationClosed", notice, 2)
+    await status(s, count=0, unread=0)
     assert client.events.empty() and other.events.empty()
     s.change(UNSET)
     await status(s, status="disabled", count=0)
@@ -397,6 +446,8 @@ async def exercise(s, shots):
         await popup_action(s, client)
         await inline(s,client,shots)
         await interactions(s, client, shots)
+        await independent_entries(s, client, shots)
+        await reading(s, client)
         await lifecycle(s, client, other, shots)
     finally:
         await other.close()
