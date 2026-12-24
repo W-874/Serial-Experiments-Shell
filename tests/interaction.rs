@@ -425,3 +425,23 @@ fn offline_visibility_is_shared_and_limited_to_ten_minutes() {
     assert!(!visible(&s));
     assert!(s.deadline().is_none());
 }
+
+#[test]
+fn disabled_output_shortcuts_stay_unavailable_in_related_panels() {
+    let cfg = Config::parse("version=2\nlayout.right=['audio','bluetooth','power','lock']\noutputs.eDP-1.modules.audio.enable=false\noutputs.eDP-1.modules.lock.enable=false").unwrap();
+    let mut s = Shell::new(cfg, Mock::default(), preview::time());
+    let now = Instant::now();
+    for output in [SCREEN, "DP-2"] {
+        assert!(s.open(output, Bluetooth, false));
+        s.activate(output, Action::Page(Page::Device(0)), None, now);
+        let audio = Action::Page(Page::Main(Audio));
+        assert_eq!(frame(&s).find(&audio).is_some(), output != SCREEN);
+        s.activate(output, audio, None, now);
+        assert_eq!(page(&s) == &Page::Main(Audio), output != SCREEN);
+        assert!(s.open(output, Power, false));
+        let lock = Action::Page(Page::Confirm(SessionAction::Lock));
+        assert_eq!(frame(&s).find(&lock).is_some(), output != SCREEN);
+        s.activate(output, lock, None, now);
+        assert_eq!(page(&s) == &Page::Main(Power), output == SCREEN);
+    }
+}

@@ -176,7 +176,7 @@ impl View<'_> {
                 self.message(67, super::bar::connectivity(s));
                 self.link_details(s, 101) - 3
             }
-            Page::Device(i) => self.device(s, i, shell.cfg.enabled(Audio)),
+            Page::Device(i) => self.device(s, i, shell.cfg.on_output(&panel.output, Audio)),
             Page::Disconnect(i, revision) => {
                 let Some(n) = s.network().filter(|_| {
                     !s.read_only
@@ -887,12 +887,14 @@ impl Shell {
                 self.cfg.on_output(&panel.output, PowerProfiles) && s.profiles.modes.contains(&mode)
             }
             (Page::Confirm(a), Cmd::Session(b)) => {
+                let module = if b == SessionAction::Lock {
+                    Lock
+                } else {
+                    Power
+                };
                 *a == b
-                    && self.available(if b == SessionAction::Lock {
-                        Lock
-                    } else {
-                        Power
-                    })
+                    && self.available(module)
+                    && self.cfg.on_output(output, module)
                     && s.session.supports(b)
             }
             (Page::RadioPower(Network), Cmd::Wifi)

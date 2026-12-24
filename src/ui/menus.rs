@@ -33,7 +33,7 @@ impl Shell {
                 Page::Main(Clipboard) => v.clipboard(self, height - layout.height),
                 Page::Main(Notifications) => v.notifications(self, p, width.min(360), false),
                 Page::Main(Controls) => v.controls(self, &layout.collection),
-                Page::Main(Power) => v.power(self),
+                Page::Main(Power) => v.power(self, p),
                 Page::Main(Nearby) => v.extension(self, p),
                 Page::Share(name) => {
                     v.heading("附近分享", None, None);
@@ -85,7 +85,7 @@ fn toggle(m: Module) -> Action {
 }
 
 impl View<'_> {
-    fn power(&mut self, shell: &Shell) -> i32 {
+    fn power(&mut self, shell: &Shell, panel: &Panel) -> i32 {
         use SessionAction as S;
         let w = self.w();
         let sys = shell.state();
@@ -100,7 +100,7 @@ impl View<'_> {
         let actions: Vec<_> = actions
             .into_iter()
             .filter(|(action, _)| match action {
-                S::Lock => shell.cfg.enabled(Lock),
+                S::Lock => shell.cfg.on_output(&panel.output, Lock),
                 S::Hibernate => sys.session.hibernate,
                 _ => true,
             })

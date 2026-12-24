@@ -423,7 +423,8 @@ impl App {
                 Some((rect, frame))
             });
             let bounds = panel.as_ref().map(|(rect, _)| *rect);
-            let popup = (i == self.notification_screen())
+            let popup = (i == self.notification_screen()
+                && self.shell.cfg.screen(&name).notifications.popups)
                 .then(|| {
                     self.shell
                         .popup(w, h - bar, self.hover_action(&name, Role::Popup))
