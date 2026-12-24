@@ -444,7 +444,22 @@ fn missing_readings_are_distinct_from_zero_in_the_bar_and_panels() {
     }
     let bar = shell.bar(SCREEN, 1366, &desktop, &layout, None);
     assert!(!bar.targets.iter().any(|t| t.name.contains('%')));
-    assert!(bar.targets.iter().any(|t| t.name == "没有默认音频输入"));
+    assert!(layout.slot(Module::Mic).is_none());
+    // An actual input without a default still needs a route picker.
+    let mut unrouted = status(Status::Ready);
+    unrouted.audio.inputs.push("Mic 1".into());
+    let mut picker = open(unrouted, Module::Controls).0;
+    picker.cfg.bar.right = vec![Module::Mic];
+    let layout = picker.layout(SCREEN, 1366, &desktop);
+    let bar = picker.bar(SCREEN, 1366, &desktop, &layout, None);
+    let target = bar.find(&Action::Entry(Module::Mic)).unwrap();
+    assert_eq!(target.name, "没有默认音频输入");
+    picker.activate(SCREEN, target.action.clone(), None, Instant::now());
+    assert!(
+        frame(&picker, 1366)
+            .find(&Action::Device(Command::SelectInput(0)))
+            .is_some()
+    );
     for m in [
         Module::Brightness,
         Module::Battery,
@@ -504,4 +519,105 @@ fn media_tooltips_do_not_invent_a_position_or_duration() {
             .name
             .contains("--:-- / 02:00")
     );
+}
+
+#[test]
+fn only_absent_hardware_disappears_from_both_bar_and_controls() {
+    use Module::*;
+    use ses::backend::Provider;
+    let cfg = Config::parse(
+        "version=2\nlayout.right=['battery','brightness','bluetooth','power-profiles','microphone','control-center']\nlayout.control-center=['battery','brightness','bluetooth','power-profiles','microphone','media']"
+    ).unwrap();
+    let now = preview::time();
+    let render = |state| {
+        let shell = Shell::new(cfg.clone(), Recorder(state, Log::default()), now);
+        shell.layout(SCREEN, 1024, &Desktop::default())
+    };
+    let mut s = observed();
+    s.bluetooth.bluetooth_on = false;
+    s.bluetooth.devices.clear();
+    s.media = Default::default();
+    s.health[Provider::Battery as usize].status = Status::Unsupported;
+    s.health[Provider::Backlight as usize].status = Status::Unsupported;
+    let layout = render(s.clone());
+    for m in [Battery, Brightness] {
+        assert!(layout.slot(m).is_none());
+        assert!(!layout.collection.pinned.contains(&m));
+    }
+    assert!(layout.slot(Bluetooth).is_some());
+    assert_eq!(
+        layout.collection.pinned,
+        [Bluetooth, PowerProfiles, Mic, Media]
+    );
+
+    s.health[Provider::Bluetooth as usize].status = Status::Unsupported;
+    s.health[Provider::Profiles as usize].status = Status::Unavailable;
+    s.health[Provider::Profiles as usize].feedback = Feedback::NoOwner;
+    s.audio.inputs.clear();
+    let layout = render(s.clone());
+    assert_eq!(layout.collection.pinned, [Media]);
+    for m in [Mic, Bluetooth, PowerProfiles] {
+        assert!(layout.slot(m).is_none());
+    }
+
+    // Temporary service and permission errors are not hardware removal.
+    s.health[Provider::Battery as usize].status = Status::Unavailable;
+    s.health[Provider::Backlight as usize].status = Status::Error;
+    s.health[Provider::Backlight as usize].feedback = Feedback::Denied;
+    s.health[Provider::Bluetooth as usize].status = Status::Ready;
+    let layout = render(s);
+    assert_eq!(
+        layout.collection.pinned,
+        [Battery, Brightness, Bluetooth, Media]
+    );
+    for m in [Battery, Brightness, Bluetooth] {
+        assert!(layout.slot(m).is_some());
+    }
+}
+
+#[test]
+fn profile_picker_returns_to_controls_without_a_battery() {
+    use Module::*;
+    use ses::backend::{PowerMode, Provider};
+    let cfg = Config::parse("version=2\nlayout.control-center=['power-profiles']").unwrap();
+    let mut s = observed();
+    s.health[Provider::Battery as usize].status = Status::Unsupported;
+    s.profiles.modes = vec![PowerMode::Balanced];
+    let mut shell = Shell::new(cfg, Recorder(s, Log::default()), preview::time());
+    assert!(shell.open(SCREEN, Controls, false));
+    let action = Action::Page(Page::Main(PowerProfiles));
+    assert!(frame(&shell, 1024).find(&action).is_some());
+    shell.activate(SCREEN, action, None, Instant::now());
+    let profiles = frame(&shell, 1024);
+    assert!(profiles.find(&Action::Back).is_some());
+    assert!(
+        profiles
+            .find(&Action::ConfirmDevice(
+                Command::Profile(PowerMode::Balanced),
+                17
+            ))
+            .is_some()
+    );
+    shell.activate(SCREEN, Action::Back, None, Instant::now());
+    assert_eq!(shell.panel.unwrap().location.page, Page::Main(Controls));
+}
+
+#[test]
+fn backlight_is_named_consistently_on_external_outputs_without_claiming_ddc() {
+    let mut state = observed();
+    state.backlight.device = "selected-backlight".into();
+    state.backlight.writable = false;
+    let mut shell = open(state, Module::Brightness).0;
+    for name in ["eDP-1", "HDMI-A-1"] {
+        let desktop = Desktop::default();
+        let layout = shell.layout(name, 1024, &desktop);
+        let bar = shell.bar(name, 1024, &desktop, &layout, None);
+        let hint = &bar.find(&Action::Entry(Module::Brightness)).unwrap().name;
+        assert!(hint.contains("selected-backlight") && !hint.contains(name));
+        assert!(shell.open(name, Module::Brightness, false));
+        let panel = frame(&shell, 1024);
+        let text = format!("{:?}", panel.scene);
+        assert!(text.contains("selected-backlight") && text.contains("亮度控制服务不可用"));
+        assert!(panel.find(&Action::Adjust(Slider::Brightness)).is_none());
+    }
 }
